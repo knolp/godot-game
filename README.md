@@ -4,6 +4,20 @@ A Godot 4.3+ port of the browser game: the procedurally generated Midtown street
 fully working interior, and a wintry Finnish countryside to the north with a helicopter to fly. The biomes, skills, line swinging, NPCs, loop,
 interiors, subway and other vehicles from the web version are left out.
 
+## Downloads
+
+Every push to `main` builds the game for Windows, Linux and the web (GitHub Actions,
+`.github/workflows/build.yml`). Open the **Actions** tab, pick the latest **Build** run and
+download a zip under **Artifacts**:
+
+- `midtown-on-foot-windows`: unzip and run `MidtownOnFoot.exe`
+- `midtown-on-foot-linux`: unzip, `chmod +x MidtownOnFoot.x86_64` and run it
+- `midtown-on-foot-web`: serve the folder (`python3 -m http.server`) and open it in a browser
+  (the web build uses the Compatibility renderer)
+
+Artifacts are kept for 90 days. For a permanent download, tag a version
+(`git tag v0.1 && git push --tags`): the same three zips are attached to a GitHub Release.
+
 ## Run it
 
 Open `project.godot` in Godot 4.3 or newer (standard build, GDScript) and press F5.
