@@ -19,7 +19,13 @@ const CDZ := 1512.0
 const CUT := Vector2(-912.0, 1138.0)
 static var shared: Fyrisstad
 
-var S                            # the SouthLand that owns us
+var S                            # the region that owns us (SouthLand; NorthLand for Åbo)
+var area := "Fyrisstad"          # the place name and the prefix of the town's road names
+var river_top := RIVER_TOP
+var river_end := LAKE_LEVEL - 0.05
+var snow_roofs := false
+var span_margin := 4.0           # a bridge reaches this far past the water's edge
+var era_col: Dictionary = ERA_COL
 var ok := false
 var D: Dictionary
 var box: Rect2
@@ -43,10 +49,10 @@ var places := []
 const ERA_COL := {1000: "4a2a1c", 1270: "6e3322", 1550: "8e3f26", 1643: "ad4c2a", 1702: "c45f30", 1866: "d9803a",
 	1900: "d8a640", 1930: "e9d27a", 1950: "86b0a0", 1965: "5b82b0", 1975: "7b6fb8", 1985: "e88a68", 2010: "b45f9a"}
 
-func _init(south) -> void:
+func _init(south, path := DATA) -> void:
 	S = south
-	if not FileAccess.file_exists(DATA): return
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(DATA))
+	if not FileAccess.file_exists(path): return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(parsed) != TYPE_DICTIONARY: return
 	D = parsed
 	var b: Array = D.bounds
@@ -60,7 +66,14 @@ func _init(south) -> void:
 	river_box = Rect2(river[0], Vector2.ZERO)
 	for q in river: river_box = river_box.expand(q)
 	river_box = river_box.grow(40.0)
-	lake = D.lake
+	lake = D.get("lake", {})
+	if D.has("eras"):
+		# a plan with its own eras: the plan renderer's colour sequence spread over them
+		var seq := ["4a2a1c", "6e3322", "8e3f26", "ad4c2a", "c45f30", "d9803a", "d8a640", "e9d27a", "86b0a0", "5b82b0", "7b6fb8", "e88a68", "b45f9a"]
+		era_col = {}
+		var eras: Array = D.eras
+		for k in eras.size():
+			era_col[int(eras[k])] = seq[mini(seq.size() - 1, roundi(k * (seq.size() - 1.0) / maxf(1.0, eras.size() - 1.0)))]
 	farm_w = int((b[1] - b[0]) / 8)
 	for row in D.farm:
 		for v in row: farm_g.append(v)
@@ -73,10 +86,10 @@ func _init(south) -> void:
 		var r := Rect2(pv[0], Vector2.ZERO)
 		for q in pv: r = r.expand(q)
 		parks.append([p.k, p.n, pv, r])
-	pads = [[Vector2(-624, 1608), 34.0], [Vector2(CDX - 6, CDZ), 50.0]]
+	if path == DATA: pads = [[Vector2(-624, 1608), 34.0], [Vector2(CDX - 6, CDZ), 50.0]]
 	_raster_buildings()
 	ok = true
-	shared = self
+	if path == DATA: shared = self
 
 func inside(x: float, z: float, pad := 0.0) -> bool:
 	return ok and box.grow(pad).has_point(Vector2(x, z))
@@ -96,7 +109,7 @@ func _base(x: float, z: float) -> float:
 
 ## Fyrisån's water surface s metres from its northern end.
 func water_y(s: float) -> float:
-	return lerpf(RIVER_TOP, LAKE_LEVEL - 0.05, clampf(s / river_len, 0.0, 1.0))
+	return lerpf(river_top, river_end, clampf(s / river_len, 0.0, 1.0))
 
 ## Distance to the river's centre line and how far along it: Vector2(d, s); d is INF away from it.
 func river_q(x: float, z: float) -> Vector2:
@@ -169,7 +182,7 @@ func add_roads() -> void:
 		for q in r.p: ctrl.append(Vector3(q[0], NAN, q[1]))
 		if ctrl.size() < 2: continue
 		var hw: float = maxf(1.3, float(r.w) * 0.5)
-		S._road("Fyrisstad %d" % n, ctrl, hw, "street")
+		S._road("%s %d" % [area, n], ctrl, hw, "street")
 		n += 1
 
 # ---------------------------------------------------------------- buildings
@@ -177,7 +190,7 @@ func _raster_buildings() -> void:
 	bld_w = int(box.size.x / 2.0)
 	var bh := int(box.size.y / 2.0)
 	bld_g.resize(bld_w * bh)
-	var eras := ERA_COL.keys()
+	var eras := era_col.keys()
 	for b in D.buildings:
 		var poly := _poly(b.p)
 		var r := Rect2(poly[0], Vector2.ZERO)
@@ -215,11 +228,17 @@ const PAL := {
 	"modern": [[0xb8bcc0, 0xa8acb0], [0x7a7e82]],
 	"flats": [[0xf0f0ec, 0x4a4a4a, 0xa87a50, 0xd8d0c0, 0x7a8a8a], [0x6a6e72]],
 	"station": [[0xe8ecef], [0x8a9096]],
+	# Åbo: Finnish wooden town houses (ochre, oxide red, pale green, grey-blue, cream)
+	"wood_old": [[0xd8a84a, 0x9a3a2a, 0xa8c0a0, 0x8a9aaa, 0xe8dcc0, 0xc98a5a], [0x4a4e52, 0x8a3a2a, 0x5a6a5a]],
+	"rintama": [[0xe8d8a0, 0xc8d8c8, 0xd8b8a0, 0xb8c8d8, 0xf0ead8], [0x4a4e52, 0x8a3a2a]],
+	"academy": [[0xe8dcc4], [0x5a6a64]],
+	"observatory": [[0xf0ece0], [0x5a6a64]],
+	"terminal": [[0xd8dee4], [0x8a9096]],
 }
 
-func build(A: Archipelago, col: CityCollision) -> void:
+func build(A, col: CityCollision) -> void:
 	if not ok: return
-	A._begin("Fyrisstad", box)
+	if A.has_method("_begin"): A._begin(area, box)
 	var B: GeoBuilder = A.WALL
 	var n := 0
 	for b in D.buildings:
@@ -228,17 +247,21 @@ func build(A: Archipelago, col: CityCollision) -> void:
 		if k == "cathedral" or k == "castle": continue
 		_house(A, B, col, k, int(b.e), poly, n)
 		n += 1
-	_domkyrkan(A, B, col)
-	_slottet(A, B, col)
+	_landmarks(A, B, col)
 	_squares(A)
 	_bridges(A, col)
 	_jetties(A, col)
 	_river_mesh(A)
-	A._end()
+	if A.has_method("_end"): A._end()
 	for l in D.labels:
 		var t: String = l.t
 		if t in ["Kungsängen", "Stationen", "sommarstugor", "vadet", "Torget"]: continue
-		places.append([t.replace("Stora torget", "Stora torget"), l.p[0], l.p[1], 130.0 if l.k == "place" else 70.0, "Fyrisstad"])
+		places.append([t, l.p[0], l.p[1], 130.0 if l.k == "place" else 70.0, area])
+
+## The town's own landmarks (the plan marks their footprints as "cathedral" and "castle").
+func _landmarks(A, B: GeoBuilder, col: CityCollision) -> void:
+	_domkyrkan(A, B, col)
+	_slottet(A, B, col)
 
 ## Corners in order with the long side first: [c, u (along), n, length, depth].
 static func _frame(poly: PackedVector2Array) -> Array:
@@ -314,7 +337,7 @@ static func _flat(B: GeoBuilder, poly: PackedVector2Array, y: float, roof: Color
 		B.face([_v(ia, y), _v(ib, y), _v(ib, y + 0.7), _v(ia, y + 0.7)], Vector3(c.x - ia.x, 0, c.y - ia.y), rim)
 
 ## Rows of windows on a wall from a to b (outward normal out), floors from y0 up.
-static func _windows(A: Archipelago, a: Vector2, b: Vector2, out: Vector2, y0: float, floors: int, fh: float, spacing: float,
+static func _windows(A, a: Vector2, b: Vector2, out: Vector2, y0: float, floors: int, fh: float, spacing: float,
 		ww: float, wh: float, lit: float, seed: int, shop := false) -> void:
 	var L := a.distance_to(b)
 	var d := (b - a) / maxf(L, 0.01)
@@ -335,7 +358,7 @@ static func _windows(A: Archipelago, a: Vector2, b: Vector2, out: Vector2, y0: f
 				Vector3(out.x, 0, out.y), Color(glass, on))
 
 ## Windows on every side of a rectangle.
-static func _all_windows(A: Archipelago, poly: PackedVector2Array, y0: float, floors: int, fh: float, spacing: float, ww: float,
+static func _all_windows(A, poly: PackedVector2Array, y0: float, floors: int, fh: float, spacing: float, ww: float,
 		wh: float, lit: float, seed: int, shop := false, min_side := 5.0) -> void:
 	var c := (poly[0] + poly[2]) * 0.5
 	for e in 4:
@@ -347,7 +370,7 @@ static func _all_windows(A: Archipelago, poly: PackedVector2Array, y0: float, fl
 		if out.dot(m - c) < 0: out = -out
 		_windows(A, a, b, out, y0, floors, fh, spacing, ww, wh, lit, seed + e * 7, shop)
 
-func _house(A: Archipelago, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: PackedVector2Array, idx: int) -> void:
+func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: PackedVector2Array, idx: int) -> void:
 	var f := _frame(poly)
 	var g: Vector2 = _ground_lo(poly)
 	var y0 := g.x - 0.6
@@ -355,6 +378,8 @@ func _house(A: Archipelago, B: GeoBuilder, col: CityCollision, k: String, era: i
 	var pal: Array = PAL.get(k, PAL["villa"])
 	var wall := _pick(pal[0], idx)
 	var roof := _pick(pal[1], idx, 7)
+	if snow_roofs and k not in ["lamell", "punkthus", "centrum", "school", "industry", "modern", "flats", "station", "terminal"]:
+		roof = roof.lerp(City.col(0xeef2f4), 0.72)
 	var plinth := City.col(0x6f6c68)
 	var W: float = f[4] * 0.5
 	var top := floor_y
@@ -366,9 +391,9 @@ func _house(A: Archipelago, B: GeoBuilder, col: CityCollision, k: String, era: i
 			_roof(B, f, floor_y + wh, W * (0.95 if k != "cottage" else 0.8), 0.35, 0.0, roof, wall)
 			_all_windows(A, poly, floor_y, 2 if wh > 5 else 1, 2.6, 3.0, 0.8, 1.0, 0.45, idx)
 			top = floor_y + wh + W
-		"villa_old", "villa", "radhus":
-			var wh: float = {"villa_old": 5.8, "villa": (3.0 if era >= 1985 else 4.6), "radhus": 5.6}[k]
-			var pitch: float = {"villa_old": 0.95, "villa": 0.5, "radhus": 0.45}[k]
+		"villa_old", "villa", "radhus", "wood_old", "rintama":
+			var wh: float = {"villa_old": 5.8, "villa": (3.0 if era >= 1985 else 4.6), "radhus": 5.6, "wood_old": 4.4, "rintama": 3.4}[k]
+			var pitch: float = {"villa_old": 0.95, "villa": 0.5, "radhus": 0.45, "wood_old": 0.75, "rintama": 1.15}[k]
 			_walls(B, poly, y0, floor_y, plinth)
 			_walls(B, poly, floor_y, floor_y + wh, wall)
 			_roof(B, f, floor_y + wh, W * pitch, 0.45, 0.0, roof, wall)
@@ -383,8 +408,9 @@ func _house(A: Archipelago, B: GeoBuilder, col: CityCollision, k: String, era: i
 						B.face([_v(p - f[1] * 0.12, floor_y), _v(p + f[1] * 0.12, floor_y), _v(p + f[1] * 0.12, floor_y + wh), _v(p - f[1] * 0.12, floor_y + wh)],
 							Vector3(f[2].x * e, 0, f[2].y * e), wall.darkened(0.25))
 			top = floor_y + wh + W * pitch
-		"stone":
+		"stone", "academy", "observatory":
 			var floors := 4 + absi(hash(idx)) % 2
+			if k != "stone": floors = 3
 			var wh := floors * 3.2 + 0.8
 			_walls(B, poly, y0, floor_y, plinth.darkened(0.1))
 			_walls(B, poly, floor_y, floor_y + wh, wall)
@@ -402,7 +428,7 @@ func _house(A: Archipelago, B: GeoBuilder, col: CityCollision, k: String, era: i
 		_:
 			# the flat-roofed modern kinds
 			var spec: Array = {"lamell": [4, 2.9, 2.8], "punkthus": [9, 2.9, 2.6], "centrum": [2, 4.2, 4.0], "school": [2, 3.6, 3.4],
-				"industry": [1, 8.5, 6.0], "modern": [5, 3.2, 3.0], "flats": [6, 3.0, 2.8], "station": [2, 4.5, 3.5]}.get(k, [3, 3.0, 3.0])
+				"industry": [1, 8.5, 6.0], "modern": [5, 3.2, 3.0], "flats": [6, 3.0, 2.8], "station": [2, 4.5, 3.5], "terminal": [2, 5.0, 4.0]}.get(k, [3, 3.0, 3.0])
 			var floors: int = spec[0]
 			var fh: float = spec[1]
 			if k == "lamell" and absi(hash(idx)) % 3 == 0: floors = 3
@@ -416,7 +442,7 @@ func _house(A: Archipelago, B: GeoBuilder, col: CityCollision, k: String, era: i
 						_walls(B, poly, floor_y, floor_y + wh, City.col(0x8a4a3a))
 						_roof(B, f, floor_y + wh, W * 0.5, 0.3, 0.0, City.col(0x3a3d40), City.col(0x8a4a3a))
 					_windows(A, poly[0], poly[1], (poly[0] - poly[3]).normalized(), floor_y, 1, 6.0, 6.0, 3.0, 1.2, 0.2, idx)
-				"centrum", "station":
+				"centrum", "station", "terminal":
 					# glass all round the ground floor, a band of glass above
 					_all_windows(A, poly, floor_y, floors, fh, spec[2], spec[2] * 0.85, fh * 0.6, 0.7, idx, true)
 				_:
@@ -461,7 +487,7 @@ static func _solid(col: CityCollision, f: Array, y0: float, y1: float) -> void:
 # ---------------------------------------------------------------- the landmarks
 ## Domkyrkan: red brick gothic, a long nave and a transept under steep copper roofs, an apse to the
 ## east, two west towers with tall green spires: the town's mark on the skyline.
-func _domkyrkan(A: Archipelago, B: GeoBuilder, col: CityCollision) -> void:
+func _domkyrkan(A, B: GeoBuilder, col: CityCollision) -> void:
 	var brick := City.col(0x9a3b2b)
 	var trim := City.col(0xd8cdb8)
 	var copper := City.col(0x4f7a68)
@@ -529,13 +555,13 @@ static func _spire(B: GeoBuilder, c: Vector2, y: float, r: float, h: float, colr
 	B.box(c.x - 0.25, y + h, c.y - 0.25, c.x + 0.25, y + h + 2.2, c.y + 0.25, City.col(0xd8b040))
 
 ## A tall gothic window: a lit-at-night glass strip with a pointed top.
-static func _lancet(A: Archipelago, c: Vector2, out: Vector2, y: float, h: float, w: float) -> void:
+static func _lancet(A, c: Vector2, out: Vector2, y: float, h: float, w: float) -> void:
 	var t := Vector2(-out.y, out.x)
 	var glass := Color(City.col(0x2a3040), 1.0)
 	A.WIN.face([_v(c - t * w * 0.5, y), _v(c + t * w * 0.5, y), _v(c + t * w * 0.5, y + h), _v(c - t * w * 0.5, y + h)], Vector3(out.x, 0, out.y), glass)
 	A.WIN.face([_v(c - t * w * 0.5, y + h), _v(c + t * w * 0.5, y + h), _v(c, y + h + w * 0.9)], Vector3(out.x, 0, out.y), glass)
 
-static func _rose(A: Archipelago, c: Vector2, out: Vector2, y: float, r: float) -> void:
+static func _rose(A, c: Vector2, out: Vector2, y: float, r: float) -> void:
 	var t := Vector2(-out.y, out.x)
 	for k in 12:
 		var a0 := TAU * k / 12.0
@@ -544,7 +570,7 @@ static func _rose(A: Archipelago, c: Vector2, out: Vector2, y: float, r: float) 
 			Vector3(c.x + t.x * cos(a1) * r, y + sin(a1) * r, c.y + t.y * cos(a1) * r)], Vector3(out.x, 0, out.y), Color(City.col(0x34304a), 1.0))
 
 ## Uppsala slott: the long pink castle on the ridge, a round tower with a black dome at its corner.
-func _slottet(A: Archipelago, B: GeoBuilder, col: CityCollision) -> void:
+func _slottet(A, B: GeoBuilder, col: CityCollision) -> void:
 	var pink := City.col(0xd9a08e)
 	var roof := City.col(0x3a3d40)
 	var poly := PackedVector2Array([Vector2(-652, 1592), Vector2(-596, 1592), Vector2(-596, 1606), Vector2(-608, 1606), Vector2(-608, 1624), Vector2(-652, 1624)])
@@ -576,33 +602,40 @@ func _slottet(A: Archipelago, B: GeoBuilder, col: CityCollision) -> void:
 	B.box(tc.x - 0.9, y + 27.0, tc.y - 0.9, tc.x + 0.9, y + 31.0, tc.y + 0.9, roof)
 	col.add_circle(tc.x, tc.y, 7.5, y0, y + 28.0)
 
-func _floodlight(A: Archipelago, p: Vector2, y: float) -> void:
+func _floodlight(A, p: Vector2, y: float) -> void:
 	A.WIN.box(p.x - 0.4, y, p.y - 0.4, p.x + 0.4, y + 0.6, p.y + 0.4, Color(City.col(0xf0e0b0), 1.0))
 
 # ---------------------------------------------------------------- squares, bridges, jetties, the river
-func _squares(A: Archipelago) -> void:
+func _squares(A) -> void:
 	var P: GeoBuilder = A.P
 	for pk in parks:
 		var kind: String = pk[0]
 		var poly: PackedVector2Array = pk[2]
 		match kind:
 			"square":
-				# cobbles laid over the ground in a grid of tiles that follow it
+				# cobbles laid over the ground in tiles along the square's own sides, so its edges are straight
 				var r: Rect2 = pk[3]
-				var x := r.position.x
-				while x < r.end.x:
-					var z := r.position.y
-					while z < r.end.y:
-						var cs := [Vector2(x, z), Vector2(x + 3, z), Vector2(x + 3, z + 3), Vector2(x, z + 3)]
-						var all_in := true
-						for q in cs:
-							if not Geometry2D.is_point_in_polygon(q, poly): all_in = false
-						if all_in:
-							var tone := City.col(0xa89c88).darkened(0.06 * (absi(hash(int(x) * 7 + int(z))) % 3))
-							P.face([_v(cs[0], S.terrain(cs[0].x, cs[0].y) + 0.08), _v(cs[1], S.terrain(cs[1].x, cs[1].y) + 0.08),
-								_v(cs[2], S.terrain(cs[2].x, cs[2].y) + 0.08), _v(cs[3], S.terrain(cs[3].x, cs[3].y) + 0.08)], Vector3.UP, tone)
-						z += 3.0
-					x += 3.0
+				var f := _frame(poly) if poly.size() == 4 else [(r.position + r.end) * 0.5, Vector2.RIGHT, Vector2.DOWN, r.size.x, r.size.y]
+				var fc: Vector2 = f[0]
+				var fu: Vector2 = f[1]
+				var fn: Vector2 = f[2]
+				var nu := maxi(1, int(round(f[3] / 3.0)))
+				var nn := maxi(1, int(round(f[4] / 3.0)))
+				var su: float = f[3] / nu
+				var sn: float = f[4] / nn
+				for iu in nu:
+					for jn in nn:
+						var o: Vector2 = fc + fu * (-f[3] * 0.5 + iu * su) + fn * (-f[4] * 0.5 + jn * sn)
+						var cs := [o, o + fu * su, o + fu * su + fn * sn, o + fn * sn]
+						if poly.size() != 4:
+							var all_in := true
+							for q in cs:
+								if not Geometry2D.is_point_in_polygon(q, poly): all_in = false
+							if not all_in: continue
+						var tone := City.col(0xa89c88).darkened(0.06 * (absi(hash(iu * 7919 + jn)) % 3))
+						var nrm := Vector3.UP
+						P.face([_v(cs[0], S.terrain(cs[0].x, cs[0].y) + 0.08), _v(cs[1], S.terrain(cs[1].x, cs[1].y) + 0.08),
+							_v(cs[2], S.terrain(cs[2].x, cs[2].y) + 0.08), _v(cs[3], S.terrain(cs[3].x, cs[3].y) + 0.08)], nrm, tone)
 				# a statue on a plinth in the middle of Stora torget, a fountain in Gränby torg
 				var c := (r.position + r.end) * 0.5
 				var gy: float = S.terrain(c.x, c.y)
@@ -629,11 +662,12 @@ func _squares(A: Archipelago) -> void:
 
 ## Where a street crosses Fyrisån: one bridge from bank to bank, a stone deck and side under the
 ## asphalt, a continuous parapet each side. Streets that only end near the river get none.
-func _bridges(A: Archipelago, col: CityCollision) -> void:
+func _bridges(A, col: CityCollision) -> void:
 	var stone := City.col(0x8a8680)
 	var n_br := 0
 	for r in S.roads:
-		if not String(r.name).begins_with("Fyrisstad") and r.name != "Riksväg 23": continue
+		var rn := String(r.get("name", ""))
+		if not rn.begins_with(area) and rn != "Riksväg 23": continue
 		var pts: PackedVector2Array = r.pts
 		var rh: PackedFloat32Array = r.h
 		var w: float = r.w
@@ -649,15 +683,15 @@ func _bridges(A: Archipelago, col: CityCollision) -> void:
 				continue
 			# the span: out to where the road is back over dry bank
 			var i0 := k
-			while i0 > 0 and river_q(pts[i0].x, pts[i0].y).x < RW * 0.5 + 4.0: i0 -= 1
+			while i0 > 0 and river_q(pts[i0].x, pts[i0].y).x < RW * 0.5 + span_margin: i0 -= 1
 			var i1 := k + 1
-			while i1 < pts.size() - 1 and river_q(pts[i1].x, pts[i1].y).x < RW * 0.5 + 4.0: i1 += 1
+			while i1 < pts.size() - 1 and river_q(pts[i1].x, pts[i1].y).x < RW * 0.5 + span_margin: i1 += 1
 			_bridge_span(A, col, pts, rh, w, i0, i1, stone)
 			n_br += 1
 			k = i1
-	print("  Fyrisstad: %d bridges over Fyrisån" % n_br)
+	print("  %s: %d bridges over the river" % [area, n_br])
 
-func _bridge_span(A: Archipelago, col: CityCollision, pts: PackedVector2Array, rh: PackedFloat32Array, w: float, i0: int, i1: int, stone: Color) -> void:
+func _bridge_span(A, col: CityCollision, pts: PackedVector2Array, rh: PackedFloat32Array, w: float, i0: int, i1: int, stone: Color) -> void:
 	for k in range(i0, i1):
 		var a := pts[k]; var b := pts[k + 1]
 		var na := _normal_at(pts, k)
@@ -695,10 +729,10 @@ static func _normal_at(pts: PackedVector2Array, k: int) -> Vector2:
 	var t := (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized()
 	return Vector2(-t.y, t.x)
 
-func _jetties(A: Archipelago, col: CityCollision) -> void:
+func _jetties(A, col: CityCollision) -> void:
 	var wood := City.col(0x8a6a4a)
 	var y := LAKE_LEVEL + 0.55
-	for j in D.jetties:
+	for j in D.get("jetties", []):
 		var a := Vector2(j[0][0], j[0][1])
 		var b := Vector2(j[1][0], j[1][1])
 		var d := (b - a).normalized()
@@ -717,7 +751,7 @@ func _jetties(A: Archipelago, col: CityCollision) -> void:
 
 ## The river's water: a ribbon along the centre line at the water level, a little wider than the plan
 ## so the coarse banks never show a gap.
-func _river_mesh(A: Archipelago) -> void:
+func _river_mesh(A) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var hw := RW * 0.5 + 0.4
@@ -745,7 +779,7 @@ func plant(summer: Dictionary, key_fn: Callable, col: CityCollision) -> int:
 		var z: float = t[1]
 		var garden: bool = int(t[3]) == 1
 		if S.mask_at(x, z) & NorwayLand.M_ROAD: continue
-		if not S.lake_at(x, z).is_empty() or on_river(x, z): continue
+		if (S.has_method("lake_at") and not S.lake_at(x, z).is_empty()) or on_river(x, z): continue
 		var hh := absi(hash(int(x * 10.0) * 7919 + int(z * 10.0)))
 		var kind := ""
 		if garden:
@@ -808,7 +842,7 @@ func map_color(x: float, z: float) -> Variant:
 	var j := int((z - box.position.y) / 2.0)
 	if i >= 0 and j >= 0 and i < bld_w and j * bld_w + i < bld_g.size():
 		var e := bld_g[j * bld_w + i]
-		if e > 0: return Color(ERA_COL.values()[e - 1])
+		if e > 0: return Color(era_col.values()[e - 1])
 	if on_river(x, z): return Color("2f6688")
 	if S.mask_at(x, z) & NorwayLand.M_ROAD: return null
 	match _park_at(x, z):

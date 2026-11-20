@@ -67,6 +67,7 @@ func _ready() -> void:
 		if south.contains(x, z): return south._natural(x, z)
 		return World.height(x, z))
 	City.rail = rail
+	north.water_mat = city.water_mat
 	north.build()
 	City.north = north
 	city.parked.append_array(north.parked)
@@ -373,7 +374,8 @@ func _dev_args() -> void:
 	if args.has("--norwaytest") or args.has("--roadtest"):
 		# drive every road in Norway and the south: is it in the world, is the ground where the road
 		# is drawn, is anything solid in the way, and how steep does it get?
-		for r in norway.roads + south.roads:
+		for r in norway.roads + south.roads + north.roads:
+			if not r.has("name"): r["name"] = "Finland"
 			var pts: PackedVector2Array = r.pts
 			var rh: PackedFloat32Array = r.h
 			var bad := []
@@ -925,6 +927,9 @@ func _world_map_image() -> Image:
 	var key := ""
 	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
+	# the planned towns: their builders and their plans
+	for f in ["scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
+		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
 	for path in ["user://worldmap_%s.png" % key, "res://maps/worldmap_%s.mapcache" % key]:

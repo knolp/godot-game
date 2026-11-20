@@ -75,6 +75,8 @@ func _init(parent: Node3D, collision: CityCollision) -> void:
 	n2.seed = 23; n2.frequency = 0.006; n2.fractal_octaves = 3
 	n3.seed = 37; n3.frequency = 0.02; n3.fractal_octaves = 2
 	World.init()
+	town = Abo.new(self)
+	if not town.ok: town = null
 
 # ---------- queries ----------
 func contains(x: float, z: float) -> bool:
@@ -111,6 +113,12 @@ func ground(x: float, z: float) -> float:
 	var h := terrain(x, z)
 	if lake_q(x, z) < 1.15: h = maxf(h, ICE_Y)
 	var m := mask_at(x, z)
+	if town:
+		if m & M_ROAD:
+			var dy := town.deck_y(x, z)
+			if dy > h: return dy
+		var qy := town.quay_y(x, z)
+		if qy > h: return qy + (0.12 if m & M_ROAD else 0.0)
 	if m & M_ROAD: h += 0.12
 	elif m & M_PAD: h += 0.05
 	return h
@@ -168,6 +176,10 @@ func build() -> void:
 	_town()
 	_gas_station()
 	_airfield()
+	if town:
+		cur = root
+		town.build(self, col)
+		for p in town.places: places.append(p)
 	_forest()
 	window_mat = ShaderMaterial.new()
 	window_mat.shader = LIT_SHADER
@@ -198,7 +210,11 @@ func _c(hex: int) -> Color: return City.col(hex)
 func _base() -> void:
 	for j in NZC + 1:
 		for i in NXC + 1:
-			H[j * (NXC + 1) + i] = World.height(TX0 + i * CS, TZ0 + j * CS)
+			var x := TX0 + i * CS
+			var z := TZ0 + j * CS
+			var h := World.height(x, z)
+			if town: h = town.ground(x, z, h)
+			H[j * (NXC + 1) + i] = h
 
 func _lake() -> void:
 	for j in NZC + 1:
@@ -270,13 +286,19 @@ func _layout_roads() -> void:
 	var west := [Vector2(35, -1600), Vector2(-100, -1640), Vector2(-350, -1668), Vector2(-600, -1700), Vector2(-800, -1720), Vector2(TX0 + 1.0, -1730)]
 	for c in [[main, 4.0, true], [air, 3.6, false], [cross, 3.6, false], [loop, 3.2, false], [west, 3.6, true]]:
 		roads.append({"pts": _spline(c[0]), "w": c[1], "main": c[2]})
+	if town: town.add_roads()
 
 func _carve_roads() -> void:
 	# heights: sample, then smooth along the road so it climbs gently
 	for r in roads:
 		var pts: PackedVector2Array = r.pts
 		var h := PackedFloat32Array()
-		for p in pts: h.append(terrain(p.x, p.y))
+		for p in pts: h.append(town.road_ground(p.x, p.y, terrain(p.x, p.y)) if town else terrain(p.x, p.y))
+		if r.get("street", false):
+			# the town's streets lie on its designed ground (where two meet they are at one height),
+			# lifted to decks where they cross the water
+			r["h"] = town.street_profile(pts)
+			continue
 		for pass_i in 3:
 			var hs := h.duplicate()
 			for a in pts.size():
@@ -302,6 +324,7 @@ func _carve_roads() -> void:
 	roads[0].h = mh
 	for ri in range(1, roads.size()):
 		var r: Dictionary = roads[ri]
+		if r.get("street", false): continue
 		var rh: PackedFloat32Array = r.h
 		var rp: PackedVector2Array = r.pts
 		for e in [0, rp.size() - 1]:
@@ -345,6 +368,7 @@ func _carve_roads() -> void:
 						bestd[n] = d; besth[n] = rh[k]
 	for n in H.size():
 		if bestd[n] < 21.0:
+			if town and town.keep_ground(TX0 + (n % (NXC + 1)) * CS, TZ0 + (n / (NXC + 1)) * CS): continue
 			H[n] = lerpf(besth[n] - 0.2, H[n], smoothstep(8.5, 21.0, bestd[n]))
 
 func _stamp(x: float, z: float, r: float, bit: int) -> void:
@@ -386,6 +410,9 @@ const NEAR_RANGE := 950.0
 const TILE_C := 60          # 480 m tiles
 
 func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
+	if town:
+		var tc = town.ground_color(x, z, h)
+		if tc != null: return tc
 	var c := World.color(x, z, h, sl)
 	var m := mask_at(x, z)
 	if m & M_CLEAR and not (m & M_ICE):
@@ -486,10 +513,14 @@ func _road_meshes() -> void:
 	var bank := _c(0xdfe6ea)
 	var yellow := _c(0xd8a92a)
 	var white := _c(0xd8dcdc)
-	for r in roads:
+	for ri in roads.size():
+		var r: Dictionary = roads[ri]
 		var pts: PackedVector2Array = r.pts
 		var rh: PackedFloat32Array = r.h
 		var w: float = r.w
+		var street: bool = r.get("street", false)
+		var lift := 0.0 if not street else 0.004 * (ri % 6) - 0.01
+		var surf := asphalt if not street else (_c(0x55595e) if not r.get("path", false) else _c(0x8a8478))
 		for k in pts.size() - 1:
 			var a := pts[k]
 			var b := pts[k + 1]
@@ -499,19 +530,21 @@ func _road_meshes() -> void:
 			var na := Vector2(pa.y, -pa.x)
 			var pb := (pts[k] - pts[mini(pts.size() - 1, k + 2)]).normalized()
 			var nb := Vector2(pb.y, -pb.x)
-			var ya := rh[k] + 0.12
-			var yb := rh[k + 1] + 0.12
+			var ya := rh[k] + 0.12 + lift
+			var yb := rh[k + 1] + 0.12 + lift
 			var A0 := a + na * w; var A1 := a - na * w
 			var B0 := b + nb * w; var B1 := b - nb * w
-			ROAD.face([Vector3(A0.x, ya, A0.y), Vector3(B0.x, yb, B0.y), Vector3(B1.x, yb, B1.y), Vector3(A1.x, ya, A1.y)], Vector3.UP, asphalt)
+			ROAD.face([Vector3(A0.x, ya, A0.y), Vector3(B0.x, yb, B0.y), Vector3(B1.x, yb, B1.y), Vector3(A1.x, ya, A1.y)], Vector3.UP, surf)
 			# snowbanks on both shoulders, sloping down into the terrain
 			for sd in [1.0, -1.0]:
 				var ea: Vector2 = a + na * w * sd
 				var eb: Vector2 = b + nb * w * sd
-				var oa: Vector2 = a + na * (w + 3.0) * sd
-				var ob: Vector2 = b + nb * (w + 3.0) * sd
+				var oa: Vector2 = a + na * (w + (1.5 if street else 3.0)) * sd
+				var ob: Vector2 = b + nb * (w + (1.5 if street else 3.0)) * sd
+				if town and (town.keep_ground(oa.x, oa.y) or town.keep_ground(ea.x, ea.y)): continue
 				ROAD.face([Vector3(ea.x, ya, ea.y), Vector3(eb.x, yb, eb.y), Vector3(ob.x, terrain(ob.x, ob.y) - 0.05, ob.y), Vector3(oa.x, terrain(oa.x, oa.y) - 0.05, oa.y)], Vector3.UP, bank)
 			# Finnish lines: yellow dashes down the middle, white edge lines
+			if street: continue
 			if r.main and k % 3 == 0:
 				var c0 := a + dir * 0.0
 				var c1 := a + dir * 3.0
@@ -1055,6 +1088,9 @@ func birch_far() -> ArrayMesh:
 	st.generate_normals()
 	return st.commit()
 
+var town: Abo                 # Åbo, built from its plan (abo.gd)
+var water_mat: Material
+var cur: Node3D               # (for the town builder: where its meshes go)
 var summer_trees := {}     # 250 m chunk -> [kind, pos, scale] for the archipelago planter (thawed ground)
 
 func _forest() -> void:
@@ -1079,6 +1115,7 @@ func _forest() -> void:
 			var px := x + (R.next() - 0.5) * step * 0.9
 			var pz := z + (R.next() - 0.5) * step * 0.9
 			x += step
+			if town and town.inside(px, pz): continue
 			var h := terrain(px, pz)
 			if h < 2.6 or mask_at(px, pz) & M_CLEAR: continue
 			var sl := maxf(absf(terrain(px + 3, pz) - terrain(px - 3, pz)), absf(terrain(px, pz + 3) - terrain(px, pz - 3))) / 6.0
@@ -1109,6 +1146,27 @@ func _forest() -> void:
 				col.add_circle(px, pz, 0.35 * s, h - 1, h + 9 * s)
 				count += 1
 		z += step
+	if town:
+		for t in town.tree_list():
+			var px: float = t[0]
+			var pz: float = t[1]
+			var s: float = t[2]
+			var kind: int = t[3]
+			var h := terrain(px, pz)
+			var ci := clampi(int((px - TX0) / CH), 0, cnx - 1)
+			var cj := clampi(int((pz - TZ0) / CH), 0, cnz - 1)
+			var hh := absi(hash(Vector2i(int(px * 10.0), int(pz * 10.0))))
+			if World.winter(px, pz) < 0.5:
+				var key := cj * 1000 + ci
+				if not summer_trees.has(key): summer_trees[key] = []
+				var sk: String = "oak" if kind == 2 else (["birch", "apple", "oak", "lilac"][hh % 4] if kind == 1 else ["spruce", "pine", "birch", "spruce"][hh % 4])
+				summer_trees[key].append([sk, Vector3(px, h, pz), s])
+			else:
+				var bare := kind == 2 or (kind == 1 and hh % 3 != 0) or (kind == 0 and hh % 4 == 0)
+				var xf := Transform3D(Basis(Vector3.UP, (hh % 628) / 100.0).scaled(Vector3(s, s * (0.9 + (hh % 30) / 100.0), s)), Vector3(px, h - 0.3, pz))
+				chunks[cj * cnx + ci][1 if bare else 0].append(xf)
+			col.add_circle(px, pz, 0.35 * s, h - 1, h + 9 * s)
+			count += 1
 	for c in chunks:
 		for kind in 2:
 			var list: Array = c[kind]
@@ -1178,6 +1236,8 @@ func map_image(k := 4.0) -> Image:
 			elif City.arch and City.arch.contains(x, z):
 				var mc: Variant = City.arch.map_color(x, z)
 				if mc != null: c = mc
+			elif contains(x, z) and town and town.map_color(x, z) != null:
+				c = town.map_color(x, z)
 			elif contains(x, z):
 				var gh := terrain(x, z)
 				var m := mask_at(x, z)

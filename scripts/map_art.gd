@@ -32,7 +32,11 @@ static func draw(k := 4.0) -> Image:
 			elif north and north.contains(x, z):
 				gh = north.terrain(x, z)
 				var m := north.mask_at(x, z)
-				if north.lake_q(x, z) < 1.12 and gh < NorthLand.ICE_Y + 0.3:
+				var tc: Variant = north.town.map_color(x, z) if north.town else null
+				if tc != null:
+					c = tc
+					if m & NorthLand.M_ROAD or north.town.on_river(x, z): kd = 2
+				elif north.lake_q(x, z) < 1.12 and gh < NorthLand.ICE_Y + 0.3:
 					c = Color("cfe0ea"); kd = 2
 				elif gh < -0.5: c = null
 				elif m & NorthLand.M_ROAD:

@@ -239,7 +239,7 @@ func _map_page() -> Control:
 	_travel_box.add_theme_constant_override("separation", 6)
 	_travel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(_travel_box)
-	for d in [["Midtown, 7th Ave", Vector2(City.ave_x(4) - 6, City.st_z(5))], ["Midtown Central (train)", Vector2(-453.5, -262)], ["Ale stenar", Vector2(540, 2985)], ["Ice hotel", Vector2(-1150, -2055)], ["Fire tower", Vector2(-800, 1110)], ["Old copper mine", Vector2(-860, 600)], ["Castle ruin", Vector2(-1080, 1505)], ["Fyrisstad, Domkyrkan", Vector2(-520, 1540)], ["Fyrisstad C (train)", Vector2(-268, 1505)], ["Sunnersta beach", Vector2(-385, 1935)], ["TV mast", Vector2(650, 1550)], ["Road 51 north", Vector2(52, -380)],
+	for d in [["Midtown, 7th Ave", Vector2(City.ave_x(4) - 6, City.st_z(5))], ["Midtown Central (train)", Vector2(-453.5, -262)], ["Ale stenar", Vector2(540, 2985)], ["Ice hotel", Vector2(-1150, -2055)], ["Fire tower", Vector2(-800, 1110)], ["Old copper mine", Vector2(-860, 600)], ["Castle ruin", Vector2(-1080, 1505)], ["Fyrisstad, Domkyrkan", Vector2(-520, 1540)], ["Fyrisstad C (train)", Vector2(-268, 1505)], ["Sunnersta beach", Vector2(-385, 1935)], ["Åbo, Kauppatori", Vector2(714, -893)], ["Åbo, by the cathedral", Vector2(683, -1010)], ["TV mast", Vector2(650, 1550)], ["Road 51 north", Vector2(52, -380)],
 			["Huoltoasema", Vector2(75, -610)], ["Kuusijärvi village", Vector2(40, -985)], ["Kuusijärvi lake (sauna)", Vector2(-175, -1012)],
 			["Airfield: helicopter", Vector2(560, -1385)], ["Airfield: Cessna", Vector2(455, -1385)],
 			["Stadsholmen, old town", Vector2(625, -75)], ["Speedboat jetty", Vector2(580, 60)], ["Gröna Ängen funfair", Vector2(860, 245)],

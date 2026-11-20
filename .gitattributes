@@ -11,3 +11,4 @@
 *.fbx       binary
 *.mapcache  binary
 *.png       binary
+*.npy       binary

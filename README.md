@@ -434,7 +434,7 @@ Where the plan let a street and a building share ground, the export settles it a
 The plan also drew Resecentrum at a mirrored angle, across the track, so it is turned parallel to
 the railway.
 
-The planning tools are in `tools/fyrisstad/`:
+The planning tools are in `tools/towns/`:
 
 - `growth.py` runs the simulation;
 - `render.py` draws the plan, the timeline and the animation;
@@ -443,6 +443,43 @@ The planning tools are in `tools/fyrisstad/`:
 
 `--ortho X Z SIZE` and `--nofog` give a straight-down orthographic view for laying the game over
 the plan.
+
+## Åbo
+
+A Finnish coastal town modelled on Turku, at the Aura's mouth on the east coast of the Finland region,
+planned the same way as Fyrisstad (`tools/towns/turku.py`, eleven eras):
+
+- **1150:** Koroinen, a trading place at a bend in the river.
+- **1300:** the cathedral (Tuomiokirkko) on its hill, Turku Castle (Turun linna) at the mouth.
+- **1500–1640:** the Hansa town, Aninkainen across the river, the Academy, the old wooden quarter
+  Luostarinmäki.
+- **1828, the Great Fire:** Engel's wide street grid over both banks with Kauppatori and an
+  esplanade. Luostarinmäki, the cathedral hill and Vartiovuori survive.
+- **1876–1900:** the harbour and shipyard, stone blocks, the wooden districts Port Arthur and
+  Martti, villas on Ruissalo.
+- **1950–1972:** small post-war veterans' houses (Nummi, Pahaniemi), the concrete suburbs Varissuo and
+  Runosmäki.
+- **1990–2010:** Hirvensalo's villas, the ferry terminal, Kupittaa, the Föri ferry.
+
+In the game (`scripts/abo.gd`, a subclass of the Fyrisstad builder):
+
+- **Layout:** turned a quarter from the real Turku so the river meets the coast where the game
+  has one: the cathedral is on the north bank, the market on the south bank.
+- **Water and land:** the Aura with stone quays along both banks, three bridges over it, two
+  islands raised out of the sea with bridges across the sound.
+- **Winter:** snow on the roofs and the ground, the plan's trees as snowy spruce and bare birch.
+  Ruissalo's oaks are in leaf where the coast thaws.
+- **Railway:** the line ends at Kuusijärvi, and the only way on to Åbo runs through the village,
+  so the town's station is a bus station.
+- **Fast travel:** Kauppatori, and by the cathedral.
+
+`export_turku.py` settles the plan's slips the way a town would:
+
+- roads the history laid down twice are drawn once;
+- the old ford is carried on to the north bank;
+- street ends are pulled back from the water.
+
+Finland's roads are now in the road test too.
 
 ## Models (Quaternius, CC0)
 
@@ -512,6 +549,7 @@ scripts/textures.gd     procedural facade, shopfront and lamp-glow textures
 scripts/collision.gd    grid-hashed boxes, circles and cars (curb-friendly, no physics bodies)
 scripts/player.gd       walking, running, jumping
 scripts/vehicle.gd      one car's state
+scripts/abo.gd          Åbo: the Turku-like town on Finland's coast (extends the Fyrisstad builder; data/abo.json)
 scripts/fyrisstad.gd    Fyrisstad: the town built from data/fyrisstad.json (ground, river, lake, streets, buildings, trees, map)
 scripts/model_lib.gd    bakes the Quaternius models (assets/quaternius) into single vertex-coloured meshes
 scripts/car_fleet.gd    all cars as MultiMeshes, plus the driving model (pedals, gears, grip, slides)
