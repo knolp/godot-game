@@ -1,0 +1,90 @@
+class_name Player
+extends RefCounted
+## Walking, running and jumping, with the browser version's feel: quick acceleration on the ground,
+## light air control, a little head bob and a wider field of view at speed.
+
+const WALK := 4.2
+const RUN := 8.5
+const JUMP := 5.6
+const GRAVITY := 19.0
+const EYE := 1.7
+
+var x := City.block_x(3) + City.W - 2
+var z := City.block_z(4) + City.D - 3
+var y := City.CURB
+var vx := 0.0
+var vy := 0.0
+var vz := 0.0
+var yaw := -0.28
+var pitch := -0.02
+var bob := 0.0
+var ground := true
+var fov := 70.0
+var base_fov := 70.0
+var col: CityCollision
+
+func _init(collision: CityCollision) -> void:
+	col = collision
+
+func look(dx: float, dy: float, k: float) -> void:
+	yaw -= dx * k
+	pitch = clampf(pitch - dy * k, -1.45, 1.45)
+
+## fwd and side are -1..1 (W/S and D/A); jump_tap is true on the frame Space goes down.
+func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: Camera3D) -> void:
+	var mag := Vector2(fwd, side).length()
+	if mag > 1:
+		fwd /= mag; side /= mag; mag = 1
+	var sy := sin(yaw)
+	var cy := cos(yaw)
+	var wx := -sy * fwd + cy * side
+	var wz := -cy * fwd - sy * side
+	if ground:
+		var sp := RUN if run else WALK
+		var ax := wx * sp - vx
+		var az := wz * sp - vz
+		var m := Vector2(ax, az).length()
+		var lim := 45.0 * dt
+		if m > lim:
+			ax *= lim / m; az *= lim / m
+		vx += ax; vz += az
+		if jump_tap:
+			vy = JUMP; ground = false
+	else:
+		vx += wx * 5 * dt
+		vz += wz * 5 * dt
+		vy = maxf(-60, vy - GRAVITY * dt)
+	var px0 := x
+	var pz0 := z
+	var stuck := col.hits(x, z, y)
+	var nx := x + vx * dt
+	var nz := z + vz * dt
+	if stuck or not col.hits(nx, z, y): x = nx
+	else: vx = 0
+	if stuck or not col.hits(x, nz, y): z = nz
+	else: vz = 0
+	if not City.in_world(x, z, 0.8) and City.in_world(px0, pz0, 0.8):
+		if City.in_world(x, pz0, 0.8):
+			z = pz0; vz = 0
+		elif City.in_world(px0, z, 0.8):
+			x = px0; vx = 0
+		else:
+			x = px0; z = pz0; vx = 0; vz = 0
+	if ground:
+		var fl := col.floor_y(x, z, y + 0.5)
+		if fl < y - 0.5:
+			ground = false; vy = 0
+		else:
+			y += (fl - y) * minf(1, dt * 14)
+	else:
+		var y_prev := y
+		y += vy * dt
+		var fl2 := col.floor_y(x, z, maxf(y_prev, y))
+		if y <= fl2 and vy <= 0:
+			y = fl2; vy = 0; ground = true
+	if mag > 0.05 and ground:
+		bob += dt * Vector2(vx, vz).length() * 1.9
+	cam.position = Vector3(x, y + EYE + (sin(bob) * 0.035 if ground else 0.0), z)
+	cam.rotation = Vector3(pitch, yaw, 0)
+	var want := base_fov + minf(20, maxf(0, Vector3(vx, vy, vz).length() - 9) * 0.7)
+	fov += (want - fov) * minf(1, dt * 4)

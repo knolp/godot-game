@@ -1,0 +1,553 @@
+# Midtown on Foot (Godot 4)
+
+A Godot 4.3+ port of the browser game: the procedurally generated Midtown street grid, cars with a
+fully working interior, and a wintry Finnish countryside to the north with a helicopter to fly. The biomes, skills, line swinging, NPCs, loop,
+interiors, subway and other vehicles from the web version are left out.
+
+## Run it
+
+Open `project.godot` in Godot 4.3 or newer (standard build, GDScript) and press F5.
+The city is generated at startup from a fixed seed, so it is the same every run.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| W A S D / arrows | Walk, or drive |
+| Mouse | Look (click to capture, Esc to release) |
+| Shift | Run |
+| Space | Jump, or handbrake in a car |
+| F | Get in or out of the nearest car |
+| V | Chase or cockpit camera |
+| Right mouse / Ctrl | Zoom |
+| T (or the button) | Dusk → Night → Day |
+| Tab | World map |
+| Esc | Pause menu (map, settings, controls, quit) |
+
+### In the car
+
+You sit in a modelled cabin (V switches to the outside chase view). Look at any control and the
+hint names it: **left-click** presses it, or turns a knob up; **right-click** turns it down.
+Parked cars start with the engine off, in P, with the parking brake on.
+
+| Key | Control |
+| --- | --- |
+| W / S | Accelerator / brake pedal |
+| A / D | Steer |
+| S + I | Start the engine (I alone: accessory power on/off; I while running: engine off) |
+| E / Q | Gear selector toward D / toward P (P R N D; leaving P needs the brake) |
+| P | Parking brake |
+| Space | Handbrake (hold) |
+| Z / C | Left / right blinker (cancels itself after the turn) |
+| H | Hazard lights |
+| L | Headlight switch: off, parking lights, headlights |
+| K | High beam |
+| X / hold J | Wipers: off, intermittent, low, high / washer |
+| B (hold) | Horn |
+| R, 1–6, [ ] | Radio power, presets, volume |
+| N | Seatbelt (it chimes if you drive off without it) |
+| O | Driver's window |
+| M | Dome light |
+
+Clickable only: door locks, window switches for all four windows and the window lock, climate
+(temperature and fan knobs, A/C, recirculation, rear defroster, AUTO, seat heaters), seek and tune,
+steering-wheel audio buttons, trip computer pages (right-click resets the trip), glovebox, sun
+visors and the door handle (gets you out).
+
+The cluster has a rev counter and speedometer, fuel and engine-temperature gauges, telltales
+(blinkers, low and high beam, parking brake, seatbelt, engine, battery, low fuel, locks), the
+gear in use (D1–D5) and a trip computer. The rear-view mirror shows a live view behind the car.
+Headlights light the road, and brake, reverse and blinker lamps work outside. The engine, horn,
+blinker relay, chimes, wind, fan and six radio stations are all synthesised in code.
+
+## Up north: Pohjola
+
+Drive or walk north up 7th Ave and straight out of the city. Road 51 runs through snowy spruce and birch
+forest to:
+
+- **Huoltoasema**, the gas station: stop at a pump, switch the engine off, press **G** to fill up.
+- **Kuusijärvi**, the village: wooden houses in falu red and ochre, the white church, Kyläkauppa
+  (the village shop), street lamps that light up at night.
+- **Kuusijärvi lake**, frozen: a ploughed ice road, an ice-fishing hut, a lakeside sauna with a
+  jetty and a swimming hole. The lake road ramps down onto the ice; it is slippery (snow is too,
+  less so).
+- **Kuusijärvi airfield**: runway 09/27 with edge lights, taxiway, apron, hangar, control tower,
+  windsock, a helipad with the helicopter on it, and a marked spot waiting for a Cessna
+  (`NorthLand.cessna_spot`).
+
+### Helicopter
+
+Walk up to it and press **F**. Chase view by default, **V** for the cockpit (pilot in the right
+seat). In the cockpit, look at any switch or lever and click it.
+
+**Hovering:** the collective is a lever, not a throttle. It stays where you leave it, and about
+50% balances the weight. Above that you keep climbing, below it you keep sinking, so tap Space or
+Shift briefly and watch the climb rate on the HUD (or the VSI) rather than holding a key. Tilting
+the cyclic spends lift on moving, so you need a bit more collective when flying forward. **H**
+turns on height hold, which does that trimming for you.
+
+**Start-up by the book:** BATT on, FUEL valve open, rotor brake released (red overhead handle),
+throttle at IDLE (twist grip on the collective), press START. N1 winds up and the engine lights
+off; twist the throttle to FLY and wait for 100% rotor. Or press **I** to have it all done for you
+(I again shuts down).
+
+| Key | Control |
+| --- | --- |
+| I | Quick start / shut down |
+| Space / Shift | Collective up / down (it stays where you leave it; hover is about 50%) |
+| H | Height hold: when you let go of Space/Shift the collective trims itself to stop any climb or sink |
+| W / S | Cyclic forward / back |
+| A / D | Cyclic left / right (banking turns the nose at speed) |
+| Q / E | Pedals: yaw left / right |
+| L | Landing light |
+| M | Cabin light |
+| F | Get out (once landed) |
+
+The panel has airspeed, an attitude indicator, a two-needle altimeter (feet), a dual N1/rotor
+tachometer, a heading indicator with a turning compass card, a vertical speed indicator, torque,
+turbine outlet temperature, fuel, a clock and an annunciator panel (low fuel, engine out, rotor
+rpm, generator, fuel valve, rotor brake, start). The pedestal holds the COM radio and transponder
+and the switch panel (battery, generator, avionics, fuel valve, nav lights, strobe, beacon, pitot
+heat, guarded start button). Nav lights, strobe, beacon and the landing light work outside.
+
+You can land anywhere, roofs included. Hit a building and the rotor strikes; land in the sea and
+it is towed back to the airfield.
+
+### Cessna 172
+
+On its marked spot at the airfield, next to the hangar. Walk up and press **F**; **V** for the
+cockpit (pilot in the left seat). Every switch, knob and lever in the cockpit can be clicked.
+
+**Hovering:** the collective is a lever, not a throttle. It stays where you leave it, and about
+50% balances the weight. Above that you keep climbing, below it you keep sinking, so tap Space or
+Shift briefly and watch the climb rate on the HUD (or the VSI) rather than holding a key. Tilting
+the cyclic spends lift on moving, so you need a bit more collective when flying forward. **H**
+turns on height hold, which does that trimming for you.
+
+**Start-up by the book:** MASTER on, fuel selector BOTH, mixture RICH (red knob in), throttle
+cracked, magneto key to START (it springs back to BOTH when the engine catches). Or press **I**.
+
+**Flying:** release the parking brake (P), full throttle, keep straight with the rudder, rotate
+at about 55 kt, climb at 70–75 kt. One notch of flaps (]) helps the take-off. For landing:
+throttle back, flaps 20–30, about 65 kt on approach, flare and touch down gently. Too hard, too
+banked or nose first is a crash, and it is towed back to its spot. Pull the nose too high and it
+stalls: the horn sounds, the nose drops and a wing may go.
+
+| Key | Control |
+| --- | --- |
+| I | Quick start / shut down |
+| Space / Shift | Throttle up / down |
+| W / S | Pitch down / up (yoke) |
+| A / D | Roll (yoke) |
+| Q / E | Rudder, and nose-wheel steering on the ground |
+| B | Brakes (hold) |
+| P | Parking brake |
+| ] / [ | Flaps down / up (0, 10, 20, 30°) |
+| , / . | Trim nose down / nose up |
+| L | Landing light |
+| F | Get out (stopped) |
+
+The panel has the six-pack (airspeed in knots, attitude, altimeter, turn coordinator with slip
+ball, heading, vertical speed), tachometer, both fuel tanks, oil temperature and pressure,
+suction, ammeter, clock, Hobbs meter, radio stack and flap indicator. Below it: master and
+avionics switches, the magneto key, light switches, carb heat, throttle and mixture, and the
+parking brake; the trim wheel and fuel selector sit between the seats. Magneto drop, carb heat
+and running a tank dry all do what they should.
+
+## East: the archipelago (skärgården)
+
+Summer islands from the East River out to the open sea, big and built-up near the city and
+smaller and wilder further out:
+
+- **Stadsholmen**: the old town across Strömbron. Narrow stucco houses in orange, ochre and
+  red, Stortorget, the palace, Storkyrkan's copper spire, and the speedboat jetty (BÅTPLATS).
+- **Lustgården**, over Lustbron: park island with the Gröna Ängen funfair (Ferris wheel and
+  drop tower), a museum, villas and old oaks.
+- **Granö** and **Tallholmen**: pine forest islands.
+- **Ytterholm**: fishing village with stone quays, a pilot tower, Värdshuset inn and Båtmacken,
+  the fuel dock.
+- **Rödholmen**: falu-red cabins with white corners (röda hus med vita knutar), flagpoles,
+  private jetties with rowboats, boathouses and a sauna.
+- Gardens round the houses: white picket fences or gärdsgårdar (slanted pole fences), mown
+  lawns, lilacs, apple trees, flower beds, garden tables, woodpiles, washing lines and the odd dass.
+- Spruce, pine, birch and juniper woods with blueberry and heather, wild flowers in the meadows,
+  granite boulders on land and in the shallows, and reeds along sheltered shores.
+- **Fyrskär** lighthouse far out (it flashes at night), forest islands, cabin islets, bare
+  skerries and sea marks.
+
+The archipelago is built one island per node (`Archipelago.chunks`), so it can be streamed later.
+
+### Speedboat
+
+Moored at BÅTPLATS on Stadsholmen's south shore. **F** to board, **I** starts the outboard.
+**W/S** throttle (it stays where you leave it; keep pulling back for astern), **A/D** steer,
+**B** horn, **L** nav lights, **V** helm or chase view, **G** refuels at Båtmacken. She gets up
+on the plane at speed and bounces over the swell. **F** steps ashore when you are next to land
+or a jetty. The helm has clickable gauges, key, switches, horn, wheel and throttle.
+
+### Ferry M/S Tärnan
+
+A slow 34 m archipelago ferry on a timetable: Stadsholmen, Lustgården, Granö, Ytterholm,
+Rödholmen and back, 25 s at each jetty. The sign on each jetty shows how long until the next
+call. Walk up to the gangway and press **F** to board, walk around the deck, and press **F** at
+the jetty side to go ashore. At the bow, **F** takes the helm (**W/S** engine, **A/D** rudder);
+**F** again hands back to the autopilot, which picks the route up again. The route is worked
+out when the world is built: A* over a grid of navigable water, then straightened, so it
+stays in deep water if you move islands around.
+
+## West: Norway
+
+There is no water between the city and the mainland any more: Road 51 leaves the north end of
+7th Ave into Finland (the snow is thawing right by the city), and the E16 leaves the west end of
+W 45th St into Norway, which climbs from green fjord country in the south to the Sámi tundra in the north, where the E8 runs
+on into Finland.
+
+- **Vestdalen**: low farmland by the city, then the E16 up a green valley past red farms with barns, hay meadows behind
+  skigard fences, sheep and wrapped bales, to **Fjordbu** at the head of Sørfjorden. The village
+  has white and red houses (some with turf roofs), a white church, boathouses, a quay and
+  **Fjordbu Bensin**, where you can refuel the car (G).
+- **Sørfjorden**: steep walls straight into the water, a side fjord, and waterfalls: the three
+  **Systrene** side by side and **Brudesløret** opposite. Fjordvegen runs along the shore to the
+  tarred **Urnes stavkyrkje** with dragon heads on its gables.
+- **Trollvegen**: up a side valley, then four hairpins up the headwall to **Utsikten**, a steel
+  viewing platform over the bends. Over **Fjellet**, the bare plateau with snow patches, a lake,
+  cairns and **Fjellstua**, then a long descent to Nordfjorden.
+- **The north**: sharper peaks straight out of the sea. **Reinvik** has red rorbuer on stilts
+  over the water, drying racks with stockfish, fishing boats at the quay and white houses up the
+  slope.
+- **Sápmi**: north of Nordfjorden the summer ends. The E8 crosses the snowy vidda (orange-tipped
+  snow poles, frozen lakes, dwarf birch) to the Finnish border, where it joins a new road to
+  the main road north of Kuusijärvi. A track leads to **Sieiddevárri**, a Sámi camp with lavvus, a
+  turf hut, a reindeer corral and herd, snowmobiles, a fire and the Sámi flag.
+
+Roads have Norwegian paint (yellow centre dashes, white edges), guard rails wherever the
+ground drops away, and no grade over 16% (cut and fill where the land is steeper). The haze
+thins while you are in Norway, so you can see the mountains. The land is one heightfield on a
+10 m grid, built in 500 m tiles that can be streamed later.
+
+### Snowmobiles
+
+Two of them: a blue one at the edge of the frozen Kuusijärvi lake in Finland, and a red one at
+the Sámi camp. **F** to get on, **I** to start, **W** throttle, **S** brake (and slow reverse
+when stopped), **A/D** steer, **L** headlight, **B** horn, **H** heated grips, **V** rider's view
+or chase camera. Close to 100 km/h on snow and ice, and barely moves on bare ground. The rider's
+view has the handlebars (they turn), thumb throttle, brake lever, switch blocks, kill switch,
+key, speedometer, rev counter and a display with fuel and the air temperature.
+
+## One mainland
+
+Finland, Norway and southern Sweden are one continent now, with one natural coastline (bays,
+headlands, a long fjord in the far north of Finland, the Kattegat bay north of Skåne, a sound on
+the east coast) and the city in the middle of it. The land and its colours come from one shared
+description (`scripts/world.gd`), so the regions meet without seams:
+
+- **Biomes fade into each other** over a few hundred metres along ragged edges: Norway's
+  mountains rise out of the lowland forest west of the city, the fells of the vidda roll on east
+  across northern Finland, and Småland's forest opens into Skåne's fields.
+- **Seasons stay put:** Finland and the vidda are winter, everything else is summer. Near the
+  city Finland is thawing: patchy snow, green trees among the snowy ones.
+- **Skåne's fields** are irregular, each its own crop (rapeseed, wheat, barley, beet, pasture,
+  ploughed, hay), with hedgerows and oaks along their edges.
+- West of the city, between Norway and Småland, is **Dalsland**: low forest country.
+
+## Villages, planned
+
+Villages are laid out the way real ones grow, not scattered: houses stand on even plots along
+the streets, all set back the same distance and square to the road, with the front door, gate and
+garden facing the street. Each plot gets a fenced garden that reaches the street, a mailbox by the
+gate, a shed in the back corner, a gravel drive (often with the family car on it) and now and
+then a flag. Street lamps line the village streets and a blue name sign stands where the main
+road enters. **Ekeby** has Kyrkvägen and Skolgatan off the E4 with the church on the corner;
+**Österby** has terraced houses shoulder to shoulder along Storgatan and Österlenvägen;
+**Fjordbu**'s houses climb the slope along the E16 on stone plinths.
+
+The ground under roads, streets and the railway is now cut wide enough that the coarse terrain
+grid can't poke through the asphalt, and every box and roof has an underside, so canopies, decks
+and eaves no longer vanish when you look up at them.
+
+## Landmarks and landscape
+
+Purple on the map, each with a name board and a fast-travel entry:
+
+- **Ale stenar**: a ship setting of 59 standing stones on the cliff top east of Österby.
+- **Brandtornet**: a fire lookout tower with stairs inside, on a forest hill above Stora Le.
+- **Kopparbergs gruva**: an abandoned copper mine in Dalsland: a terraced open pit with a fence
+  round it, the red headframe with its winding wheel, mine houses and an ore cart.
+- **Ljungbymasten**: a 220 m red-and-white TV mast in Småland on guy wires, its red lights
+  blinking up its length.
+- **Hjortsberga borg**: a castle ruin on a Småland hill west of Fyrisstad: broken curtain walls, corner towers
+  (one still standing tall), the keep's stump and fallen blocks.
+- **Jiekŋahotellet**: an ice hotel of vaulted halls by the frozen Áhkkájávri on the vidda, with
+  ice sculptures out front; it glows blue at night.
+- **Northern lights** over the north at night.
+- New landscape: **Stora Le** and **Lelången**, two long Dalsland forest lakes west of the city,
+  and **Lagaåsen**, an esker (a long, winding gravel ridge left by the ice) through Småland's
+  forest above Bolmen.
+
+## Vind RS hypercar
+
+An orange mid-engined hypercar of my own design, parked on 7th Ave near where you start (it's on
+the map). About 340 km/h flat out, more than twice the sedans' pull, more grip; F to get in like
+any car. Inside: two carbon bucket seats with orange four-point harnesses, carbon and black
+alcantara everywhere, a digital display on the dash (big speed, gear, rev bar), a flat-bottomed
+wheel with shift lights that go green–yellow–red and flash blue at the limiter, paddles, a carbon
+tunnel with toggle switches and the start button under a red flip cover, orange mood lighting
+and a glass roof. You sit lower than in the sedans.
+
+## VX-1 VTOL jet
+
+A single-seat VTOL fighter of my own design, on the VTOL pad at Kuusijärvi airfield, east of the
+helicopter.
+
+| Key | VX-1 |
+| --- | --- |
+| I | Engine start / stop (it takes a few seconds to spool up) |
+| N | Nozzle: down for hover, aft for wingborne flight (it swings over in about 6 s) |
+| Hover | Space/Shift climb and sink (let go and it holds its height, gently near the ground) · W/S/A/D ask for a ground speed and it tilts to get it · Q/E turn |
+| Flight | W/S pitch · A/D roll · Q/E rudder · Space/Shift throttle (full throttle lights the afterburner) |
+| G / B / L | Gear (not on the ground) / wheel brakes / lights |
+| V | Cockpit (with a head-up display) or chase view |
+
+While you fly it, flight instruments sit at the bottom of the screen in both views: an attitude
+indicator (artificial horizon with pitch ladder and bank scale) and altitude above sea level,
+height above the ground (red when low), climb rate with a bar, speed, heading and mode.
+
+In wingborne flight it flies where it points: turn by rolling (A/D) and pulling (S); the nose
+comes round with the bank and the flight path follows it, so no more skidding or flying backwards.
+Fly off the edge of the map and it turns you back.
+
+To take off: I, wait for the spool, hold Space to about 50 m, N, a little forward stick while it
+speeds up, then fly. To land: slow down, N (it brakes to a hover by itself), G for the gear,
+then Shift to sink onto the ground.
+
+## The railway
+
+**Midtown Central** stands just outside the city's west edge (walk across the paved forecourt
+from the promenade, or fast travel to it). An SJ-style train waits at the platform: an orange
+Rc locomotive, two InterCity coaches and a driving trailer, so you can drive it from either end.
+
+- **North** to **Kuusijärvi** in Finland, through the thaw and into the snow.
+- **South**, the points at **Vestdal** junction send you either west up Vestdalen beside the
+  E16 to **Fjordbu** in Norway, or across the E16 and south through Småland and Skåne to
+  **Österby** on the south coast. The line crosses the E16, Riksväg 23 and Väg 9 on level
+  crossings with flashing lamps and barriers that come down as the train approaches.
+- Overhead wires and masts the whole way, buffer stops at the ends, platforms with canopies,
+  benches and a station house at each station.
+
+| Key | Train |
+| --- | --- |
+| F | Climb into the cab next to you (either end), or get off when stopped |
+| I | Raise the pantograph; the main breaker closes once it is on the wire |
+| W / S | Move the power–brake lever up / down (it stays where you leave it) |
+| Space | Emergency brake (W when stopped releases it) |
+| J | Set the points at Vestdal: Skåne or Norway (not while the train stands on them) |
+| R | Change ends (when stopped) |
+| L / B | Lights / horn |
+| V | Cab or chase view |
+
+The cab desk has a speedometer, a screen with the points setting, the next station and the
+distance to it, lamps for the pantograph, breaker and points, and clickable buttons for all of it.
+Top speed is 160 km/h; it takes a while to stop, so start braking well before the platform.
+
+## South: Småland, Skåne and Gotland
+
+The E4 leaves the south end of 7th Ave straight into Småland.
+
+- **Småland**: rolling country south of the city, then deep mixed forest with lakes (Åsnen,
+  Bolmen, Möckeln, Rusken). **Ekeby** has red cottages with gardens, a white church, the
+  *Lanthandel* shop, **Glasbruket** (a glassworks with a glowing furnace), and a fuel station
+  (G refuels). Cottages by the lakes have jetties and rowboats; there are stone walls round old
+  pastures and moose warning signs on the E4.
+- **Skåne**: flat farmland in a patchwork of yellow rapeseed, wheat, barley and ploughed
+  fields, willow rows along the roads, white half-timbered farms with thatched roofs
+  (skånelängor), windmills, a row of wind turbines with red lights at night, a red-brick castle,
+  and **Österby** on the south coast with half-timbered houses, a stepped-gable church, a
+  harbour and beach huts on the sand. Väg 9 runs west to **Västerhamn**, where the bridge to
+  Denmark will start.
+- **Gotland**, out to the south-east (by boat or plane): **Visby** on its west cliff inside the
+  ring wall, with the cathedral and its black towers and a church ruin; sheep behind stone
+  walls, wooden windmills, juniper heath, a grass airstrip (the Cessna can land there) and
+  limestone sea stacks (raukar) round **Fårö**.
+
+## Fyrisstad
+
+A town in Småland modelled on Uppsala, between the railway and the E4. It was planned before it
+was built, by simulating a thousand years of growth:
+
+- **1000:** farms at a ford over Fyrisån.
+- **1270:** Domkyrkan and the market.
+- **1550:** the castle on the ridge.
+- **1643:** a regular street grid over the east bank.
+- **1702:** the great fire.
+- **1866:** the railway.
+- **1900:** the stone city, Luthagen, and the garden suburb Kåbo.
+- **1950:** Norby and Eriksberg.
+- **1965:** Gränby as an ABC town (work, housing and a centre together), Boländerna, the
+  ring roads.
+- **1975:** Sävja.
+- **1985:** Sunnersta's villas on Ekoln.
+- **2010:** Resecentrum.
+
+The game builds the town as it stood in 2010, exactly from that plan (`data/fyrisstad.json`):
+
+- **Streets and buildings:** 162 streets and 656 buildings of more than a dozen kinds: wooden
+  houses, stone blocks, 1900s villas, terraced houses, slab blocks, tower blocks, Gränby centrum,
+  schools, industry.
+- **Landmarks:** Domkyrkan (brick, two green spires to 72 m) and the pink castle with its round
+  tower.
+- **Land and water:** Fyrisån with its bridges, the lake Ekoln (it replaces Rusken), the esker
+  running up to the castle.
+- **Places:** Stora torget, the botanical garden, Sunnersta's beach and jetties.
+- **Trees and ground:** the plan's trees, fields and lawns.
+- **Station:** Fyrisstad C on the main line.
+- **Map:** every building is shown, coloured by the era it was built in, as in the plan.
+
+How it fits into the world:
+
+- **Region border:** Småland now owns the town's north-west corner, which used to be Dalsland.
+  The levelled ground blends across the border.
+- **Moved to make room:** the castle ruin Hjortsberga borg moved west of the town, the fire tower
+  Brandtornet moved north, and the E4 fuel station moved into Skåne.
+- **Fast travel:** Fyrisstad has fast-travel points for Domkyrkan, the station and the beach.
+
+Where the plan let a street and a building share ground, the export settles it as a town would:
+
+- 16 small houses standing in a street were left out;
+- Gränby's footpaths go round the blocks;
+- streets end at Resecentrum and Gränby centrum;
+- the old west road goes round the castle.
+
+The plan also drew Resecentrum at a mirrored angle, across the track, so it is turned parallel to
+the railway.
+
+The planning tools are in `tools/fyrisstad/`:
+
+- `growth.py` runs the simulation;
+- `render.py` draws the plan, the timeline and the animation;
+- `export.py` writes the game data and checks it against the real road curves;
+- `overlay.py` compares the game's world map with the plan.
+
+`--ortho X Z SIZE` and `--nofog` give a straight-down orthographic view for laying the game over
+the plan.
+
+## Models (Quaternius, CC0)
+
+Low-poly models by Quaternius (CC0; see `assets/CREDITS.md`) now stand in for the hand-built
+shapes up close:
+
+- **Trees and ground cover:** spruces and pines, birches, oaks, willows, apple trees, bushes,
+  rocks. Within 240 m each tree is the model, picked from two or three variants, scaled to the
+  height the planter asked for, and tinted a little. Further out it is a cone (conifers) or a
+  ball (broadleaf) in the same green.
+- **Winter:** Finland and the vidda use the snowy spruce. The birches stay bare, as they are in
+  winter.
+- **Cars:** parked and traffic cars are sedans, SUVs, sports cars, the odd police car and the
+  taxis. Each car keeps its own paint (the body takes the car's colour in a small shader). The
+  head and tail lights glow at night. Cars are drawn in 200 m blocks: the model within 320 m,
+  the old plain box beyond.
+- **Farms:** silos, hen houses and wells in the Vestdalen and Skåne farmyards.
+
+How it works:
+
+- `scripts/model_lib.gd` bakes each model once. All of its parts are merged into one mesh, with
+  the material colours as vertex colours, so a whole forest of one kind is a single MultiMesh
+  and a single draw call.
+- If `assets/quaternius/` is missing, the game falls back to its own shapes.
+- Headless test runs get a stand-in cube, so the world is laid out exactly as in the game.
+- Not used yet: the public transport, train, ship and town-building models. They are in
+  `assets/quaternius/` for later.
+
+## Performance
+
+The world is big now, so the far away is cheaper than the near:
+
+- Land comes in 500 m tiles with a coarse version beyond about 950 m.
+- Trees are the full model within 240 m and a cone or ball further out (cars: model within 320 m,
+  then a box); flowers, fruit and reeds
+  vanish beyond 160 m, shrubs and boulders beyond 600 m.
+- **Settings → View distance** pulls all of that in (and shortens the camera's far plane and the
+  shadows). **Optimise for integrated graphics** sets view distance 60%, no MSAA, no ambient
+  occlusion and bloom, and 85% render scale. On first launch with integrated graphics it starts
+  that way.
+- On integrated graphics the lighter renderers help a lot: run with
+  `godot --path . --rendering-method mobile` or `--rendering-method gl_compatibility`.
+- `--stats` (with `--shot`) prints triangles and draw calls for a view; `--tricount` lists where
+  the triangles in the world are.
+
+## Pause menu and map
+
+**Esc** pauses and opens the menu; **Tab** opens the map directly.
+
+- **Map:** the whole world, hill-shaded, with shallow water round the coasts, the railway and its
+  stations, the places, the train, the helicopter, the Cessna, the speedboat, the ferry, the gas
+  station and the taxis. It takes about 20 s to draw the first time and is cached after that. Mouse wheel zooms, drag pans, click sets a waypoint (shown on the minimap too),
+  right-click clears it. On foot you can fast travel to any named place or to the waypoint.
+- **Settings** (saved automatically): mouse sensitivity, invert Y, field of view, render scale,
+  shadows, ambient occlusion and bloom, fog, snowfall, minimap, VSync, volume.
+- **Controls:** every key for walking, the car, the helicopter, the Cessna and the boats.
+
+## Layout
+
+```
+scenes/main.tscn        one Node3D; everything is built in code
+scripts/main.gd         setup, input, camera, on-foot / driving loop, traffic signals
+scripts/city.gd         grid constants and helpers (avenue/street positions, ground height)
+scripts/city_builder.gd buildings, sidewalks, park, road paint, lamps, trees, signals, tunnels
+scripts/geo_builder.gd  merges boxes and quads into single ArrayMeshes
+scripts/textures.gd     procedural facade, shopfront and lamp-glow textures
+scripts/collision.gd    grid-hashed boxes, circles and cars (curb-friendly, no physics bodies)
+scripts/player.gd       walking, running, jumping
+scripts/vehicle.gd      one car's state
+scripts/fyrisstad.gd    Fyrisstad: the town built from data/fyrisstad.json (ground, river, lake, streets, buildings, trees, map)
+scripts/model_lib.gd    bakes the Quaternius models (assets/quaternius) into single vertex-coloured meshes
+scripts/car_fleet.gd    all cars as MultiMeshes, plus the driving model (pedals, gears, grip, slides)
+scripts/car_interior.gd the cabin, its controls and gauges, and the car's systems
+scripts/car_synth.gd    in-car sound: engine, horn, relays, chimes, radio stations
+scripts/north.gd        the northern countryside: terrain, lake, roads, village, gas station, airfield, forest
+scripts/south.gd        Småland, Skåne and Gotland (extends norway.gd)
+scripts/world.gd        the shared mainland: coastline, biomes, height, winter and ground colour
+scripts/map_art.gd      draws the paper map: region colours, hill shading, shallows, coast lines
+scripts/railway.gd      the railway: track plan and profile, carving, track, wires, stations, crossings
+scripts/train.gd        the train: locomotive, coaches, driving trailer, running on the track graph
+scripts/train_cockpit.gd the driving cab
+scripts/supercar.gd     the Vind RS model (lofted body, canopy, wing, wheels)
+scripts/jet.gd          the VX-1 VTOL jet: model and hover/flight model
+scripts/jet_cockpit.gd  the VX-1 cockpit and head-up display
+scripts/landmarks.gd    the landmarks, the northern lights
+scripts/norway.gd       Norway: terrain, fjords, roads, villages, farms, waterfalls, Reinvik, Sápmi
+scripts/archipelago.gd  the eastern islands: terrain, bridges, old town, funfair, village, red cabins, lighthouse, ferry route
+scripts/boat.gd         speedboat and ferry: hulls, boat physics, autopilot and timetable
+scripts/speedboat_cockpit.gd the speedboat helm
+scripts/helicopter.gd   helicopter model, flight model, exterior lights
+scripts/heli_cockpit.gd the helicopter cockpit: instruments, switches, controls and engine start
+scripts/cessna.gd       Cessna 172 model and flight model (lift, drag, stall, ground roll)
+scripts/cessna_cockpit.gd the Cessna cockpit, engine and fuel systems
+scripts/pause_menu.gd   Esc menu: world map with fast travel, settings, controls
+scripts/cockpit_kit.gd  shared pieces for clickable cockpits: switches, knobs, gauges, picking
+scripts/time_of_day.gd  Dusk / Night / Day presets, eased between
+scripts/hud.gd          street signs, heading, minimap, hint, intro card
+scripts/rng.gd          Mulberry32, same generator as the web version
+shaders/city.gdshader   vertex-coloured surfaces with world-space wear and wall grime
+shaders/sky.gdshader    gradient sky, sun glow, stars and clouds
+shaders/attitude.gdshader    the attitude indicator's moving horizon
+shaders/lit_window.gdshader  village windows and lamps that glow at night
+```
+
+## Screenshot helper
+
+`godot --path . -- --shot out.png [--time Day|Dusk|Night] [--at X Z YAW] [--drive] [--autodrive] [--chase] [--look PITCH YAW] [--selftest] [--heliat X Z Y YAW] [--heli] [--fly] [--cockpit] [--helitest] [--plane] [--planetest] [--menu map|settings|controls] [--boat] [--boattest] [--ferry] [--ferrytest] [--cam X Y Z YAW PITCH]`
+renders for a few seconds, saves a PNG and quits. `--selftest` presses every cabin control and runs
+a start-up and drive-away, printing the result. `--norwaytest` checks every Norwegian road (grade, ground, obstacles) and `--norwaydrive`
+lets a robot driver go from Midtown along the E16 and over Trollvegen into Finland.
+`--jettest` flies the VX-1 by script (hover, transition, flight, back to hover); `--jet [--cabview]` puts you in it.
+`--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
+`--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes
+and reports every call and any time the hull touches land. `--cam` fixes the camera for aerial shots. Useful for checking changes without playing.
+
+## Notes
+
+- Collision is custom (axis-aligned boxes on a grid) rather than physics bodies, matching the web
+  version and letting you step up curbs. Swap in `CharacterBody3D` + `StaticBody3D` if you want
+  Godot physics later; `CityBuilder` already knows every box it adds.
+- Fuel slowly runs down; refill at Huoltoasema north of the city or Fjordbu Bensin in Norway.
+- Shop signs show a block pattern instead of lettered words (Godot's `Image` cannot draw text).

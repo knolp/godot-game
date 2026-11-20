@@ -1,0 +1,1213 @@
+extends Node3D
+## Midtown on Foot — entry point. Builds the city, the cars, light and sky, then runs the
+## on-foot and driving loops and feeds the HUD.
+
+const SKY_SHADER := preload("res://shaders/sky.gdshader")
+const SIG_ON := [0xff3020, 0xffc020, 0x30ff70]
+const SIG_OFF := [0x2a0d0a, 0x2a220a, 0x0a2a14]
+const SIG_CYCLE := 58.0
+
+var col := CityCollision.new()
+var city: CityBuilder
+var fleet: CarFleet
+var player: Player
+var tod: TimeOfDay
+var hud: Hud
+var cam: Camera3D
+var env: Environment
+
+var playing := false
+var driving: Vehicle = null
+var chase := false
+var interior: CarInterior
+var north: NorthLand
+var norway: NorwayLand
+var south: SouthLand
+var sleds: Array = []
+var rail: Railway
+var train: Train
+var jet: Jet
+var landmarks: Landmarks
+var heli: Helicopter
+var plane: Cessna
+var aircraft = null          # the Helicopter or Cessna you are in (same interface), or null
+var flying := false
+var menu: PauseMenu
+var arch: Archipelago
+var speedboat: Boat
+var ferry: Boat
+var on_ferry := false
+var ferry_local := Vector2.ZERO
+var _ferry_yaw := 0.0
+var _sign_t := 0.0
+var waypoint: Variant = null
+var settings := {}
+var snow: CPUParticles3D
+var drive_look := 0.0
+var zoom_k := 1.0
+var clock := 3.0
+var _space_prev := false
+var _frame := 0
+var _dev_auto := false
+
+func _ready() -> void:
+	_register_input()
+	var t0 := Time.get_ticks_msec()
+	city = CityBuilder.new(self, col)
+	city.build()
+	# the mainland regions first exist as shapes, so the railway can be planned across all of them
+	World.init()
+	north = NorthLand.new(self, col)
+	norway = NorwayLand.new(self, col, null)
+	south = SouthLand.new(self, col, null, "South")
+	rail = Railway.new()
+	rail.plan(func(x: float, z: float) -> float:
+		if x >= City.XMIN and x <= City.XMAX and z >= City.ZMIN and z <= City.ZMAX: return City.CURB
+		if norway.contains(x, z): return norway._natural(x, z)
+		if south.contains(x, z): return south._natural(x, z)
+		return World.height(x, z))
+	City.rail = rail
+	north.build()
+	City.north = north
+	city.parked.append_array(north.parked)
+	arch = Archipelago.new(self, col)
+	arch.build()
+	City.arch = arch
+	north.plant_summer(arch)
+	city.parked.append_array(arch.parked)
+	norway.A = arch
+	norway.water_mat = city.water_mat
+	norway.build()
+	City.norway = norway
+	city.parked.append_array(norway.parked)
+	north.pumps.append_array(norway.pumps)
+	south.A = arch
+	south.water_mat = city.water_mat
+	south.build()
+	City.south = south
+	city.parked.append_array(south.parked)
+	north.pumps.append_array(south.pumps)
+	rail.build(self, col)
+	landmarks = Landmarks.new()
+	landmarks.build(self, col)
+	fleet = CarFleet.new(self, col, city.parked, city.R)
+	player = Player.new(col)
+	_setup_view()
+	tod = TimeOfDay.new(env, $Sun, env.sky.sky_material, city, fleet)
+	hud = Hud.new()
+	add_child(hud)
+	hud.map.fleet = fleet
+	hud.start_pressed.connect(_start)
+	hud.time_pressed.connect(_next_time)
+	interior = CarInterior.new()
+	add_child(interior)
+	interior.toast.connect(hud.show_toast)
+	interior.exit_requested.connect(_exit_car)
+	heli = Helicopter.new()
+	add_child(heli)
+	heli.setup(col, north.heli_spawn)
+	heli.toast.connect(hud.show_toast)
+	heli.exit_requested.connect(_exit_air)
+	plane = Cessna.new()
+	add_child(plane)
+	plane.setup(col, north.cessna_spot)
+	plane.toast.connect(hud.show_toast)
+	plane.exit_requested.connect(_exit_air)
+	jet = Jet.new()
+	add_child(jet)
+	jet.setup(col, north.jet_spawn)
+	jet.toast.connect(hud.show_toast)
+	var fg := FlightGauges.new()
+	fg.jet = jet
+	hud.add_child(fg)
+	speedboat = Boat.new()
+	add_child(speedboat)
+	speedboat.setup_speedboat(col, arch.speedboat_spawn)
+	speedboat.toast.connect(hud.show_toast)
+	ferry = Boat.new()
+	add_child(ferry)
+	ferry.setup_ferry(col, arch)
+	ferry.toast.connect(hud.show_toast)
+	# snowmobiles: one at the edge of the frozen lake in Finland, one at the Sámi camp
+	for spec in [[Transform3D(Basis(Vector3.UP, -2.3), Vector3(-196, 0, -1046)), 0x16409a], [norway.sled_spawn, 0xc8202a]]:
+		var sled := Snowmobile.new()
+		add_child(sled)
+		sled.setup(col, spec[0], spec[1])
+		sled.toast.connect(hud.show_toast)
+		sleds.append(sled)
+	train = Train.new()
+	add_child(train)
+	train.setup(col, rail)
+	train.toast.connect(hud.show_toast)
+	var t1 := Time.get_ticks_msec()
+	hud.map.tex = ImageTexture.create_from_image(_world_map_image())
+	print("  map %d ms" % (Time.get_ticks_msec() - t1))
+	_setup_snow()
+	menu = PauseMenu.new()
+	add_child(menu)
+	menu.map_tex = hud.map.tex
+	menu.settings_changed.connect(_apply_settings)
+	menu.travel.connect(_fast_travel)
+	menu.waypoint_set.connect(func(w): waypoint = w)
+	menu.resumed.connect(func(): hud.visible = true)
+	_apply_settings(menu.settings)
+	print("Midtown built in %d ms: %d boxes, %d trees, %d cars" % [Time.get_ticks_msec() - t0, col.boxes.size() / 6, city.trees.size(), fleet.cars.size()])
+	_dev_args()
+
+## Developer helper: `godot --path . -- --shot out.png [--time Night] [--drive] [--high]`
+## renders a few seconds, saves a screenshot and quits. Handy for checking changes without playing.
+func _dev_args() -> void:
+	var args := OS.get_cmdline_user_args()
+	var i := args.find("--shot")
+	if i < 0: return
+	var path: String = args[i + 1]
+	var ti := args.find("--time")
+	if ti >= 0:
+		while tod.current_name() != args[ti + 1]: tod.next()
+		hud.time_btn.text = tod.current_name()
+		tod.step(1.0, true)
+	_start()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var at := args.find("--at")
+	if at >= 0:
+		player.x = float(args[at + 1]); player.z = float(args[at + 2])
+		player.y = City.ground_y(player.x, player.z) + 0.1
+		if args.size() > at + 3 and args[at + 3].is_valid_float(): player.yaw = float(args[at + 3])
+		player.pitch = -0.08
+	var ci := args.find("--cam")
+	if ci >= 0:
+		# a fixed camera: --cam X Y Z YAW PITCH (yaw 0 looks toward +Z, pitch negative looks down)
+		var cp := Vector3(float(args[ci + 1]), float(args[ci + 2]), float(args[ci + 3]))
+		var cb := Basis.from_euler(Vector3(float(args[ci + 5]), float(args[ci + 4]) + PI, 0))
+		hud.visible = false
+		free_cam = Transform3D(cb, cp)
+		cam.far = 4000.0
+	var oi := args.find("--ortho")
+	if oi >= 0:
+		# a map-like camera straight down, north up: --ortho CX CZ SIZE (SIZE metres across the width)
+		var oc := Vector3(float(args[oi + 1]), 320.0, float(args[oi + 2]))
+		hud.visible = false
+		free_cam = Transform3D(Basis.from_euler(Vector3(-PI / 2, 0, 0)), oc)
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		cam.keep_aspect = Camera3D.KEEP_WIDTH
+		cam.size = float(args[oi + 3])
+		cam.far = 700.0
+	if args.has("--nofog"):
+		env.fog_enabled = false
+		set_meta("nofog", true)
+	if args.has("--high"):
+		player.pitch = 0.35
+	if args.has("--hyper") and fleet.hyper_car:
+		_enter_car(fleet.hyper_car)
+		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false; driving.cab.lights = 2
+		driving.cab.rpm = 7600.0
+	if args.has("--drive"):
+		var car := fleet.cars[0] as Vehicle
+		for c in fleet.cars:
+			if Vector2(c.x - player.x, c.z - player.z).length() < Vector2(car.x - player.x, car.z - player.z).length(): car = c
+		_enter_car(car)
+	_dev_auto = args.has("--autodrive")
+	if _dev_auto:
+		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false
+		driving.cab.lights = 2; driving.cab.blink = 1; driving.cab.radio = true; driving.cab.wiper = 2
+	var ha := args.find("--heliat")
+	if ha >= 0:
+		heli.spawn = Transform3D(Basis(Vector3.UP, float(args[ha + 4])), Vector3(float(args[ha + 1]), float(args[ha + 3]), float(args[ha + 2])))
+		heli.reset()
+	if args.has("--heli"):
+		_enter_air(heli)
+		if args.has("--fly"):
+			heli.cockpit.instant_run(); heli.rotor = 1.0; heli.collective = 0.62
+			heli.global_position.y += 30.0; heli.landed = false
+	if args.has("--plane"):
+		_enter_air(plane)
+		if args.has("--fly"):
+			plane.cockpit.instant_run(); plane.throttle = 0.75; plane.park_brake = false
+			plane.global_position += Vector3(0, 250, 0); plane.on_ground = false
+			plane.vel = plane.global_basis.z * 50.0
+	if args.has("--boat"):
+		_enter_air(speedboat)
+		speedboat.engine = true
+		if args.has("--fly"): speedboat.throttle = 0.8
+	if args.has("--ferry"):
+		_board_ferry()
+	if args.has("--ferrytest"):
+		# run the timetable at 20 Hz for 40 simulated minutes and report groundings and calls
+		var hits := 0
+		var calls := []
+		ferry.docked.connect(func(i): calls.append(arch.stops[i].name))
+		var worst := ""
+		var spots := {}
+		for f in 48000:
+			ferry.fly(0.05)
+			var fwd := Vector3(sin(ferry.yaw), 0, cos(ferry.yaw))
+			var side := Vector3(cos(ferry.yaw), 0, -sin(ferry.yaw))
+			for o in [fwd * 16.5, -fwd * 16.5, side * 4.2, -side * 4.2, fwd * 9 + side * 4, fwd * 9 - side * 4, -fwd * 9 + side * 4, -fwd * 9 - side * 4]:
+				var q: Vector3 = ferry.global_position + o
+				if ferry.dwell <= 0.0 and City.land_y(q.x, q.z) > City.WATER_Y - 0.95:
+					hits += 1
+					var key := "(%d,%d)->rp%d" % [int(q.x / 25) * 25, int(q.z / 25) * 25, ferry.ri]
+					spots[key] = spots.get(key, 0) + 1
+					break
+		print("ferrytest: calls %s, %d hull samples over land" % [str(calls), hits])
+		for k in spots: print("   ", k, " x", spots[k])
+	if args.has("--jet"):
+		var jp := jet.global_position
+		player.x = jp.x + 4; player.z = jp.z; player.y = City.ground_y(player.x, player.z)
+		_enter_air(jet)
+		if args.has("--fly"):
+			jet.engine = true; jet.spool = 1.0
+			jet.bot = {"up": 1.0}
+			for f in 300: jet.fly(1.0 / 30.0)
+			jet.bot = {"ain": 0.7, "ein": 0.5}
+			for f in 60: jet.fly(1.0 / 30.0)
+			print("jet dev fly: alt %.0f, bank %.2f, on ground %s" % [jet.altitude(), jet._bank(), jet.on_ground])
+	if args.has("--hypertest") and fleet.hyper_car:
+		# straight up 7th Ave and on up Road 51: full throttle, report the speed every 2 s
+		var hc: Vehicle = fleet.hyper_car
+		hc.x = City.ave_x(4) - 4.0; hc.z = City.ZMAX - 20.0; hc.yaw = PI
+		var out := ""
+		for f in 900:
+			fleet.drive(hc, 1.0 / 60.0, 1.0, 0.0, 0.0, false, "D", true)
+			if f % 120 == 119: out += "%ds %d km/h  " % [(f + 1) / 60, int(hc.v * 3.6)]
+		print("hypertest: ", out, " at (%.0f, %.0f)" % [hc.x, hc.z])
+	if args.has("--jettest"):
+		_jet_test()
+	if args.has("--train"):
+		player.x = -453.5; player.z = -262.0; player.y = City.ground_y(player.x, player.z)
+		_enter_air(train)
+		if args.has("--fly"):
+			train.pant_up = true; train.pant = 1.0; train.breaker = true; train.lights = true
+			train.bot = 0.8
+			for f in 600: train.fly(1.0 / 30.0)
+	if args.has("--cabview") and flying:
+		chase = false
+		aircraft.set_cockpit(true, cam)
+	if args.has("--traintest"):
+		_train_test()
+	if args.has("--sled") or args.has("--sledtest"):
+		var best: Snowmobile = sleds[0]
+		for sl in sleds:
+			if Vector2(sl.global_position.x - player.x, sl.global_position.z - player.z).length() < Vector2(best.global_position.x - player.x, best.global_position.z - player.z).length(): best = sl
+		_enter_air(best)
+		best.start_engine()
+		if args.has("--fly"): best.bot = Vector2(1.0, 0.0)
+	if args.has("--sledtest"):
+		# both sleds: full throttle for 8 s, a turn, then brakes; and one on bare ground
+		for sl in sleds:
+			sl.engine = true
+			sl.bot = Vector2(1.0, 0.0)
+			var p0: Vector3 = sl.global_position
+			var ahead: Vector3 = p0 + Vector3(sin(sl.yaw), 0, cos(sl.yaw)) * 0.5
+			print("sledtest start (%.0f, %.0f) yaw %.2f: hits %s, in_world %s, ground %.1f, y %.1f" % [p0.x, p0.z, sl.yaw, col.hits(ahead.x, ahead.z, maxf(p0.y, City.ground_y(ahead.x, ahead.z)) + 0.45, 0.6), City.in_world(ahead.x, ahead.z, 0.4), City.ground_y(ahead.x, ahead.z), p0.y])
+			for f in 480: sl.fly(1.0 / 60.0)
+			var v8: float = sl.speed_kmh()
+			sl.bot = Vector2(1.0, 0.6)
+			var y0: float = sl.yaw
+			for f in 120: sl.fly(1.0 / 60.0)
+			var turned: float = rad_to_deg(absf(wrapf(sl.yaw - y0, -PI, PI)))
+			sl.bot = Vector2(-1.0, 0.0)
+			for f in 240: sl.fly(1.0 / 60.0)
+			print("sledtest: %.0f km/h after 8 s, turned %.0f° in 2 s, %.0f km/h after braking, travelled %.0f m, on snow %s, %d blocked frames, at (%.0f, %.0f)" % [v8, turned, sl.speed_kmh(), Vector2(sl.global_position.x - p0.x, sl.global_position.z - p0.z).length(), sl.snowy(sl.global_position.x, sl.global_position.z), sl.bumps, sl.global_position.x, sl.global_position.z], " ", sl.why)
+			sl.bot = Vector2.INF
+	if args.has("--boattest"):
+		_enter_air(speedboat)
+		speedboat.engine = true
+		speedboat.throttle = 1.0
+		for f in 600: speedboat.fly(1.0 / 60.0)
+		print("boattest: speedboat at %.0f kn after 10 s, at (%.0f, %.0f)" % [speedboat.knots(), speedboat.global_position.x, speedboat.global_position.z])
+	if args.has("--planetest") and flying:
+		# by the book on the ground, then a take-off run with the real flight model
+		var pc := plane.cockpit
+		pc.press("KEY", 1)
+		var no_master := not pc.running
+		for f in 120: plane.fly(0.016)
+		no_master = no_master and not pc.running
+		pc.press("KEY", -4); pc.press("MASTER", 1); pc.mixture = 1.0; plane.throttle = 0.1
+		pc.press("KEY", 1); pc.press("KEY", 1); pc.press("KEY", 1); pc.press("KEY", 1)
+		for f in 150: plane.fly(0.016)
+		var ran := pc.running
+		for c in pc.controls:
+			if c.act in ["EXIT", "KEY", "MIXTURE", "MASTER", "FUEL", "PARK"]: continue
+			pc.press(c.act, 1); pc.press(c.act, -1)
+		plane.toast.connect(func(t): print("  [cessna] ", t))
+		var rz: float = NorthLand.RUNWAY_Z
+		plane.global_transform = Transform3D(Basis(Vector3.UP, PI / 2), Vector3(NorthLand.AIR.x - 340, City.ground_y(NorthLand.AIR.x - 340, rz), rz))
+		plane.park_brake = false; plane.throttle = 1.0; plane.flaps = 1
+		var t_lift := -1.0
+		var max_alt := 0.0
+		var p0 := plane.global_position
+		for f in 2400:
+			plane.elev = -0.35 if plane.vel.length() > 27 else 0.0
+			plane.fly(0.016)
+			if t_lift < 0 and not plane.on_ground: t_lift = f * 0.016
+			max_alt = maxf(max_alt, plane.global_position.y - p0.y)
+		print("planetest: %d controls, start blocked without master=%s, engine=%s, rpm=%d, lift-off after %.1f s, climbed %.0f m, speed %.0f kt" % [pc.controls.size(), no_master, ran, int(pc.rpm), t_lift, max_alt, plane.vel.length() * 1.944])
+	if args.has("--tricount"):
+		# where do the triangles live? (whole world, before any culling)
+		var tally := {}
+		var stack: Array = [self]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			stack.append_array(n.get_children())
+			var tris := 0
+			if n is MeshInstance3D and n.mesh:
+				for si in n.mesh.get_surface_count():
+					var arr: Array = n.mesh.surface_get_arrays(si)
+					tris += (arr[Mesh.ARRAY_INDEX].size() if arr[Mesh.ARRAY_INDEX] else arr[Mesh.ARRAY_VERTEX].size()) / 3
+			elif n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh:
+				var mm: MultiMesh = n.multimesh
+				var per := 0
+				for si in mm.mesh.get_surface_count():
+					var arr: Array = mm.mesh.surface_get_arrays(si)
+					per += (arr[Mesh.ARRAY_INDEX].size() if arr[Mesh.ARRAY_INDEX] else arr[Mesh.ARRAY_VERTEX].size()) / 3
+				tris = per * mm.instance_count
+			if tris == 0: continue
+			var top: Node = n
+			while top.get_parent() != self and top.get_parent() != null: top = top.get_parent()
+			var key := "%s/%s" % [top.name, n.get_class()]
+			tally[key] = tally.get(key, 0) + tris
+		var keys := tally.keys()
+		keys.sort_custom(func(a, b): return tally[a] > tally[b])
+		for k in keys.slice(0, 40): print("tricount %-40s %9d" % [k, tally[k]])
+	if args.has("--norwaytest") or args.has("--roadtest"):
+		# drive every road in Norway and the south: is it in the world, is the ground where the road
+		# is drawn, is anything solid in the way, and how steep does it get?
+		for r in norway.roads + south.roads:
+			var pts: PackedVector2Array = r.pts
+			var rh: PackedFloat32Array = r.h
+			var bad := []
+			var steep := 0.0
+			var off := 0.0
+			for k in pts.size():
+				var p := pts[k]
+				var gy := City.ground_y(p.x, p.y)
+				off = maxf(off, absf(gy - (rh[k] + 0.12)))
+				if not City.in_world(p.x, p.y, 0.6): bad.append("%d,%d noworld" % [p.x, p.y])
+				elif col.hits(p.x, p.y, gy + 0.2, 0.45, null): bad.append("%d,%d hit%s" % [p.x, p.y, _what_hits(p, gy + 0.2)])
+				if k > 0:
+					var gr := absf(rh[k] - rh[k - 1]) / maxf(0.1, pts[k].distance_to(pts[k - 1]))
+					if gr > 0.25: bad.append("%d,%d grade %.0f%% (%.1f->%.1f over %.2f m)" % [p.x, p.y, gr * 100, rh[k - 1], rh[k], pts[k].distance_to(pts[k - 1])])
+					steep = maxf(steep, gr)
+				var dgy := absf(gy - (rh[k] + 0.12))
+				if dgy > 0.5: bad.append("%d,%d ground %.1f vs road %.1f" % [p.x, p.y, gy, rh[k]])
+			print("norwaytest %s: %d pts, %.0f m, max grade %.0f%%, ground off by %.2f m, %d blocked %s" % [r.name, pts.size(), pts.size() * 3.0, steep * 100, off, bad.size(), str(bad.slice(0, 8))])
+	var pi := args.find("--probe")
+	if pi >= 0:
+		var o := Vector2(float(args[pi + 1]), float(args[pi + 2]))
+		var dir := Vector2.from_angle(float(args[pi + 3]))
+		var line := ""
+		for k in 60:
+			var q := o + dir * k * 25.0
+			line += "%d:%.0f " % [k * 25, City.ground_y(q.x, q.y)]
+		print("probe ", line)
+	var hd := args.find("--hdebug")
+	if hd >= 0:
+		var x := float(args[hd + 1])
+		var z := float(args[hd + 2])
+		for cq in range(0, col.circles.size(), 5):
+			if Vector2(col.circles[cq] - x, col.circles[cq + 1] - z).length() < 12.0: print("  circle ", col.circles.slice(cq, cq + 5))
+		for bi in range(0, col.boxes.size(), 6):
+			var bx := col.boxes.slice(bi, bi + 6)
+			if bx[0] < x + 12 and bx[2] > x - 12 and bx[1] < z + 12 and bx[3] > z - 12: print("  box ", bx)
+		print("hdebug world.height %.2f land %.1f norway.natural %.2f norway.terrain %.2f contains %s mask %d" % [World.height(x, z), World.land(x, z), norway._natural(x, z), norway.terrain(x, z), norway.contains(x, z), norway.mask_at(x, z)])
+	var gi := args.find("--groundat")
+	if gi >= 0:
+		var out := ""
+		var k := gi + 1
+		while k + 1 < args.size() and args[k].is_valid_float():
+			out += "(%s,%s)=%.1f " % [args[k], args[k + 1], City.ground_y(float(args[k]), float(args[k + 1]))]
+			k += 2
+		print("groundat ", out)
+	if args.has("--norwaydrive"):
+		# a robot driver from Midtown out along the E16, up Trollvegen, over the vidda into Finland
+		var rpath := PackedVector2Array()
+		var bz: float = City.st_z(City.BRIDGE_WST)
+		var bx := City.XMIN + 30.0
+		while bx > City.XMIN:
+			rpath.append(Vector2(bx, bz)); bx -= 3.0
+		for nm in ["E16", "Trollvegen", "E8"]:
+			for r in norway.roads:
+				if r.name == nm: rpath.append_array(r.pts)
+		var car := fleet.cars[0] as Vehicle
+		car.x = rpath[0].x; car.z = rpath[0].y; car.y = City.ground_y(car.x, car.z); car.yaw = -PI / 2; car.v = 0.0; car.vs = 0.0; car.w = 0.0
+		var idx := 0
+		var t := 0.0
+		var bumps := 0
+		var worst := 0.0
+		var stuck := 0.0
+		var dt := 1.0 / 60.0
+		while t < 900.0 and idx < rpath.size() - 12:
+			# nearest point ahead, then aim 12 m further on
+			var best := INF
+			for k in range(idx, mini(idx + 40, rpath.size())):
+				var d := rpath[k].distance_squared_to(Vector2(car.x, car.z))
+				if d < best: best = d; idx = k
+			worst = maxf(worst, sqrt(best))
+			var look := rpath[mini(idx + 5, rpath.size() - 1)]
+			var want := atan2(look.x - car.x, look.y - car.z)
+			var err := wrapf(want - car.yaw, -PI, PI)
+			var bend := absf(wrapf(atan2(rpath[mini(idx + 14, rpath.size() - 1)].x - look.x, rpath[mini(idx + 14, rpath.size() - 1)].y - look.y) - want, -PI, PI))
+			var vt := 16.0 - 11.0 * clampf(bend / 1.2, 0, 1)
+			var acc := 1.0 if car.v < vt else 0.0
+			var brk := 0.5 if car.v > vt + 1.5 else 0.0
+			var b := fleet.drive(car, dt, acc, brk, clampf(err * 3.0, -1, 1), false, "D", true)
+			if b > 0.5: bumps += 1
+			stuck = stuck + dt if absf(car.v) < 0.5 else 0.0
+			if stuck > 6.0: break
+			t += dt
+			if int(t / 20.0) != int((t - dt) / 20.0):
+				print("  t=%.0f idx %d/%d at (%.0f,%.0f) v %.1f off %.1f" % [t, idx, rpath.size(), car.x, car.z, car.v, sqrt(best)])
+		print("norwaydrive: reached point %d of %d (%.0f%%) in %.0f s, at (%.0f, %.0f) y %.1f, %d bumps, max off-line %.1f m%s" % [idx, rpath.size(), 100.0 * idx / rpath.size(), t, car.x, car.z, car.y, bumps, worst, " STUCK" if stuck > 6.0 else ""])
+	if args.has("--bridgetest"):
+		# walk and drive the line of every archipelago bridge and report where you'd be stopped
+		for br in arch.bridges:
+			var a: Vector2 = br.a
+			var b: Vector2 = br.b
+			var d := (b - a).normalized()
+			var bad := []
+			var t := -25.0
+			while t < a.distance_to(b) + 25.0:
+				var p := a + d * t
+				var walk := City.in_world(p.x, p.y, 0.8)
+				var drive := City.in_world(p.x, p.y, 0.6)
+				var hit := col.hits(p.x, p.y, City.ground_y(p.x, p.y), 0.45, null)
+				if not walk or not drive or hit: bad.append("%d,%d%s%s" % [p.x, p.y, "" if walk else " noworld", " hit" if hit else ""])
+				t += 0.5
+			print("bridgetest %s: %d blocked samples %s" % [br.name, bad.size(), str(bad.slice(0, 12))])
+	if args.has("--selftest") and driving:
+		# press every control both ways and run the systems, to catch errors without a player
+		for c in interior.controls:
+			if c.act == "EXIT": continue
+			interior.set_pedals(0.0, 1.0)
+			interior.press(c.act, 1)
+			interior.update(0.016, cam)
+			interior.press(c.act, -1)
+			interior.release()
+			interior.update(0.016, cam)
+		for code in [KEY_I, KEY_E, KEY_Q, KEY_P, KEY_Z, KEY_C, KEY_H, KEY_X, KEY_J, KEY_L, KEY_K, KEY_B, KEY_R, KEY_1, KEY_6, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_N, KEY_O, KEY_M]:
+			interior.key(code, true)
+			interior.update(0.016, cam)
+			interior.key(code, false)
+		print("selftest: %d controls pressed, ignition=%d gear=%s" % [interior.controls.size(), driving.cab.ign, interior.gear()])
+		# a full start-up and drive-away through the real controls
+		driving.cab.ign = 0; driving.cab.gear = 0; driving.cab.parkbrake = true; driving.cab.radio = false
+		interior.set_pedals(0.0, 1.0)
+		interior.press("START", 1)
+		for f in 70: interior.update(0.016, cam)
+		var ok_start: bool = interior.running()
+		interior.press("GEAR", 1); interior.press("GEAR", 1); interior.press("GEAR", 1)
+		var g_after := interior.gear()
+		interior.press("PARKBRAKE", 1)
+		interior.press("STALK_L", -1)
+		for f in 120:
+			interior.set_pedals(1.0, 0.0)
+			fleet.drive(driving, 0.016, 1.0, 0.0, 0.0, interior.parked_brake(), interior.gear(), interior.running())
+			interior.update(0.016, cam)
+		print("selftest drive: started=%s gear=%s speed=%.1f km/h rpm=%d blink=%d fuel=%.3f" % [ok_start, g_after, driving.v * 3.6, int(driving.cab.rpm), driving.cab.blink, driving.cab.fuel])
+	if args.has("--helitest") and aircraft == heli:
+		var ck := heli.cockpit
+		for c in ck.controls:
+			if c.act in ["EXIT", "START", "THROTTLE"]: continue
+			ck.press(c.act, 1); ck.press(c.act, -1)
+		ck.update(0.016, 0, 0, 0)
+		# by the book: battery, fuel, brake off, idle, start; then throttle to fly
+		ck.batt = false; ck.fuel_valve = false; ck.rotor_brake = true; ck.throttle_fly = false
+		ck.press("START", 1)
+		var blocked := not ck.starting
+		ck.press("BATT", 1); ck.press("FUEL", 1); ck.press("RBRAKE", 1); ck.press("START", 1)
+		for f in 400: heli.fly(0.016)
+		var ran := heli.engine
+		ck.press("THROTTLE", 1)
+		for f in 700: heli.fly(0.016)
+		var rotor_full := heli.rotor
+		heli.collective = 0.65
+		for f in 300: heli.fly(0.016)
+		print("helitest: %d controls, start blocked without switches=%s, engine=%s, rotor=%.2f, airborne=%s at %.1f m" % [ck.controls.size(), blocked, ran, rotor_full, not heli.landed, heli.global_position.y])
+		heli.hover_hold = true
+		heli.collective = 0.65
+		var y0 := heli.global_position.y
+		for f in 600: heli.fly(0.016)
+		var y1 := heli.global_position.y
+		for f in 900: heli.fly(0.016)
+		print("helitest: height hold from %.1f m: %.1f m after 10 s, %.1f m after 25 s, climb %.2f m/s, collective %.2f" % [y0, y1, heli.global_position.y, heli.vel.y, heli.collective])
+	var li := args.find("--look")
+	if li >= 0:
+		player.pitch = float(args[li + 1]); drive_look = float(args[li + 2])
+	if args.has("--cockpit") and flying:
+		chase = false; aircraft.set_cockpit(true, cam); cam.near = 0.03
+		if li < 0: player.pitch = -0.25
+	if args.has("--chase") and driving:
+		chase = true; interior.set_cockpit(false, cam)
+	var wait := 7.0 if _dev_auto else 3.0
+	if _dev_auto:
+		var t := get_tree().create_timer(wait - 0.2)
+		t.timeout.connect(func(): print("autodrive: car at (%.1f, %.1f) speed %.1f km/h" % [driving.x, driving.z, driving.v * 3.6]))
+	var mi := args.find("--menu")
+	if mi >= 0:
+		await get_tree().create_timer(1.0).timeout
+		menu.open(args[mi + 1])
+		_feed_menu()
+	await get_tree().create_timer(wait).timeout
+	var vk := args.find("--view")
+	if vk >= 0:
+		City.set_view(float(args[vk + 1]))
+		await get_tree().create_timer(0.5).timeout
+	if args.has("--stats"):
+		var vp := get_viewport().get_viewport_rid()
+		var t0 := Time.get_ticks_usec()
+		for f in 30: await get_tree().process_frame
+		print("stats: %d triangles, %d draw calls, %d objects, %.1f ms/frame (this machine)" % [
+			RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+			RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+			RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME),
+			(Time.get_ticks_usec() - t0) / 30000.0])
+	var img := get_viewport().get_texture().get_image()
+	if img:   # null in --headless runs, which are only for the tests
+		img.save_png(path)
+		print("saved ", path)
+	get_tree().quit()
+
+func _register_input() -> void:
+	var binds := {
+		"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
+		"run": [KEY_SHIFT], "jump": [KEY_SPACE], "use": [KEY_F], "camera": [KEY_V], "time": [KEY_T], "zoom": [KEY_CTRL],
+	}
+	for a in binds:
+		if InputMap.has_action(a): continue
+		InputMap.add_action(a)
+		for k in binds[a]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = k
+			InputMap.action_add_event(a, ev)
+	if not InputMap.has_action("zoom_mouse"):
+		InputMap.add_action("zoom_mouse")
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_RIGHT
+		InputMap.action_add_event("zoom_mouse", mb)
+
+func _setup_view() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = SKY_SHADER
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.05
+	env.fog_enabled = true
+	env.fog_sky_affect = 0.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_hdr_threshold = 0.9
+	env.ssao_enabled = true
+	env.ssao_radius = 1.6
+	env.ssao_intensity = 1.4
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 260.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	add_child(sun)
+	cam = Camera3D.new()
+	cam.fov = 70
+	cam.near = 0.15
+	cam.far = 3800
+	cam.rotation_order = EULER_ORDER_YXZ
+	add_child(cam)
+	cam.current = true
+	cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
+	cam.rotation = Vector3(player.pitch, player.yaw, 0)
+
+func _start() -> void:
+	playing = true
+	hud.set_playing(true)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _next_time() -> void:
+	hud.time_btn.text = tod.next()
+
+# ---------- input ----------
+func _unhandled_input(event: InputEvent) -> void:
+	if not playing: return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
+		menu.open("map")
+		_feed_menu()
+		return
+	if event.is_action_pressed("ui_cancel"):
+		menu.open("map")
+		_feed_menu()
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var s: float = settings.get("sensitivity", 1.0)
+		_look(event.relative.x * s, event.relative.y * s * (-1.0 if settings.get("invert_y", false) else 1.0), 0.0022)
+	elif event is InputEventMouseButton and driving and not chase and not interior.hover.is_empty() \
+			and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
+		if event.pressed: interior.press(interior.hover.act, 1 if event.button_index == MOUSE_BUTTON_LEFT else -1)
+		else: interior.release()
+	elif event is InputEventMouseButton and flying and not chase and not aircraft.cockpit.hover.is_empty() \
+			and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
+		if event.pressed: aircraft.cockpit.press(aircraft.cockpit.hover.act, 1 if event.button_index == MOUSE_BUTTON_LEFT else -1)
+	elif event is InputEventMouseButton and not event.pressed:
+		if driving: interior.release()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventKey and driving and not event.echo and interior.key(event.physical_keycode, event.pressed):
+		pass
+	elif event is InputEventKey and flying and not event.echo and aircraft.key(event.physical_keycode, event.pressed):
+		pass
+	elif event.is_action_pressed("use"):
+		_toggle_car()
+	elif event.is_action_pressed("camera") and driving:
+		chase = not chase
+		drive_look = 0.0
+		player.pitch = 0.0 if chase else -0.12
+		interior.set_cockpit(not chase, cam)
+	elif event.is_action_pressed("camera") and flying:
+		chase = not chase
+		drive_look = 0.0
+		player.pitch = 0.0 if chase else -0.15
+		aircraft.set_cockpit(not chase, cam)
+		cam.near = 0.15 if chase else 0.03
+	elif event.is_action_pressed("time"):
+		_next_time()
+
+func _look(dx: float, dy: float, k: float) -> void:
+	k *= zoom_k
+	if driving or flying:
+		drive_look = drive_look - dx * k if chase else clampf(drive_look - dx * k, -2.6, 2.6)
+		player.pitch = clampf(player.pitch - dy * k, -1.45, 1.45)
+	else:
+		player.look(dx, dy, k)
+
+# ---------- cars ----------
+func _toggle_car() -> void:
+	if driving:
+		_exit_car()
+		return
+	if flying:
+		_exit_air()
+		return
+	if on_ferry:
+		_ferry_use()
+		return
+	var me := Vector3(player.x, player.y, player.z)
+	if ferry.at_stop >= 0 and Vector2(player.x, player.z).distance_to(arch.stops[ferry.at_stop].gang) < 10.0:
+		_board_ferry()
+		return
+	if speedboat.near(me, 3.5):
+		_enter_air(speedboat)
+		return
+	for sled in sleds:
+		if sled.near(me):
+			_enter_air(sled)
+			return
+	if train.near(me):
+		_enter_air(train)
+		return
+	if heli.near(me):
+		_enter_air(heli)
+		return
+	if plane.near(me):
+		_enter_air(plane)
+		return
+	if jet.near(me):
+		_enter_air(jet)
+		return
+	var car := fleet.nearest(player.x, player.z)
+	if car == null: return
+	_enter_car(car)
+	hud.show_toast("Vind RS: 340 km/h, careful" if car.hyper else ("Taxi" if car.taxi else "Sedan"))
+
+func _enter_air(a) -> void:
+	aircraft = a
+	flying = true
+	chase = true
+	drive_look = 0.0
+	player.pitch = 0.0
+	a.enter()
+	a.set_cockpit(false, cam)
+	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else "Speedboat")))))
+
+func _exit_air() -> void:
+	if aircraft == null or not aircraft.leave(): return
+	aircraft.set_cockpit(false, cam)
+	var p: Vector3 = aircraft.exit_point()
+	player.x = p.x; player.z = p.z
+	player.y = col.floor_y(p.x, p.z, aircraft.global_position.y + 0.5)
+	player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
+	player.yaw = aircraft.heading_yaw() + PI
+	cam.near = 0.15
+	chase = false
+	flying = false
+	aircraft = null
+
+func _enter_car(car: Vehicle) -> void:
+	driving = car
+	drive_look = 0.0
+	player.pitch = 0.0 if chase else -0.12
+	interior.attach(car)
+	interior.set_cockpit(not chase, cam)
+	fleet.place(car)
+
+func _exit_car() -> void:
+	var car := driving
+	if absf(car.v) > 3:
+		hud.show_toast("Slow down first")
+		return
+	# step out on the driver's side, or the other side if that is blocked
+	for side in [1.0, -1.0]:
+		var p: Vector3 = Vector3(car.x, 0, car.z) - car.right() * side * 2.0
+		if City.in_world(p.x, p.z, 0.8) and not col.hits(p.x, p.z, car.y, 0.45, car):
+			player.x = p.x; player.z = p.z
+			player.y = col.floor_y(p.x, p.z, car.y + 0.5)
+			player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
+			player.yaw = car.yaw + PI
+			car.v = 0; car.vs = 0; car.w = 0
+			car.cab.lock = false
+			interior.detach()
+			fleet.place(car)
+			cam.near = 0.15
+			driving = null
+			return
+	hud.show_toast("No room to get out")
+
+func _drive(dt: float) -> void:
+	var car := driving
+	var accel := Input.get_action_strength("forward")
+	var brake := Input.get_action_strength("back")
+	var st := Input.get_axis("right", "left")
+	if _dev_auto:  # scripted test drive from --autodrive
+		accel = 1.0
+		st = 0.35 if clock > 5.0 else 0.0
+	interior.set_pedals(accel, brake)
+	var bump := fleet.drive(car, dt, accel, brake, st, Input.is_action_pressed("jump") or interior.parked_brake(),
+			interior.gear(), interior.running())
+	player.x = car.x; player.z = car.z; player.y = car.y
+	if chase:
+		var H := car.yaw + drive_look
+		var el := clampf(0.3 - player.pitch, -0.08, 1.4)
+		var D := 7.5
+		var ty := car.y + Vehicle.HEIGHT * 0.6
+		var p := Vector3(car.x - sin(H) * cos(el) * D, ty + sin(el) * D, car.z - cos(H) * cos(el) * D)
+		p.y = maxf(p.y, City.ground_y(p.x, p.z) + 0.6)
+		cam.position = p
+		cam.look_at(Vector3(car.x, ty, car.z))
+		player.yaw = H + PI
+	else:
+		cam.global_transform = interior.eye_transform(player.pitch, drive_look)
+		player.yaw = car.yaw + PI + drive_look
+	player.fov = player.base_fov + 2
+	interior.update(dt, cam)
+	if bump > 6: hud.show_toast("Bump")
+
+# ---------- frame ----------
+var free_cam = null
+## (road test) what is solid at p: circles by radius, boxes by size
+func _what_hits(p: Vector2, y: float) -> String:
+	var out := ""
+	for cq in range(0, col.circles.size(), 5):
+		var dx: float = p.x - col.circles[cq]
+		var dz: float = p.y - col.circles[cq + 1]
+		var rr: float = col.circles[cq + 2] + 0.45
+		if dx * dx + dz * dz < rr * rr and y < col.circles[cq + 4] and y + 1.8 > col.circles[cq + 3]: out += " c%.2f@%d,%d" % [col.circles[cq + 2], col.circles[cq], col.circles[cq + 1]]
+	for bi in range(0, col.boxes.size(), 6):
+		var b := col.boxes.slice(bi, bi + 6)
+		if p.x > b[0] - 0.45 and p.x < b[2] + 0.45 and p.y > b[1] - 0.45 and p.y < b[3] + 0.45 and y < b[5] - 0.25 and y + 1.8 > b[4]: out += " b%dx%d" % [b[2] - b[0], b[3] - b[1]]
+	return out
+
+func _apply_free_cam() -> void:
+	cam.global_transform = free_cam
+
+## The world map takes a few seconds to draw, so it is cached on disk and redrawn only when a
+## script that shapes the land has changed.
+## Fly the VX-1 by script: start, hover up to ~60 m, nozzle aft and accelerate, climb, turn,
+## slow down again, back to hover and land. Prints the state at each stage.
+func _jet_test() -> void:
+	var j := jet
+	var st := func(label: String) -> void:
+		var hv := Vector2(j.vel.x, j.vel.z)
+		var hf := Vector2(j.global_basis.z.x, j.global_basis.z.z)
+		print("  slip %.0f°, track %.0f°, nose %.0f°" % [rad_to_deg(absf(hv.angle_to(hf))) if hv.length() > 1 else 0.0, rad_to_deg(atan2(hv.x, hv.y)), rad_to_deg(atan2(hf.x, hf.y))])
+		print("jettest %s: alt %.0f m, %.0f km/h, vs %.1f, nozzle %.2f, ground %s, nose %.2f bank %.2f, at (%.0f, %.0f)" % [label, j.altitude(), j.speed_kmh(), j.vel.y, j.nozzle, j.on_ground, j._nose(), j._bank(), j.global_position.x, j.global_position.z])
+	var run := func(n: int, b: Dictionary) -> void:
+		j.bot = b
+		for f in n: j.fly(1.0 / 30.0)
+	j.engine = true
+	run.call(150, {})
+	st.call("spooled")
+	run.call(270, {"up": 1.0})
+	st.call("hover climb 9 s")
+	run.call(150, {})
+	st.call("hover hold 5 s")
+	j.toggle_nozzle(); j.throttle = 1.0
+	for q in 6:
+		run.call(50, {"up": 1.0, "ein": 0.25 if j.nozzle > 0.5 else (-0.1 if j._nose() < 0.05 else 0.0)})
+		st.call("  transition %d" % q)
+	st.call("transition 10 s")
+	j.gear = false
+	run.call(45, {"ein": -0.2})
+	run.call(30, {"ein": 0.2})
+	run.call(200, {})
+	st.call("climb, level off, cruise")
+	run.call(15, {"ain": 0.6})
+	run.call(240, {"ein": -0.45})
+	run.call(15, {"ain": -0.6})
+	st.call("bank and turn 8 s")
+	run.call(180, {"rin": 1.0, "up": 1.0})
+	st.call("rudder only 6 s")
+	run.call(60, {"up": 1.0})
+	st.call("then 2 s straight")
+	run.call(300, {"dn": 1.0})
+	st.call("throttle back 10 s")
+	j.gear = true
+	j.toggle_nozzle()
+	run.call(600, {"ein": -0.2})
+	st.call("back to hover 20 s")
+	run.call(1200, {"dn": 1.0})
+	st.call("descend 40 s")
+	j.bot = {}
+
+## Drive the train over every line: north to Kuusijärvi, south through the points to Österby,
+## back past the junction, then the Norway line to Fjordbu. Prints times, top speeds, stops.
+func _train_test() -> void:
+	var t := train
+	t.pant_up = true; t.pant = 1.0; t.breaker = true
+	var run := func(label: String, until: Callable, limit: float) -> void:
+		var tt := 0.0
+		var vmax := 0.0
+		var y_lo := INF
+		var y_hi := -INF
+		while tt < limit and not until.call():
+			t.fly(0.05)
+			tt += 0.05
+			vmax = maxf(vmax, t.speed_kmh())
+			var lp: Vector3 = t.bodies[0].global_position
+			y_lo = minf(y_lo, lp.y); y_hi = maxf(y_hi, lp.y)
+		var lp2: Vector3 = t.bodies[0].global_position
+		print("traintest %s: %.0f s, top %.0f km/h, now %.0f km/h, loco at (%.0f, %.0f) y %.1f [%.1f..%.1f], line %d s %.0f, points %s, next %s" % [label, tt, vmax, t.speed_kmh(), lp2.x, lp2.z, lp2.y, y_lo, y_hi, t.line, t.s, "Norway" if rail.sw_branch else "Skåne", t._next_station()])
+	# north to Kuusijärvi: full power, into the buffer stop gently? no: brake when close
+	t.bot = 1.0
+	run.call("to Kuusijärvi (power)", func(): return t._lead()[1] < 260.0, 200.0)
+	t.bot = -0.6
+	run.call("  braking", func(): return t.v < 0.05, 120.0)
+	t.bot = 0.25
+	run.call("  creep to the buffer", func(): return t.v < 0.05 and t._lead()[1] < 6.0, 200.0)
+	t.change_ends()
+	rail.sw_branch = false
+	t.bot = 1.0
+	run.call("to Österby (power)", func(): return t._lead()[0] == 0 and t._lead()[1] > rail.length(0) - 600.0, 400.0)
+	t.bot = -1.0
+	run.call("  braking", func(): return t.v < 0.05, 120.0)
+	t.bot = 0.3
+	run.call("  creep to the buffer", func(): return t.v < 0.05 and t._lead()[1] > rail.length(0) - 10.0, 300.0)
+	t.change_ends()
+	t.bot = 1.0
+	run.call("north past the junction", func(): return t._at(t.span)[0] == 0 and t._at(t.span)[1] < rail.sJ - 20.0, 400.0)
+	t.bot = -1.0
+	run.call("  stop", func(): return t.v < 0.05, 120.0)
+	t.change_ends()
+	t.toggle_points()
+	t.bot = 1.0
+	run.call("to Fjordbu", func(): return t.v < 0.05 and t.line == 1 and t.s > 600.0, 300.0)
+	t.bot = NAN
+	t.reset()
+
+func _world_map_image() -> Image:
+	# keyed on the contents of the scripts that shape the land, so a copy drawn before shipping
+	# (maps/worldmap_<key>.mapcache) is used as long as none of them has changed
+	var key := ""
+	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
+		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
+	key = key.md5_text().substr(0, 12)
+	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
+	for path in ["user://worldmap_%s.png" % key, "res://maps/worldmap_%s.mapcache" % key]:
+		if FileAccess.file_exists(path):
+			var cached := Image.new()
+			if cached.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK and cached.get_width() == w: return cached
+	if OS.get_cmdline_user_args().has("--nomap"): return Image.create(w, int((City.WORLD_Z1 - City.WORLD_Z0) / 4.0), false, Image.FORMAT_RGB8)
+	var img := MapArt.draw()
+	img.save_png("user://worldmap_%s.png" % key)
+	print("  map key ", key)
+	return img
+
+func _process(delta: float) -> void:
+	if free_cam != null: call_deferred("_apply_free_cam")
+	var dt := minf(0.05, delta)
+	clock += dt
+	_frame += 1
+	heli.fly(dt)
+	plane.fly(dt)
+	jet.fly(dt)
+	speedboat.fly(dt)
+	ferry.fly(dt)
+	for sled in sleds: sled.fly(dt)
+	train.fly(dt)
+	landmarks.animate(dt, tod.night)
+	rail.animate(dt, train.points())
+	arch.animate(dt)
+	norway.animate(dt, clock)
+	south.animate(dt, clock)
+	# the mountain air is clearer: thin the haze while the camera is over Norway
+	var cp := cam.global_position
+	var fog_t := 0.3 if norway.contains(cp.x, cp.z) else (0.55 if south.contains(cp.x, cp.z) else 1.0)
+	tod.fog_mult = fog_t if free_cam != null else lerpf(tod.fog_mult, fog_t, 1.0 - exp(-dt * 0.8))
+	_sign_t -= dt
+	if _sign_t <= 0:
+		_sign_t = 0.5
+		for i in arch.stops.size(): arch.stops[i].sign.text = ferry.status_for(i)
+	if playing:
+		if on_ferry:
+			_ride_ferry(dt)
+		elif flying:
+			cam.global_transform = aircraft.camera_transform(chase, drive_look, player.pitch)
+			var hp: Vector3 = aircraft.global_position
+			player.x = hp.x; player.z = hp.z; player.y = hp.y
+			player.yaw = cam.rotation.y if chase else aircraft.heading_yaw() + PI + drive_look
+			player.fov = player.base_fov + 2
+		elif driving:
+			_drive(dt)
+		else:
+			var space := Input.is_action_pressed("jump")
+			player.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"),
+					Input.is_action_pressed("run"), space and not _space_prev, cam)
+			_space_prev = space
+	else:
+		player.yaw -= dt * 0.035
+		cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
+		cam.rotation = Vector3(player.pitch, player.yaw, 0)
+	_update_signals(clock)
+	tod.step(dt)
+	var zoom_held: bool = playing and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
+	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
+	var zf := player.fov * zoom_k
+	if absf(cam.fov - zf) > 0.04: cam.fov = zf
+	_update_snow()
+	if _frame % 3 == 0:
+		var extra := ""
+		if driving: extra = " · %d km/h" % roundi(absf(driving.v) * 3.6)
+		if flying and aircraft is Boat: extra = " · %d kn" % roundi(aircraft.knots())
+		elif flying: extra = " · %d km/h · %d m" % [roundi(aircraft.speed_kmh()), roundi(aircraft.global_position.y)]
+		if on_ferry: extra = " · M/S Tärnan %d kn" % roundi(ferry.knots())
+		var mk := [[Vector2(heli.global_position.x, heli.global_position.z), Color("6fd6ff")],
+			[Vector2(plane.global_position.x, plane.global_position.z), Color("ff9a3c")], [north.pumps[0], Color("3fd07a")],
+			[Vector2(speedboat.global_position.x, speedboat.global_position.z), Color("d84aff")], [Vector2(ferry.global_position.x, ferry.global_position.z), Color("ffe04a")]]
+		if waypoint != null: mk.append([waypoint, Color("ff4fd8")])
+		hud.map.markers = mk
+		hud.update_signs(player.x, player.z, player.yaw, extra)
+		_update_hint()
+
+func _update_hint() -> void:
+	var t: String
+	if on_ferry:
+		t = _ferry_hint()
+	elif flying:
+		t = aircraft.hint()
+	elif driving:
+		t = interior.hint()
+	elif heli.near(Vector3(player.x, player.y, player.z)):
+		t = "Press F to board the helicopter."
+	elif plane.near(Vector3(player.x, player.y, player.z)):
+		t = "Press F to board the Cessna."
+	elif ferry.at_stop >= 0 and Vector2(player.x, player.z).distance_to(arch.stops[ferry.at_stop].gang) < 10.0:
+		t = "M/S Tärnan is at the jetty: press F to board."
+	elif speedboat.near(Vector3(player.x, player.y, player.z), 3.5):
+		t = "Press F to take the speedboat."
+	elif fleet.nearest(player.x, player.z) != null:
+		t = "Press F to get in the car."
+	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		t = "Click to look around with the mouse."
+	else:
+		t = "WASD walks, Shift runs, Space jumps. Find a parked car and press F. Tab: map, Esc: menu."
+	hud.set_hint(t)
+
+func _update_signals(t: float) -> void:
+	t = fmod(t, SIG_CYCLE)
+	var a := 2 if t < 24 else (1 if t < 27 else 0)
+	var s := 2 if (t >= 29 and t < 53) else (1 if (t >= 53 and t < 56) else 0)
+	for k in 3:
+		city.sig_mats_ave[k].albedo_color = City.hexc(SIG_ON[k] if k == a else SIG_OFF[k])
+		city.sig_mats_st[k].albedo_color = City.hexc(SIG_ON[k] if k == s else SIG_OFF[k])
+
+# ---------- falling snow over the northern countryside ----------
+func _setup_snow() -> void:
+	snow = CPUParticles3D.new()
+	snow.amount = 1800
+	snow.lifetime = 7.0
+	snow.preprocess = 7.0
+	snow.local_coords = false
+	snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	snow.emission_box_extents = Vector3(45, 1, 45)
+	snow.direction = Vector3(0.2, -1, 0)
+	snow.spread = 15.0
+	snow.gravity = Vector3(0.4, -0.9, 0.1)
+	snow.initial_velocity_min = 0.6
+	snow.initial_velocity_max = 1.4
+	var q := QuadMesh.new()
+	q.size = Vector2(0.07, 0.07)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(1, 1, 1, 0.85)
+	q.material = m
+	snow.mesh = q
+	snow.emitting = false
+	add_child(snow)
+
+func _update_snow() -> void:
+	var cp := cam.global_position
+	var on: bool = World.winter(cp.x, cp.z) > 0.5 and settings.get("snow", true)
+	if on != snow.emitting: snow.emitting = on
+	snow.global_position = cp + Vector3(0, 14, 0)
+
+# ---------- pause menu: map, settings, fast travel ----------
+func _feed_menu() -> void:
+	hud.visible = false
+	var mk := []
+	for p in north.places:
+		if p[0] != "Kuusijärvi church": mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
+	mk.append([Vector2(City.ave_x(4), City.st_z(5)), Color("f4f0e6"), "Midtown", true])
+	mk.append([Vector2(heli.global_position.x, heli.global_position.z), Color("6fd6ff"), "Helicopter", true])
+	mk.append([Vector2(plane.global_position.x, plane.global_position.z), Color("ff9a3c"), "Cessna", true])
+	mk.append([Vector2(jet.global_position.x, jet.global_position.z), Color("b8c4d0"), "VX-1", true])
+	mk.append([north.pumps[0], Color("3fd07a"), "Fuel", true])
+	mk.append([Vector2(speedboat.global_position.x, speedboat.global_position.z), Color("d84aff"), "Speedboat", true])
+	mk.append([Vector2(ferry.global_position.x, ferry.global_position.z), Color("ffe04a"), "M/S Tärnan", true])
+	for sled in sleds: mk.append([Vector2(sled.global_position.x, sled.global_position.z), Color("ff5a3c"), "Snowmobile", true])
+	for st in arch.stops: mk.append([st.gang, Color("0062a3"), "", false])
+	for p in arch.places:
+		if p[4] in ["Old town", "Park island", "Harbour village", "Red cabins", "Lighthouse"]: mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
+	for p in norway.places:
+		if p[0] in ["Fjordbu", "Urnes stavkyrkje", "Utsikten", "Fjellstua", "Reinvik", "Sieiddevárri", "Systrene"]: mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
+	for p in south.places:
+		if p[0] in ["Ekeby", "Glasbruket", "Österby", "Borgholms slott", "Visby", "Visby domkyrka", "Visby flygfält", "Raukar på Fårö", "Västerhamn", "Åsnen", "Bolmen"]: mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
+	for st in rail.stations:
+		var sc: Vector2 = st.a + st.u * st.len * 0.5 + st.n * st.side * 14.0
+		mk.append([sc, Color("c0392b"), "Midtown C" if st.name == "Midtown Central" else "", true])
+	for lp in landmarks.places: mk.append([lp[1], Color("b06ad8"), lp[2], true])
+	if fleet.hyper_car: mk.append([Vector2(fleet.hyper_car.x, fleet.hyper_car.z), Color("f28a12"), "Vind RS", true])
+	var tp: Vector2 = train.points()[0]
+	mk.append([tp, Color("e8742a"), "Train", true])
+	for car in fleet.cars:
+		if car.taxi: mk.append([Vector2(car.x, car.z), Color("f6c21c"), "", false])
+	menu.world_map.waypoint = waypoint
+	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, driving == null and not flying and not on_ferry)
+
+func _fast_travel(to: Vector2) -> void:
+	if not City.in_world(to.x, to.y, 0.5):
+		hud.show_toast("You can't travel into the water")
+		return
+	var y := City.ground_y(to.x, to.y)
+	if col.hits(to.x, to.y, y + 0.1):
+		to += Vector2(4, 4)
+		y = City.ground_y(to.x, to.y)
+	player.x = to.x; player.z = to.y
+	player.y = col.floor_y(to.x, to.y, y + 0.5)
+	player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
+	hud.show_toast("Travelled")
+
+func _apply_settings(s: Dictionary) -> void:
+	settings = s
+	player.base_fov = s.fov
+	$Sun.shadow_enabled = s.shadows
+	env.ssao_enabled = s.effects
+	env.glow_enabled = s.effects
+	env.fog_enabled = s.fog and not has_meta("nofog")
+	City.set_view(s.view)
+	cam.far = lerpf(1600.0, 3800.0, clampf((s.view - 0.4) / 0.6, 0.0, 1.0))
+	get_viewport().msaa_3d = Viewport.MSAA_2X if s.msaa else Viewport.MSAA_DISABLED
+	# shorter view distance also means cheaper shadows: fewer cascades, not as far
+	var vq := clampf((s.view - 0.4) / 0.6, 0.0, 1.0)
+	$Sun.directional_shadow_max_distance = lerpf(140.0, 260.0, vq)
+	$Sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if s.view >= 0.75 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	hud.map.visible = s.minimap
+	get_viewport().scaling_3d_scale = s.render_scale
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if s.vsync else DisplayServer.VSYNC_DISABLED)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, s.volume)))
+
+# ---------- the ferry: board at a jetty, walk the deck, take the helm ----------
+func _board_ferry() -> void:
+	if ferry.at_stop < 0:
+		hud.show_toast("The ferry is not at a jetty")
+		return
+	var g := ferry.gangway_local()
+	var lx := clampf(g.x, -3.6, 3.6)
+	var lz := clampf(g.z, -14.0, 9.0)
+	if not ferry.deck_ok(lx, lz): lx = 3.6 * signf(g.x if g.x != 0 else 1.0)
+	ferry_local = Vector2(lx, lz)
+	on_ferry = true
+	ferry.aboard = true
+	ferry.synth.active = true
+	_ferry_yaw = ferry.yaw
+	hud.show_toast("Welcome aboard M/S Tärnan")
+
+func _ferry_use() -> void:
+	if ferry.helm:
+		ferry.helm = false
+		ferry_local = Vector2(0, 11.0)
+		hud.show_toast("Autopilot: on to the next jetty")
+		return
+	if ferry.at_stop >= 0:
+		var g := ferry.gangway_local()
+		if Vector2(g.x, g.z).distance_to(ferry_local) < 9.0:
+			var st: Dictionary = arch.stops[ferry.at_stop]
+			var p: Vector2 = st.gang - st.dir * 3.0
+			player.x = p.x; player.z = p.y
+			player.y = col.floor_y(p.x, p.y, 2.0)
+			player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
+			on_ferry = false
+			ferry.aboard = false
+			ferry.synth.active = false
+			hud.show_toast(st.name)
+			return
+		hud.show_toast("Walk to the side by the jetty to go ashore")
+		return
+	if ferry_local.y > 8.4:
+		ferry.helm = true
+		chase = false
+		drive_look = 0.0
+		hud.show_toast("You have the helm. W/S engine, A/D rudder, F to hand back to the autopilot")
+		return
+	hud.show_toast("Wait until we dock. The helm is up front: walk to the bow and press F")
+
+func _ride_ferry(dt: float) -> void:
+	# the ferry turns under you
+	var dy := wrapf(ferry.yaw - _ferry_yaw, -PI, PI)
+	_ferry_yaw = ferry.yaw
+	player.yaw += dy
+	if ferry.helm:
+		var eye := ferry.global_transform * Vector3(0, 7.0, 5.0)
+		cam.global_position = eye
+		cam.global_basis = ferry.global_basis * Basis.from_euler(Vector3(player.pitch, PI + drive_look, 0), EULER_ORDER_YXZ)
+		player.x = eye.x; player.z = eye.z
+		return
+	var f := Input.get_axis("back", "forward")
+	var s := Input.get_axis("left", "right")
+	var sp := 2.6 if Input.is_action_pressed("run") else 1.4
+	var wdir := Vector3(-sin(player.yaw) * f + cos(player.yaw) * s, 0, -cos(player.yaw) * f - sin(player.yaw) * s)
+	if wdir.length() > 1: wdir = wdir.normalized()
+	var ld := ferry.global_basis.inverse() * wdir
+	var n := ferry_local + Vector2(ld.x, ld.z) * sp * dt
+	if ferry.deck_ok(n.x, ferry_local.y): ferry_local.x = n.x
+	if ferry.deck_ok(ferry_local.x, n.y): ferry_local.y = n.y
+	var wp := ferry.global_transform * Vector3(ferry_local.x, Boat.DECK_H, ferry_local.y)
+	player.x = wp.x; player.z = wp.z; player.y = wp.y
+	cam.global_position = wp + Vector3(0, Player.EYE, 0)
+	cam.rotation = Vector3(player.pitch, player.yaw, 0)
+	player.fov = player.base_fov
+
+func _ferry_hint() -> String:
+	if ferry.helm: return "At the helm of M/S Tärnan: W/S engine, A/D rudder, mouse to look. F hands back to the autopilot."
+	if ferry.at_stop >= 0: return "%s. F at the jetty side goes ashore. Departs in %d s." % [arch.stops[ferry.at_stop].name, int(ferry.dwell)]
+	var nxt := ""
+	for k in ferry.route.size():
+		var st: int = ferry.route[(ferry.ri + k) % ferry.route.size()].stop
+		if st >= 0: nxt = arch.stops[st].name; break
+	return "Aboard M/S Tärnan, %d kn%s. Walk about the deck (WASD); at the bow, F takes the helm." % [roundi(ferry.knots()), (", next stop " + nxt) if nxt != "" else ""]

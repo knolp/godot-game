@@ -1,0 +1,97 @@
+class_name CityCollision
+extends RefCounted
+## Axis-aligned boxes and vertical cylinders on a coarse grid, ported from the browser version's
+## hits()/floorY(). Cheaper and more predictable than physics bodies for a city of a few thousand boxes,
+## and it lets the player step up curbs the way the original did.
+
+const CELL := 20.0
+var gx0 := City.WORLD_X0
+var gz0 := City.WORLD_Z0
+var gnx := int((City.WORLD_X1 - City.WORLD_X0) / CELL) + 1
+var gnz := int((City.WORLD_Z1 - City.WORLD_Z0) / CELL) + 1
+
+var boxes := PackedFloat32Array()   # x0,z0,x1,z1,y0,y1 per box
+var circles := PackedFloat32Array() # x,z,r,y0,y1 per circle
+var box_grid: Array = []
+var circ_grid: Array = []
+var car_grid: Array = []            # Vehicle objects per cell; checked as oriented rectangles
+
+func _init() -> void:
+	box_grid.resize(gnx * gnz)
+	circ_grid.resize(gnx * gnz)
+	car_grid.resize(gnx * gnz)
+	for i in gnx * gnz:
+		box_grid[i] = PackedInt32Array()
+		circ_grid[i] = PackedInt32Array()
+		car_grid[i] = []
+
+## Register a car, or move it to its new cell after it has driven somewhere.
+func update_car(car: Vehicle) -> void:
+	var c := _cj(car.z) * gnx + _ci(car.x)
+	if c == car.cell: return
+	if car.cell >= 0: car_grid[car.cell].erase(car)
+	car_grid[c].append(car)
+	car.cell = c
+
+func cars_near(x: float, z: float) -> Array:
+	var out := []
+	var ci := _ci(x)
+	var cj := _cj(z)
+	for j in range(maxi(0, cj - 1), mini(gnz, cj + 2)):
+		for i in range(maxi(0, ci - 1), mini(gnx, ci + 2)):
+			out.append_array(car_grid[j * gnx + i])
+	return out
+
+func _ci(x: float) -> int: return clampi(int((x - gx0) / CELL), 0, gnx - 1)
+func _cj(z: float) -> int: return clampi(int((z - gz0) / CELL), 0, gnz - 1)
+
+func add_box(x0: float, z0: float, x1: float, z1: float, y0: float, y1: float) -> void:
+	var id := boxes.size() / 6
+	boxes.append_array([x0, z0, x1, z1, y0, y1])
+	for j in range(_cj(z0 - 1), _cj(z1 + 1) + 1):
+		for i in range(_ci(x0 - 1), _ci(x1 + 1) + 1):
+			box_grid[j * gnx + i].append(id)
+
+func add_circle(x: float, z: float, r: float, y0 := -2.0, y1 := 7.0) -> void:
+	var id := circles.size() / 5
+	circles.append_array([x, z, r, y0, y1])
+	circ_grid[_cj(z) * gnx + _ci(x)].append(id)
+
+## Would a body of radius rad, standing at height y (1.8 tall), overlap anything?
+func hits(x: float, z: float, y: float, rad := 0.45, skip_car = null) -> bool:
+	var cell := _cj(z) * gnx + _ci(x)
+	for id in box_grid[cell]:
+		var o: int = id * 6
+		if x > boxes[o] - rad and x < boxes[o + 2] + rad and z > boxes[o + 1] - rad and z < boxes[o + 3] + rad \
+				and y < boxes[o + 5] - 0.25 and y + 1.8 > boxes[o + 4]:
+			return true
+	var ci := _ci(x)
+	var cj := _cj(z)
+	for j in range(maxi(0, cj - 1), mini(gnz, cj + 2)):
+		for i in range(maxi(0, ci - 1), mini(gnx, ci + 2)):
+			for id in circ_grid[j * gnx + i]:
+				var o: int = id * 5
+				var dx := x - circles[o]
+				var dz := z - circles[o + 1]
+				var rr := circles[o + 2] + rad
+				if y < circles[o + 4] and y + 1.8 > circles[o + 3] and dx * dx + dz * dz < rr * rr:
+					return true
+	for car in cars_near(x, z):
+		if car == skip_car: continue
+		if y < car.y + 1.4 and y + 1.8 > car.y and car.contains(x, z, rad):
+			return true
+	return false
+
+## Highest walkable surface under (x,z) that is not above y + 0.3: ground, curb, bench or car roof.
+func floor_y(x: float, z: float, y: float) -> float:
+	var g := City.ground_y(x, z)
+	for id in box_grid[_cj(z) * gnx + _ci(x)]:
+		var o: int = id * 6
+		var t := boxes[o + 5]
+		if t > g and t <= y + 0.3 and x > boxes[o] - 0.3 and x < boxes[o + 2] + 0.3 and z > boxes[o + 1] - 0.3 and z < boxes[o + 3] + 0.3:
+			g = t
+	for car in cars_near(x, z):
+		var t: float = car.y + 1.45
+		if t > g and t <= y + 0.3 and car.contains(x, z, 0.0):
+			g = t
+	return g

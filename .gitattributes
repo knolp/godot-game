@@ -1,0 +1,13 @@
+# text: normalise line endings
+*.gd        text eol=lf
+*.gdshader  text eol=lf
+*.tscn      text eol=lf
+*.godot     text eol=lf
+*.import    text eol=lf
+*.py        text eol=lf
+*.md        text eol=lf
+*.json      text eol=lf -diff
+# binary: never diff or merge
+*.fbx       binary
+*.mapcache  binary
+*.png       binary

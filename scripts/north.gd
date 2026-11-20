@@ -1,0 +1,1198 @@
+class_name NorthLand
+extends RefCounted
+## Rural Finland in winter, north across the water from Midtown: snowy rolling hills with spruce and
+## birch forest, a frozen lake with an ice-fishing hut and a lakeside sauna, the village of Kuusijärvi
+## (wooden houses, a church, the village shop), a roadside gas station, and an airfield with a runway,
+## hangar, tower and helipad. The land runs right up to the city: Road 51 carries on from the north
+## end of 7th Ave, and to the west it meets Norway.
+##
+## The land is a heightfield on an 8 m grid. Flat pads are pressed in for the village, airfield,
+## gas station; the lake is dug out under a sheet of ice; roads are smoothed
+## along their length and carved into the terrain. A 2 m mask remembers what is road, pad or ice.
+
+const LIT_SHADER := preload("res://shaders/lit_window.gdshader")
+const CITY_SHADER := preload("res://shaders/city.gdshader")
+
+const TX0 := -1000.0
+const TX1 := 1504.0
+const TZ0 := -2700.0
+const TZ1 := -332.0
+const CS := 8.0
+const NXC := 313
+const NZC := 296
+const MRES := 2.0
+const MNX := 1252
+const MNZ := 1184
+const ICE_Y := 2.2
+const BRIDGE_X := 52.0
+const BRIDGE_Z1 := -436.0
+const BRIDGE_END_Y := 3.0
+const BRIDGE_HW := 8.0
+const LAKE := Vector2(-380, -1150)
+const LA := 230.0
+const LB := 150.0
+const TOWN := Vector2(60, -1000)
+const GAS := Vector2(100, -640)
+const AIR := Vector2(500, -1420)
+const RUNWAY_Z := -1450.0
+
+const M_ROAD := 1
+const M_PAD := 2
+const M_ICE := 4
+const M_CLEAR := 8
+
+var H := PackedFloat32Array()
+var mask := PackedByteArray()
+var n1 := FastNoiseLite.new()
+var n2 := FastNoiseLite.new()
+var n3 := FastNoiseLite.new()
+var R := Rng.new(4471)
+var col: CityCollision
+var root: Node3D
+
+var pads: Array = []      # [cx, cz, hx, hz, blend, height or NAN]
+var roads: Array = []     # {pts: PackedVector2Array, h: PackedFloat32Array, w: float}
+var pumps: Array = []     # Vector2 positions of fuel pumps
+var parked: Array = []    # car spots [x, z, yaw] for CarFleet
+var heli_spawn := Transform3D()
+var cessna_spot := Transform3D()
+var jet_spawn := Transform3D()
+var places: Array = []    # [name, x, z, radius]
+
+var P := GeoBuilder.new()      # plain surfaces (city shader, wear pattern)
+var WALL := GeoBuilder.new()   # house walls (no wear)
+var WIN := GeoBuilder.new()    # windows and small lamps (lit at night)
+var ROAD := GeoBuilder.new()
+var window_mat: ShaderMaterial
+var lamp_lights: Array = []
+
+func _init(parent: Node3D, collision: CityCollision) -> void:
+	root = parent
+	col = collision
+	H.resize((NXC + 1) * (NZC + 1))
+	mask.resize(MNX * MNZ)
+	n1.seed = 11; n1.frequency = 0.0032; n1.fractal_octaves = 4
+	n2.seed = 23; n2.frequency = 0.006; n2.fractal_octaves = 3
+	n3.seed = 37; n3.frequency = 0.02; n3.fractal_octaves = 2
+	World.init()
+
+# ---------- queries ----------
+func contains(x: float, z: float) -> bool:
+	return x > TX0 and x < TX1 and z > TZ0 and z < City.ZMIN
+
+func terrain(x: float, z: float) -> float:
+	var fx := clampf((x - TX0) / CS, 0, NXC - 0.001)
+	var fz := clampf((z - TZ0) / CS, 0, NZC - 0.001)
+	var i := int(fx)
+	var j := int(fz)
+	var u := fx - i
+	var w := fz - j
+	var n := j * (NXC + 1) + i
+	return (H[n] * (1 - u) + H[n + 1] * u) * (1 - w) + (H[n + NXC + 1] * (1 - u) + H[n + NXC + 2] * u) * w
+
+func _mi(x: float, z: float) -> int:
+	var i := int((x - TX0) / MRES)
+	var j := int((z - TZ0) / MRES)
+	if i < 0 or j < 0 or i >= MNX or j >= MNZ: return -1
+	return j * MNX + i
+
+func mask_at(x: float, z: float) -> int:
+	var m := _mi(x, z)
+	return 0 if m < 0 else mask[m]
+
+func lake_q(x: float, z: float) -> float:
+	var a := (x - LAKE.x) / LA
+	var b := (z - LAKE.y) / LB
+	var ang := atan2(b, a)
+	return sqrt(a * a + b * b) / (1.0 + 0.1 * sin(3 * ang + 0.4) + 0.06 * sin(5 * ang + 1.7))
+
+## Ground height including the ice sheet and road surfaces.
+func ground(x: float, z: float) -> float:
+	var h := terrain(x, z)
+	if lake_q(x, z) < 1.15: h = maxf(h, ICE_Y)
+	var m := mask_at(x, z)
+	if m & M_ROAD: h += 0.12
+	elif m & M_PAD: h += 0.05
+	return h
+
+func grip(x: float, z: float) -> float:
+	var m := mask_at(x, z)
+	if m & M_ICE or (lake_q(x, z) < 1.0): return 0.22
+	if m & (M_ROAD | M_PAD): return 0.85
+	return 0.55
+
+## Deck height of the bridge at (x, z), or -99 if not on it.
+func bridge_y(x: float, z: float, m := 0.0) -> float:
+	return -99.0   # Pohjola Bridge is gone: the land now reaches the city
+	if absf(x - BRIDGE_X) > BRIDGE_HW - m or z > City.ZMIN + 3 or z < BRIDGE_Z1 - 4: return -99.0
+	var t := clampf((City.ZMIN - z) / (City.ZMIN - BRIDGE_Z1), 0, 1)
+	return lerpf(City.CURB, BRIDGE_END_Y, t) + 3.5 * sin(PI * t)
+
+func place_name(x: float, z: float) -> Array:
+	var best := ["Pohjola", "Countryside"]
+	var bd := INF
+	for p in places:
+		var d := Vector2(x - p[1], z - p[2]).length()
+		if d < p[3] and d < bd:
+			bd = d
+			best = [p[0], p[4]]
+	if bridge_y(x, z) > -90: best = ["Pohjola Bridge", "Road 51"]
+	elif bd == INF and mask_at(x, z) & M_ROAD: best = ["Road 51", "Pohjola"]
+	return best
+
+func pump_near(x: float, z: float, r := 4.5) -> bool:
+	for p in pumps:
+		if Vector2(x, z).distance_to(p) < r: return true
+	return false
+
+# ---------- build ----------
+func build() -> void:
+	var t0 := Time.get_ticks_msec()
+	_base()
+	_lake()
+	_layout_pads()
+	_apply_pads()
+	_layout_roads()
+	_carve_roads()
+	if City.rail: H = City.rail.carve(H, TX0, TZ0, CS, NXC, NZC)
+	_fill_mask()
+	if City.rail:
+		City.rail.clear(Callable(self, "_stamp"), M_CLEAR, TX0, TZ0, TX1, TZ1)
+		for st in City.rail.stations:
+			var c: Vector2 = st.a + st.u * st.len * 0.5
+			if contains(c.x, c.y): places.append([Railway.PLACE_NAMES.get(st.name, st.name), c.x, c.y, 110.0, "Rautatieasema"])
+	print("  north terrain %d ms" % (Time.get_ticks_msec() - t0))
+	_terrain_mesh()
+	_road_meshes()
+	_lake_props()
+	_town()
+	_gas_station()
+	_airfield()
+	_forest()
+	window_mat = ShaderMaterial.new()
+	window_mat.shader = LIT_SHADER
+	_add(P.to_mesh(), _city_mat(0), true)
+	_add(WALL.to_mesh(), _city_mat(2), true)
+	_add(ROAD.to_mesh(), _city_mat(0), false)
+	_add(WIN.to_mesh(), window_mat, false)
+	print("  north built %d ms" % (Time.get_ticks_msec() - t0))
+
+func _city_mat(grime: int) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = CITY_SHADER
+	m.set_shader_parameter("grime_mode", grime)
+	return m
+
+func _add(mesh: Mesh, mat: Material, shadows: bool) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	return mi
+
+func _c(hex: int) -> Color: return City.col(hex)
+
+## The shared mainland: lowland forest country, fells in the far north, Norway's foothills along
+## the west edge, street level by the city and the sea round the east and north coasts.
+func _base() -> void:
+	for j in NZC + 1:
+		for i in NXC + 1:
+			H[j * (NXC + 1) + i] = World.height(TX0 + i * CS, TZ0 + j * CS)
+
+func _lake() -> void:
+	for j in NZC + 1:
+		for i in NXC + 1:
+			var x := TX0 + i * CS
+			var z := TZ0 + j * CS
+			var q := lake_q(x, z)
+			if q < 1.45:
+				var n := j * (NXC + 1) + i
+				H[n] = lerpf(1.0, maxf(H[n], ICE_Y + 0.8), smoothstep(0.92, 1.4, q))
+
+func _layout_pads() -> void:
+	pads = [
+		[TOWN.x + 60, TOWN.y, 175.0, 130.0, 60.0, NAN],
+		[GAS.x - 5, GAS.y, 40.0, 26.0, 30.0, NAN],
+		[AIR.x, AIR.y, 380.0, 78.0, 50.0, NAN],
+	]
+	places = [
+		["Kuusijärvi", TOWN.x + 60, TOWN.y, 240.0, "Village"],
+		["Kuusijärvi lake", LAKE.x, LAKE.y, 270.0, "Frozen lake"],
+		["Huoltoasema", GAS.x, GAS.y, 70.0, "Gas station"],
+		["Kuusijärvi airfield", AIR.x, AIR.y, 420.0, "Airfield"],
+	]
+
+func _apply_pads() -> void:
+	for p in pads:
+		var cx: float = p[0]
+		var cz: float = p[1]
+		var hx: float = p[2]
+		var hz: float = p[3]
+		var bl: float = p[4]
+		var h0: float = p[5]
+		if is_nan(h0):
+			h0 = maxf(terrain(cx, cz), ICE_Y + 1.5)
+			p[5] = h0
+		for j in NZC + 1:
+			var z := TZ0 + j * CS
+			if absf(z - cz) > hz + bl: continue
+			for i in NXC + 1:
+				var x := TX0 + i * CS
+				if absf(x - cx) > hx + bl: continue
+				var d := Vector2(maxf(absf(x - cx) - hx, 0), maxf(absf(z - cz) - hz, 0)).length()
+				var n := j * (NXC + 1) + i
+				H[n] = lerpf(h0, H[n], smoothstep(0, bl, d))
+
+static func _spline(ctrl: Array, step := 4.0) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for k in ctrl.size() - 1:
+		var p0: Vector2 = ctrl[maxi(k - 1, 0)]
+		var p1: Vector2 = ctrl[k]
+		var p2: Vector2 = ctrl[k + 1]
+		var p3: Vector2 = ctrl[mini(k + 2, ctrl.size() - 1)]
+		var n := maxi(1, ceili(p1.distance_to(p2) / step))
+		for s in n:
+			var t := float(s) / n
+			var t2 := t * t
+			var t3 := t2 * t
+			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	out.append(ctrl[ctrl.size() - 1])
+	return out
+
+func _layout_roads() -> void:
+	var main := [Vector2(BRIDGE_X, -334), Vector2(BRIDGE_X, -400), Vector2(54, -500), Vector2(58, -600), Vector2(60, -700), Vector2(48, -820), Vector2(55, -920),
+		Vector2(60, -1000), Vector2(66, -1100), Vector2(88, -1250), Vector2(72, -1380), Vector2(35, -1600), Vector2(12, -1850), Vector2(0, -2040)]
+	var air := [Vector2(66, -1100), Vector2(150, -1170), Vector2(300, -1280), Vector2(430, -1330), Vector2(505, -1348)]
+	var cross := [Vector2(235, -1000), Vector2(140, -1000), Vector2(60, -1000), Vector2(-40, -1000), Vector2(-110, -1006), Vector2(-160, -1018), Vector2(-195, -1032), Vector2(-212, -1042)]
+	var loop := [Vector2(140, -1000), Vector2(150, -940), Vector2(110, -905), Vector2(60, -900)]
+	# E8 west to the Norwegian border
+	var west := [Vector2(35, -1600), Vector2(-100, -1640), Vector2(-350, -1668), Vector2(-600, -1700), Vector2(-800, -1720), Vector2(TX0 + 1.0, -1730)]
+	for c in [[main, 4.0, true], [air, 3.6, false], [cross, 3.6, false], [loop, 3.2, false], [west, 3.6, true]]:
+		roads.append({"pts": _spline(c[0]), "w": c[1], "main": c[2]})
+
+func _carve_roads() -> void:
+	# heights: sample, then smooth along the road so it climbs gently
+	for r in roads:
+		var pts: PackedVector2Array = r.pts
+		var h := PackedFloat32Array()
+		for p in pts: h.append(terrain(p.x, p.y))
+		for pass_i in 3:
+			var hs := h.duplicate()
+			for a in pts.size():
+				var s := 0.0
+				var cnt := 0
+				for b in range(maxi(0, a - 6), mini(pts.size(), a + 7)):
+					s += hs[b]; cnt += 1
+				h[a] = s / cnt
+		# no steeper than a real road (cut and fill both ways)
+		for pass_i in 3:
+			for a in range(1, pts.size()):
+				var d := pts[a].distance_to(pts[a - 1])
+				h[a] = clampf(h[a], h[a - 1] - 0.09 * d, h[a - 1] + 0.09 * d)
+			for a in range(pts.size() - 2, -1, -1):
+				var d := pts[a].distance_to(pts[a + 1])
+				h[a] = clampf(h[a], h[a + 1] - 0.09 * d, h[a + 1] + 0.09 * d)
+		for a in pts.size(): h[a] = maxf(h[a], ICE_Y + 0.6) if lake_q(pts[a].x, pts[a].y) > 1.2 else h[a]
+		r["h"] = h
+	# the main road starts at the city's edge at street level; side roads ease into the road they leave from
+	var mh: PackedFloat32Array = roads[0].h
+	for k in mini(20, mh.size()):
+		mh[k] = lerpf(City.CURB - 0.12, mh[k], smoothstep(0, 20, k))
+	roads[0].h = mh
+	for ri in range(1, roads.size()):
+		var r: Dictionary = roads[ri]
+		var rh: PackedFloat32Array = r.h
+		var rp: PackedVector2Array = r.pts
+		for e in [0, rp.size() - 1]:
+			var bh := NAN
+			var bd := 64.0
+			for oi in roads.size():
+				if oi == ri: continue
+				var o: Dictionary = roads[oi]
+				var op: PackedVector2Array = o.pts
+				for k in op.size():
+					var d := op[k].distance_squared_to(rp[e])
+					if d < bd:
+						bd = d; bh = o.h[k]
+			if is_nan(bh): continue
+			for k in mini(14, rp.size()):
+				var idx: int = k if e == 0 else rp.size() - 1 - k
+				rh[idx] = lerpf(bh, rh[idx], smoothstep(0, 14, k))
+		if ri == 2:  # the lake road ends on the ice: a ramp down to it
+			for k in 10:
+				var idx := rp.size() - 1 - k
+				rh[idx] = lerpf(ICE_Y - 0.2, rh[idx], smoothstep(0, 10, k))
+		r.h = rh
+	# carve: every grid vertex near a road takes the road's height
+	var bestd := PackedFloat32Array()
+	bestd.resize(H.size())
+	bestd.fill(1e9)
+	var besth := PackedFloat32Array()
+	besth.resize(H.size())
+	for r in roads:
+		var pts: PackedVector2Array = r.pts
+		var rh: PackedFloat32Array = r.h
+		for k in pts.size():
+			var p := pts[k]
+			var ci := int((p.x - TX0) / CS)
+			var cj := int((p.y - TZ0) / CS)
+			for j in range(maxi(0, cj - 3), mini(NZC, cj + 3) + 1):
+				for i in range(maxi(0, ci - 3), mini(NXC, ci + 3) + 1):
+					var d := Vector2(TX0 + i * CS - p.x, TZ0 + j * CS - p.y).length()
+					var n := j * (NXC + 1) + i
+					if d < bestd[n]:
+						bestd[n] = d; besth[n] = rh[k]
+	for n in H.size():
+		if bestd[n] < 21.0:
+			H[n] = lerpf(besth[n] - 0.2, H[n], smoothstep(8.5, 21.0, bestd[n]))
+
+func _stamp(x: float, z: float, r: float, bit: int) -> void:
+	var i0 := int((x - r - TX0) / MRES)
+	var i1 := int((x + r - TX0) / MRES)
+	var j0 := int((z - r - TZ0) / MRES)
+	var j1 := int((z + r - TZ0) / MRES)
+	for j in range(maxi(0, j0), mini(MNZ - 1, j1) + 1):
+		for i in range(maxi(0, i0), mini(MNX - 1, i1) + 1):
+			var px := TX0 + (i + 0.5) * MRES - x
+			var pz := TZ0 + (j + 0.5) * MRES - z
+			if px * px + pz * pz <= r * r:
+				mask[j * MNX + i] |= bit
+
+func _rect(cx: float, cz: float, hx: float, hz: float, bit: int) -> void:
+	for j in range(maxi(0, int((cz - hz - TZ0) / MRES)), mini(MNZ - 1, int((cz + hz - TZ0) / MRES)) + 1):
+		for i in range(maxi(0, int((cx - hx - TX0) / MRES)), mini(MNX - 1, int((cx + hx - TX0) / MRES)) + 1):
+			mask[j * MNX + i] |= bit
+
+func _fill_mask() -> void:
+	for r in roads:
+		var w: float = r.w
+		var pts: PackedVector2Array = r.pts
+		for k in pts.size():
+			_stamp(pts[k].x, pts[k].y, w + 0.5, M_ROAD)
+			if k % 2 == 0: _stamp(pts[k].x, pts[k].y, w + 6.0, M_CLEAR)
+	for p in pads:
+		_rect(p[0], p[1], p[2], p[3], M_CLEAR)
+	for j in range(int((LAKE.y - LB * 1.3 - TZ0) / MRES), int((LAKE.y + LB * 1.3 - TZ0) / MRES)):
+		for i in range(int((LAKE.x - LA * 1.3 - TX0) / MRES), int((LAKE.x + LA * 1.3 - TX0) / MRES)):
+			var x := TX0 + (i + 0.5) * MRES
+			var z := TZ0 + (j + 0.5) * MRES
+			var q := lake_q(x, z)
+			if q < 1.2: mask[j * MNX + i] |= M_CLEAR
+			if q < 1.15 and terrain(x, z) < ICE_Y: mask[j * MNX + i] |= M_ICE
+
+# ---------- terrain and roads ----------
+const NEAR_RANGE := 950.0
+const TILE_C := 60          # 480 m tiles
+
+func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
+	var c := World.color(x, z, h, sl)
+	var m := mask_at(x, z)
+	if m & M_CLEAR and not (m & M_ICE):
+		c = c.lerp(_c(0xc6cbcf), 0.25) if World.winter(x, z) > 0.5 else c.lerp(_c(0x6a9a3e), 0.2)
+	if lake_q(x, z) < 1.3 and h < ICE_Y + 1.0: c = c.lerp(_c(0x9aa7ad), 0.6)
+	return c
+
+## In 480 m tiles, each at two levels of detail like Norway's: every point near, every 5th far.
+func _terrain_mesh() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.95
+	for tj in range(0, NZC, TILE_C):
+		for ti in range(0, NXC, TILE_C):
+			var i1 := mini(NXC, ti + TILE_C)
+			var j1 := mini(NZC, tj + TILE_C)
+			var near := _tile_mesh(ti, tj, i1, j1, 1)
+			if near == null: continue
+			var mi := MeshInstance3D.new()
+			mi.mesh = near
+			mi.material_override = mat
+			root.add_child(mi)
+			var far := _tile_mesh(ti, tj, i1, j1, 5)
+			if far != null:
+				City.vis(mi, NEAR_RANGE)
+				var fm := MeshInstance3D.new()
+				fm.mesh = far
+				fm.material_override = mat
+				fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				root.add_child(fm)
+				City.vis_begin(fm, NEAR_RANGE)
+
+func _tile_mesh(ti: int, tj: int, i1: int, j1: int, step: int) -> ArrayMesh:
+	var s := NXC + 1
+	var xs := []
+	var zs := []
+	var i := ti
+	while i < i1:
+		xs.append(i); i += step
+	xs.append(i1)
+	var j := tj
+	while j < j1:
+		zs.append(j); j += step
+	zs.append(j1)
+	var w := xs.size()
+	var pos := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	for jj in zs:
+		for ii in xs:
+			var x: float = TX0 + ii * CS
+			var z: float = TZ0 + jj * CS
+			var h := H[jj * s + ii]
+			var hx := H[jj * s + mini(NXC, ii + 1)] - H[jj * s + maxi(0, ii - 1)]
+			var hz := H[mini(NZC, jj + 1) * s + ii] - H[maxi(0, jj - 1) * s + ii]
+			var sl := maxf(absf(hx), absf(hz)) / (2 * CS)
+			pos.append(Vector3(x, h, z))
+			nrm.append(Vector3(-hx, 2 * CS, -hz).normalized())
+			cols.append(_terrain_color(x, z, h, sl))
+	for r in zs.size() - 1:
+		for c in w - 1:
+			var a := r * w + c
+			var b := a + 1
+			var cc := a + w
+			var d := cc + 1
+			if pos[a].y < -8 and pos[b].y < -8 and pos[cc].y < -8 and pos[d].y < -8: continue
+			if pos[cc].z > City.ZMIN + 0.5 and pos[a].z >= City.ZMIN - 0.5: continue
+			idx.append_array([a, b, cc, b, d, cc])
+	if idx.is_empty(): return null
+	if step > 1:
+		var edges := []
+		for c in w - 1: edges.append([c, c + 1])
+		for c in w - 1: edges.append([(zs.size() - 1) * w + c + 1, (zs.size() - 1) * w + c])
+		for r in zs.size() - 1: edges.append([(r + 1) * w, r * w])
+		for r in zs.size() - 1: edges.append([r * w + w - 1, (r + 1) * w + w - 1])
+		for e in edges:
+			var p0: Vector3 = pos[e[0]]
+			var p1: Vector3 = pos[e[1]]
+			if p0.y < -8 and p1.y < -8: continue
+			var base := pos.size()
+			pos.append_array([p0, p1, p1 - Vector3(0, 6, 0), p0 - Vector3(0, 6, 0)])
+			nrm.append_array([nrm[e[0]], nrm[e[1]], nrm[e[1]], nrm[e[0]]])
+			cols.append_array([cols[e[0]], cols[e[1]], cols[e[1]], cols[e[0]]])
+			idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = pos
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
+func _road_meshes() -> void:
+	var asphalt := _c(0x3d4044)
+	var bank := _c(0xdfe6ea)
+	var yellow := _c(0xd8a92a)
+	var white := _c(0xd8dcdc)
+	for r in roads:
+		var pts: PackedVector2Array = r.pts
+		var rh: PackedFloat32Array = r.h
+		var w: float = r.w
+		for k in pts.size() - 1:
+			var a := pts[k]
+			var b := pts[k + 1]
+			var dir := (b - a).normalized()
+			var nrm := Vector2(-dir.y, dir.x)
+			var pa := (pts[maxi(0, k - 1)] - pts[mini(pts.size() - 1, k + 1)]).normalized()
+			var na := Vector2(pa.y, -pa.x)
+			var pb := (pts[k] - pts[mini(pts.size() - 1, k + 2)]).normalized()
+			var nb := Vector2(pb.y, -pb.x)
+			var ya := rh[k] + 0.12
+			var yb := rh[k + 1] + 0.12
+			var A0 := a + na * w; var A1 := a - na * w
+			var B0 := b + nb * w; var B1 := b - nb * w
+			ROAD.face([Vector3(A0.x, ya, A0.y), Vector3(B0.x, yb, B0.y), Vector3(B1.x, yb, B1.y), Vector3(A1.x, ya, A1.y)], Vector3.UP, asphalt)
+			# snowbanks on both shoulders, sloping down into the terrain
+			for sd in [1.0, -1.0]:
+				var ea: Vector2 = a + na * w * sd
+				var eb: Vector2 = b + nb * w * sd
+				var oa: Vector2 = a + na * (w + 3.0) * sd
+				var ob: Vector2 = b + nb * (w + 3.0) * sd
+				ROAD.face([Vector3(ea.x, ya, ea.y), Vector3(eb.x, yb, eb.y), Vector3(ob.x, terrain(ob.x, ob.y) - 0.05, ob.y), Vector3(oa.x, terrain(oa.x, oa.y) - 0.05, oa.y)], Vector3.UP, bank)
+			# Finnish lines: yellow dashes down the middle, white edge lines
+			if r.main and k % 3 == 0:
+				var c0 := a + dir * 0.0
+				var c1 := a + dir * 3.0
+				_strip(c0, c1, nrm, 0.0, 0.08, ya + 0.02, yellow)
+			_strip(a, b, nrm, w - 0.35, 0.08, ya + 0.02, white)
+			_strip(a, b, nrm, -(w - 0.35), 0.08, ya + 0.02, white)
+	# road signs
+	_sign(Vector2(70, -560), "KUUSIJÄRVI  5", Color("1d4f9c"), 0.0)
+	_sign(Vector2(46, -880), "KUUSIJÄRVI", Color("1d4f9c"), 0.0)
+	_sign(Vector2(82, -1125), "LENTOKENTTÄ  →", Color("1d4f9c"), 0.0)
+	_sign(Vector2(-60, -1012), "← JÄRVI", Color("1d4f9c"), PI / 2)
+	_sign(Vector2(28, -1622), "← E8  NORJA / NORGE", Color("1d4f9c"), PI / 2)
+	_sign(Vector2(-985, -1738), "NORGE", Color("1d4f9c"), PI / 2)
+
+func _strip(a: Vector2, b: Vector2, n: Vector2, off: float, hw: float, y: float, colr: Color) -> void:
+	var p0 := a + n * (off - hw); var p1 := a + n * (off + hw)
+	var p2 := b + n * (off + hw); var p3 := b + n * (off - hw)
+	ROAD.face([Vector3(p0.x, y, p0.y), Vector3(p1.x, y, p1.y), Vector3(p2.x, y, p2.y), Vector3(p3.x, y, p3.y)], Vector3.UP, colr)
+
+## A road sign on a post with a Label3D face (both sides).
+func _sign(p: Vector2, text: String, bg: Color, yaw: float) -> void:
+	var y := ground(p.x, p.y)
+	P.box(p.x - 0.06, y, p.y - 0.06, p.x + 0.06, y + 2.2, p.y + 0.06, _c(0x8a8f94))
+	col.add_circle(p.x, p.y, 0.15, y - 1, y + 3)
+	var board := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.25 * text.length() + 0.5, 0.7, 0.06)
+	board.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = bg
+	board.material_override = m
+	board.position = Vector3(p.x, y + 2.5, p.y)
+	board.rotation.y = yaw
+	root.add_child(board)
+	for side in [0.0, PI]:
+		var l := Label3D.new()
+		l.text = text
+		l.font_size = 64
+		l.pixel_size = 0.0065
+		l.outline_size = 0
+		l.modulate = Color.WHITE
+		l.position = Vector3(0, 0, 0.035).rotated(Vector3.UP, side)
+		l.rotation.y = side
+		board.add_child(l)
+
+# ---------- bridge ----------
+func _bridge() -> void:
+	var deck := _c(0x55585c)
+	var rail := _c(0x9a9d9f)
+	var conc := _c(0x7d7a74)
+	var z := City.ZMIN + 3.0
+	while z > BRIDGE_Z1 - 4:
+		var z2 := maxf(z - 2.5, BRIDGE_Z1 - 4)
+		var y1 := bridge_y(BRIDGE_X, z)
+		var y2 := bridge_y(BRIDGE_X, z2)
+		var x0 := BRIDGE_X - BRIDGE_HW
+		var x1 := BRIDGE_X + BRIDGE_HW
+		P.face([Vector3(x0, y1, z), Vector3(x1, y1, z), Vector3(x1, y2, z2), Vector3(x0, y2, z2)], Vector3.UP, deck)
+		P.face([Vector3(x0, y1 - 1.2, z), Vector3(x1, y1 - 1.2, z), Vector3(x1, y2 - 1.2, z2), Vector3(x0, y2 - 1.2, z2)], Vector3.DOWN, conc)
+		for sx in [-1.0, 1.0]:
+			var xe: float = BRIDGE_X + sx * BRIDGE_HW
+			P.face([Vector3(xe, y1 - 1.2, z), Vector3(xe, y1, z), Vector3(xe, y2, z2), Vector3(xe, y2 - 1.2, z2)], Vector3(sx, 0, 0), conc)
+			var xr: float = xe - sx * 0.3
+			P.box(xr - 0.08, y1, z2, xr + 0.08, y1 + 1.1, z, rail)
+			P.box(xr - 0.12, y1 + 1.0, z2, xr + 0.12, y1 + 1.15, z, rail)
+			col.add_box(xr - 0.3, z2, xr + 0.3, z, -3.0, maxf(y1, y2) + 1.15)
+		# centre line and piers
+		P.box(BRIDGE_X - 0.08, y1 + 0.01, z2, BRIDGE_X + 0.08, y1 + 0.02, z - 2.5, _c(0xd8a92a))
+		if int(absf(z)) % 25 < 3 and z < City.ZMIN - 10 and z > BRIDGE_Z1 + 10:
+			P.box(BRIDGE_X - 3, -6, z - 2, BRIDGE_X + 3, y1 - 1.2, z, conc)
+		z = z2
+
+# ---------- the frozen lake ----------
+func _lake_props() -> void:
+	# ice: a fan over the wobbly ellipse, a little bigger than the shoreline so the banks clip it
+	var ice := GeoBuilder.new()
+	var segs := 96
+	var cI := _c(0xb7d3e4)
+	for k in segs:
+		var a0 := TAU * k / segs
+		var a1 := TAU * (k + 1) / segs
+		var r0 := 1.17 * (1.0 + 0.1 * sin(3 * a0 + 0.4) + 0.06 * sin(5 * a0 + 1.7))
+		var r1 := 1.17 * (1.0 + 0.1 * sin(3 * a1 + 0.4) + 0.06 * sin(5 * a1 + 1.7))
+		var p0 := Vector3(LAKE.x + cos(a0) * LA * r0, ICE_Y, LAKE.y + sin(a0) * LB * r0)
+		var p1 := Vector3(LAKE.x + cos(a1) * LA * r1, ICE_Y, LAKE.y + sin(a1) * LB * r1)
+		ice.face([Vector3(LAKE.x, ICE_Y, LAKE.y), p0, p1], Vector3.UP, cI)
+	var im := ShaderMaterial.new()
+	im.shader = CITY_SHADER
+	im.set_shader_parameter("grime_mode", 0)
+	im.set_shader_parameter("roughness", 0.12)
+	_add(ice.to_mesh(), im, false)
+	# snow drifts and a ploughed ice road loop
+	var drift := _c(0xe9f0f4)
+	for k in 26:
+		var a := R.next() * TAU
+		var rr := sqrt(R.next()) * 0.85
+		var cx := LAKE.x + cos(a) * LA * rr
+		var cz := LAKE.y + sin(a) * LB * rr
+		var sx := 8 + R.next() * 26
+		var sz := 5 + R.next() * 14
+		P.face([Vector3(cx - sx, ICE_Y + 0.03, cz - sz), Vector3(cx + sx, ICE_Y + 0.03, cz - sz * 0.6), Vector3(cx + sx * 0.8, ICE_Y + 0.03, cz + sz), Vector3(cx - sx * 0.7, ICE_Y + 0.03, cz + sz * 0.8)], Vector3.UP, drift)
+	var dark := _c(0x8eb3c8)
+	for k in 72:
+		var a0 := TAU * k / 72
+		var a1 := TAU * (k + 1) / 72
+		var ra := 0.6
+		var p0 := Vector2(LAKE.x + cos(a0) * LA * ra, LAKE.y + sin(a0) * LB * ra)
+		var p1 := Vector2(LAKE.x + cos(a1) * LA * ra, LAKE.y + sin(a1) * LB * ra)
+		var nn := (p1 - p0).normalized()
+		_strip_to(P, p0, p1, Vector2(-nn.y, nn.x), 4.0, ICE_Y + 0.02, dark)
+	# ice-fishing hut with holes around it
+	var hx := LAKE.x - 30
+	var hz := LAKE.y - 20
+	_cabin(hx, hz, 2.4, 2.0, 2.1, _c(0x8b2b22), ICE_Y, true)
+	for k in 5:
+		var a := R.next() * TAU
+		var dd := 4 + R.next() * 6
+		_hole(hx + cos(a) * dd, hz + sin(a) * dd, 0.35)
+	# the sauna on the shore, a jetty out onto the ice and a swimming hole (avanto)
+	var ang := atan2((-1035.0 - LAKE.y) / LB, (-150.0 - LAKE.x) / LA) + 0.35
+	var f := 1.0 + 0.1 * sin(3 * ang + 0.4) + 0.06 * sin(5 * ang + 1.7)
+	var sp := Vector2(LAKE.x + cos(ang) * LA * f * 1.3, LAKE.y + sin(ang) * LB * f * 1.3)
+	var sy := terrain(sp.x, sp.y)
+	_cabin(sp.x, sp.y, 4.0, 3.2, 2.6, _c(0x4a3324), sy, true)
+	P.box(sp.x + 1.0, sy + 2.6, sp.y - 0.5, sp.x + 1.5, sy + 4.4, sp.y, _c(0x2b2b2b))  # stove chimney
+	var into := (LAKE - sp).normalized()
+	var j0 := sp + into * 5.0
+	var j1 := sp + into * 26.0
+	_strip_to(P, j0, j1, Vector2(-into.y, into.x), 0.9, maxf(sy, ICE_Y) - 0.2 + 0.4, _c(0x7a5c40))
+	var av := sp + into * 29.0
+	_hole(av.x, av.y, 1.6)
+	P.box(av.x - 0.5, ICE_Y, av.y - 1.6, av.x - 0.45, ICE_Y + 1.0, av.y - 1.5, _c(0xc0c4c8))
+	P.box(av.x + 0.45, ICE_Y, av.y - 1.6, av.x + 0.5, ICE_Y + 1.0, av.y - 1.5, _c(0xc0c4c8))
+	places.append(["Sauna", sp.x, sp.y, 40.0, "Kuusijärvi lake"])
+
+func _strip_to(B: GeoBuilder, a: Vector2, b: Vector2, n: Vector2, hw: float, y: float, colr: Color) -> void:
+	var p0 := a + n * hw; var p1 := a - n * hw; var p2 := b - n * hw; var p3 := b + n * hw
+	B.face([Vector3(p0.x, y, p0.y), Vector3(p1.x, y, p1.y), Vector3(p2.x, y, p2.y), Vector3(p3.x, y, p3.y)], Vector3.UP, colr)
+
+func _hole(x: float, z: float, r: float) -> void:
+	var c := _c(0x10202c)
+	for k in 12:
+		var a0 := TAU * k / 12
+		var a1 := TAU * (k + 1) / 12
+		P.face([Vector3(x, ICE_Y + 0.04, z), Vector3(x + cos(a0) * r, ICE_Y + 0.04, z + sin(a0) * r), Vector3(x + cos(a1) * r, ICE_Y + 0.04, z + sin(a1) * r)], Vector3.UP, c)
+
+## A small log cabin with a snowy pitched roof, a door and one lit window.
+func _cabin(x: float, z: float, hw: float, hd: float, wh: float, wall: Color, y: float, lit: bool) -> void:
+	WALL.box(x - hw, y - 0.5, z - hd, x + hw, y + wh, z + hd, wall)
+	WALL.gable(x - hw, z - hd, x + hw, z + hd, y + wh, hw * 0.55, 0.35, _c(0xe8eef2), wall, false)
+	WIN.box(x - 0.45, y + 0.0, z + hd, x + 0.45, y + 1.9, z + hd + 0.05, Color(_c(0x3a2a1c), 0.0))
+	WIN.box(x + hw * 0.45, y + 1.0, z + hd, x + hw * 0.45 + 0.7, y + 1.7, z + hd + 0.06, Color(_c(0x2c3a48), 1.0 if lit else 0.0))
+	col.add_box(x - hw, z - hd, x + hw, z + hd, y - 1, y + wh + hw * 0.55)
+
+# ---------- the village ----------
+func _house(x: float, z: float, w: float, d: float, storeys: float, wall: Color, face_x: bool) -> void:
+	# w runs along the street; the long side faces the street
+	var hx := w / 2 if not face_x else d / 2
+	var hz := d / 2 if not face_x else w / 2
+	var y := ground(x, z) - 0.3
+	var wh := 3.0 * storeys
+	var trim := _c(0xf2efe8)
+	WALL.box(x - hx, y, z - hz, x + hx, y + 0.6, z + hz, _c(0x6f6f6c))           # plinth
+	WALL.box(x - hx + 0.05, y + 0.6, z - hz + 0.05, x + hx - 0.05, y + wh, z + hz - 0.05, wall)
+	for cx in [-1.0, 1.0]:
+		for cz in [-1.0, 1.0]:
+			var px: float = x + cx * hx
+			var pz: float = z + cz * hz
+			WALL.box(px - 0.12, y + 0.6, pz - 0.12, px + 0.12, y + wh, pz + 0.12, trim)
+	var roof := _c(0xe9eff3) if R.next() < 0.75 else _c(0x3b3d40)
+	WALL.gable(x - hx, z - hz, x + hx, z + hz, y + wh, minf(hx, hz) * 0.75, 0.5, roof, wall, hx > hz)
+	# fascia boards under the snow
+	WALL.box(x - hx - 0.5, y + wh - 0.4, z - hz - 0.5, x + hx + 0.5, y + wh - 0.25, z + hz + 0.5, _c(0x2c2e30))
+	var chx: float = x + hx * 0.4 * (1 if R.next() < 0.5 else -1)
+	WALL.box(chx - 0.35, y + wh, z - 0.35, chx + 0.35, y + wh + minf(hx, hz) * 0.75 + 0.9, z + 0.35, _c(0x8a4a3a))
+	# windows on every wall, white frames, some lit
+	for side in 4:
+		var along: float = 2.0 * (hx if side < 2 else hz)
+		var cnt := maxi(1, int(along / 3.2))
+		for k in cnt:
+			var t := (k + 0.5) / cnt - 0.5
+			for fl in int(ceil(storeys)):
+				var wy := y + 1.4 + fl * 3.0
+				if wy + 1.3 > y + wh: continue
+				var lit := 1.0 if R.next() < 0.55 else 0.0
+				var gc := Color(_c(0x34414d), lit)
+				match side:
+					0: _window(Vector3(x + t * along, wy, z + hz), Vector3(0, 0, 1), gc, trim)
+					1: _window(Vector3(x + t * along, wy, z - hz), Vector3(0, 0, -1), gc, trim)
+					2: _window(Vector3(x + hx, wy, z + t * along), Vector3(1, 0, 0), gc, trim)
+					3: _window(Vector3(x - hx, wy, z + t * along), Vector3(-1, 0, 0), gc, trim)
+	col.add_box(x - hx - 0.2, z - hz - 0.2, x + hx + 0.2, z + hz + 0.2, y - 1, y + wh + minf(hx, hz) * 0.75)
+
+func _window(c: Vector3, n: Vector3, glass: Color, trim: Color) -> void:
+	var t := Vector3(n.z, 0, -n.x) if absf(n.x) > 0.5 else Vector3(1, 0, 0)
+	if absf(n.x) > 0.5: t = Vector3(0, 0, 1)
+	var hw := 0.55
+	var hh := 0.65
+	var a := c - t * (hw + 0.12) + n * 0.02
+	var b := c + t * (hw + 0.12) + n * 0.1
+	WALL.box(minf(a.x, b.x), c.y - hh - 0.12, minf(a.z, b.z), maxf(a.x, b.x), c.y + hh + 0.12, maxf(a.z, b.z), trim)
+	var g0 := c - t * hw + n * 0.1
+	var g1 := c + t * hw + n * 0.13
+	WIN.box(minf(g0.x, g1.x), c.y - hh, minf(g0.z, g1.z), maxf(g0.x, g1.x), c.y + hh, maxf(g0.z, g1.z), glass)
+	# cross bar
+	var m0 := c - t * hw + n * 0.13
+	var m1 := c + t * hw + n * 0.15
+	WALL.box(minf(m0.x, m1.x), c.y - 0.04, minf(m0.z, m1.z), maxf(m0.x, m1.x), c.y + 0.04, maxf(m0.z, m1.z), trim)
+
+func _town() -> void:
+	var palette := [0x8b2b22, 0x8b2b22, 0x9a3324, 0xd6b25c, 0xe6e1d4, 0x9db7c8, 0x7f8f74]
+	# houses along the main road through the village and along the cross street
+	var spots := []
+	for zz in [-1110.0, -1085.0, -1060.0, -1035.0, -965.0, -940.0, -915.0, -890.0]:
+		spots.append([TOWN.x - 22 + R.next() * 3, zz, true])
+		spots.append([TOWN.x + 24 + R.next() * 3, zz, true])
+	for xx in [-80.0, -50.0, -20.0, 105.0, 175.0, 205.0]:
+		spots.append([xx, TOWN.y - 22, false])
+	for xx in [-80.0, -45.0, 200.0]:
+		spots.append([xx, TOWN.y + 22, false])
+	for s in spots:
+		var w := 9.0 + R.next() * 4
+		var d := 6.5 + R.next() * 2
+		var st := 1.0 if R.next() < 0.6 else 1.5
+		_house(s[0], s[1], w, d, st, _c(R.pick(palette)), s[2])
+		if R.next() < 0.6:  # a parked car in the yard, between the house and the street
+			if s[2]:
+				parked.append([s[0] + (9.5 if s[0] < TOWN.x else -9.5), s[1] + 1.0, 0.0 if R.next() < 0.5 else PI])
+			else:
+				parked.append([s[0] + 1.0, s[1] + (9.5 if s[1] < TOWN.y else -9.5), PI / 2])
+	# the white wooden church with its steeple
+	var cx := 150.0
+	var cz := TOWN.y + 40.0
+	var cy := ground(cx, cz) - 0.3
+	var white := _c(0xf0ede6)
+	var black := _c(0x2a2b2e)
+	WALL.box(cx - 8, cy, cz - 13, cx + 8, cy + 8, cz + 13, white)
+	WALL.gable(cx - 8, cz - 13, cx + 8, cz + 13, cy + 8, 7.0, 0.6, black, white, false)
+	WALL.box(cx - 3.5, cy, cz - 21, cx + 3.5, cy + 17, cz - 13, white)
+	WALL.pyramid(cx, cz - 17, 3.9, cy + 17, 11.0, black)
+	WALL.box(cx - 0.12, cy + 28, cz - 17.12, cx + 0.12, cy + 30.5, cz - 16.88, _c(0xc9a24a))
+	WALL.box(cx - 0.7, cy + 29.3, cz - 17.06, cx + 0.7, cy + 29.5, cz - 16.94, _c(0xc9a24a))
+	for k in 4:
+		_window(Vector3(cx - 8, cy + 3.5, cz - 8 + k * 5.3), Vector3(-1, 0, 0), Color(_c(0x3d4d63), 1.0), white)
+		_window(Vector3(cx + 8, cy + 3.5, cz - 8 + k * 5.3), Vector3(1, 0, 0), Color(_c(0x3d4d63), 1.0), white)
+	WIN.box(cx - 1.0, cy, cz - 21.12, cx + 1.0, cy + 3.0, cz - 21.0, Color(_c(0x5a3a22), 0.0))
+	col.add_box(cx - 8, cz - 13, cx + 8, cz + 13, cy - 1, cy + 15)
+	col.add_box(cx - 3.5, cz - 21, cx + 3.5, cz - 13, cy - 1, cy + 28)
+	places.append(["Kuusijärvi church", cx, cz, 35.0, "Kuusijärvi"])
+	# the village shop
+	var sx := 10.0
+	var sz := TOWN.y - 30.0
+	var sy := ground(sx, sz) - 0.3
+	WALL.box(sx - 14, sy, sz - 9, sx + 14, sy + 5, sz + 9, _c(0xd9cfa8))
+	WALL.box(sx - 14.5, sy + 5, sz - 9.5, sx + 14.5, sy + 5.6, sz + 9.5, _c(0x3a3c40))
+	WIN.box(sx - 12, sy + 0.4, sz + 9, sx + 12, sy + 3.2, sz + 9.08, Color(_c(0x3a4b5a), 1.0))
+	var sign := Label3D.new()
+	sign.text = "KYLÄKAUPPA"
+	sign.font_size = 96
+	sign.pixel_size = 0.012
+	sign.modulate = Color("e8352a")
+	sign.outline_size = 8
+	sign.outline_modulate = Color.WHITE
+	sign.position = Vector3(sx, sy + 4.1, sz + 9.12)
+	root.add_child(sign)
+	col.add_box(sx - 14, sz - 9, sx + 14, sz + 9, sy - 1, sy + 5.6)
+	for k in 4: parked.append([sx - 9 + k * 6, sz + 15, 0.0 if k % 2 else PI])
+	places.append(["Kyläkauppa", sx, sz, 30.0, "Kuusijärvi"])
+	# street lamps through the village
+	var q := -1130.0
+	while q < -870.0:
+		_lamp(Vector2(TOWN.x + 6.5, q))
+		q += 32.0
+	for xx in [-90.0, -30.0, 100.0, 160.0, 220.0]:
+		_lamp(Vector2(xx, TOWN.y - 6))
+
+func _lamp(p: Vector2) -> void:
+	var y := ground(p.x, p.y)
+	P.box(p.x - 0.07, y, p.y - 0.07, p.x + 0.07, y + 6.5, p.y + 0.07, _c(0x5a5e62))
+	WIN.box(p.x - 0.25, y + 6.3, p.y - 0.25, p.x + 0.25, y + 6.55, p.y + 0.25, Color(_c(0x9a9a90), 1.0))
+	col.add_circle(p.x, p.y, 0.15, y - 1, y + 7)
+	lamp_lights.append(Vector3(p.x, y + 6.0, p.y))
+
+# ---------- gas station ----------
+func _gas_station() -> void:
+	var gx := GAS.x
+	var gz := GAS.y
+	var gy := ground(gx, gz)
+	var white := _c(0xeeeeea)
+	var green := _c(0x1f7a46)
+	# canopy on four pillars
+	for px in [-10.0, 10.0]:
+		for pz in [-7.0, 7.0]:
+			P.box(gx + px - 0.3, gy, gz + pz - 0.3, gx + px + 0.3, gy + 5.2, gz + pz + 0.3, white)
+			col.add_box(gx + px - 0.35, gz + pz - 0.35, gx + px + 0.35, gz + pz + 0.35, gy - 1, gy + 5.2)
+	P.box(gx - 13, gy + 5.2, gz - 9, gx + 13, gy + 6.4, gz + 9, white)
+	P.box(gx - 13.05, gy + 5.4, gz - 9.05, gx + 13.05, gy + 6.0, gz + 9.05, green)
+	WIN.box(gx - 12, gy + 5.15, gz - 8, gx + 12, gy + 5.2, gz + 8, Color(_c(0xdedcd0), 1.0))  # lights under the canopy
+	# two pump islands
+	for ix in [-4.5, 4.5]:
+		var px: float = gx + ix
+		P.box(px - 0.8, gy, gz - 5, px + 0.8, gy + 0.2, gz + 5, _c(0xb8b8b4))
+		col.add_box(px - 0.8, gz - 5, px + 0.8, gz + 5, gy - 1, gy + 0.2)
+		for pz in [-2.5, 2.5]:
+			var pzz: float = gz + pz
+			P.box(px - 0.4, gy + 0.2, pzz - 0.6, px + 0.4, gy + 2.0, pzz + 0.6, green)
+			WIN.box(px - 0.42, gy + 1.3, pzz - 0.4, px + 0.42, gy + 1.7, pzz + 0.4, Color(_c(0x203040), 1.0))
+			col.add_box(px - 0.45, pzz - 0.65, px + 0.45, pzz + 0.65, gy - 1, gy + 2.0)
+			pumps.append(Vector2(px, pzz))
+	# shop
+	var sx := gx + 22
+	WALL.box(sx - 5, gy, gz - 9, sx + 5, gy + 4, gz + 9, white)
+	WALL.box(sx - 5.3, gy + 4, gz - 9.3, sx + 5.3, gy + 4.5, gz + 9.3, green)
+	WIN.box(sx - 5.08, gy + 0.5, gz - 7, sx - 5.0, gy + 3.0, gz + 7, Color(_c(0x3a4b5a), 1.0))
+	col.add_box(sx - 5, gz - 9, sx + 5, gz + 9, gy - 1, gy + 4.5)
+	for t in [["HUOLTO", Vector3(gx, gy + 5.7, gz + 9.1), 0.0], ["HUOLTO", Vector3(gx, gy + 5.7, gz - 9.1), PI], ["HUOLTO", Vector3(gx - 13.1, gy + 5.7, gz), -PI / 2]]:
+		var l := Label3D.new()
+		l.text = t[0]
+		l.font_size = 96
+		l.pixel_size = 0.009
+		l.modulate = Color.WHITE
+		l.position = t[1]
+		l.rotation.y = t[2]
+		root.add_child(l)
+	# price sign by the road
+	var ps := Vector2(gx - 30, gz + 18)
+	var py := ground(ps.x, ps.y)
+	P.box(ps.x - 0.15, py, ps.y - 0.15, ps.x + 0.15, py + 6, ps.y + 0.15, _c(0x8a8f94))
+	P.box(ps.x - 0.25, py + 4, ps.y - 1.6, ps.x + 0.25, py + 7.6, ps.y + 1.6, green)
+	col.add_circle(ps.x, ps.y, 0.3, py - 1, py + 8)
+	for side in [-1.0, 1.0]:
+		var l := Label3D.new()
+		l.text = "HUOLTO\n95E10  1,899\n98E5   1,999\nDIESEL 1,789"
+		l.font_size = 64
+		l.pixel_size = 0.0075
+		l.modulate = Color.WHITE
+		l.position = Vector3(ps.x + side * 0.27, py + 5.8, ps.y)
+		l.rotation.y = side * PI / 2
+		root.add_child(l)
+	parked.append([gx - 4.5 + 2.2, gz + 2.5, 0.0])
+	parked.append([sx - 9, gz + 6, PI / 2])
+
+# ---------- airfield ----------
+func _airfield() -> void:
+	var ay: float = pads[2][5]
+	var asphalt := _c(0x34373b)
+	var white := _c(0xe8e8e4)
+	var y := ay + 0.06
+	var rx0 := AIR.x - 350.0
+	var rx1 := AIR.x + 350.0
+	# runway with threshold stripes, centreline and numbers
+	P.top(rx0, RUNWAY_Z - 15, rx1, RUNWAY_Z + 15, y, asphalt)
+	var x := rx0 + 40.0
+	while x < rx1 - 50:
+		P.top(x, RUNWAY_Z - 0.3, x + 18, RUNWAY_Z + 0.3, y + 0.01, white)
+		x += 32.0
+	for k in 6:
+		var zz := RUNWAY_Z - 12 + k * 4.4
+		P.top(rx0 + 4, zz, rx0 + 30, zz + 2.0, y + 0.01, white)
+		P.top(rx1 - 30, zz, rx1 - 4, zz + 2.0, y + 0.01, white)
+	P.top(rx0, RUNWAY_Z - 14.6, rx1, RUNWAY_Z - 14.2, y + 0.01, white)
+	P.top(rx0, RUNWAY_Z + 14.2, rx1, RUNWAY_Z + 14.6, y + 0.01, white)
+	for nm in [["09", rx0 + 42, -PI / 2], ["27", rx1 - 42, PI / 2]]:
+		var l := Label3D.new()
+		l.text = nm[0]
+		l.font_size = 128
+		l.pixel_size = 0.09
+		l.modulate = Color(0.92, 0.92, 0.9)
+		l.position = Vector3(nm[1], y + 0.03, RUNWAY_Z)
+		l.rotation = Vector3(-PI / 2, nm[2], 0)
+		root.add_child(l)
+	# edge lights
+	x = rx0
+	while x <= rx1:
+		for zz in [RUNWAY_Z - 16.5, RUNWAY_Z + 16.5]:
+			WIN.box(x - 0.15, ay, zz - 0.15, x + 0.15, ay + 0.45, zz + 0.15, Color(_c(0xd8d0a0), 1.0))
+		x += 50.0
+	# taxiway and apron
+	P.top(AIR.x - 6, RUNWAY_Z + 15, AIR.x + 6, AIR.y + 5, y, asphalt)
+	P.top(AIR.x - 90, AIR.y + 5, AIR.x + 110, AIR.y + 55, y, asphalt)
+	P.top(AIR.x - 0.2, RUNWAY_Z + 15, AIR.x + 0.2, AIR.y + 5, y + 0.01, _c(0xd8a92a))
+	# hangar: three walls and a roof, open toward the apron
+	var hx0 := AIR.x - 80
+	var hx1 := AIR.x - 36
+	var hz0 := AIR.y + 55
+	var hz1 := AIR.y + 85
+	var hcol := _c(0x6e7478)
+	var hh := 10.0
+	WALL.box(hx0, ay, hz1 - 0.5, hx1, ay + hh, hz1, hcol)
+	WALL.box(hx0, ay, hz0, hx0 + 0.5, ay + hh, hz1, hcol)
+	WALL.box(hx1 - 0.5, ay, hz0, hx1, ay + hh, hz1, hcol)
+	WALL.box(hx0 - 0.4, ay + hh, hz0 - 0.4, hx1 + 0.4, ay + hh + 0.5, hz1 + 0.4, _c(0xdfe6ea))
+	P.top(hx0, hz0, hx1, hz1, y + 0.01, _c(0x8a8c8e))
+	col.add_box(hx0, hz1 - 0.5, hx1, hz1, ay - 1, ay + hh)
+	col.add_box(hx0, hz0, hx0 + 0.5, hz1, ay - 1, ay + hh)
+	col.add_box(hx1 - 0.5, hz0, hx1, hz1, ay - 1, ay + hh)
+	var hl := Label3D.new()
+	hl.text = "KUUSIJÄRVI"
+	hl.font_size = 96
+	hl.pixel_size = 0.03
+	hl.modulate = Color(0.95, 0.95, 0.95)
+	hl.position = Vector3((hx0 + hx1) / 2, ay + hh - 1.2, hz0 - 0.05)
+	hl.rotation.y = PI
+	root.add_child(hl)
+	# control tower
+	var tx := AIR.x + 70
+	var tz := AIR.y + 75
+	WALL.box(tx - 3, ay, tz - 3, tx + 3, ay + 9, tz + 3, _c(0xe6e1d4))
+	WIN.box(tx - 3.6, ay + 9, tz - 3.6, tx + 3.6, ay + 11.5, tz + 3.6, Color(_c(0x2a3a48), 1.0))
+	WALL.box(tx - 4, ay + 11.5, tz - 4, tx + 4, ay + 12.1, tz + 4, _c(0x3a3c40))
+	P.box(tx - 0.05, ay + 12.1, tz - 0.05, tx + 0.05, ay + 15, tz + 0.05, _c(0x8a8f94))
+	col.add_box(tx - 4, tz - 4, tx + 4, tz + 4, ay - 1, ay + 12.1)
+	# windsock
+	var wx := AIR.x + 200
+	var wz := RUNWAY_Z + 35
+	P.box(wx - 0.08, ay, wz - 0.08, wx + 0.08, ay + 6, wz + 0.08, _c(0xd0d0d0))
+	var sock := MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.2; sm.bottom_radius = 0.45; sm.height = 3.0; sm.radial_segments = 10; sm.rings = 4
+	sock.mesh = sm
+	var socm := StandardMaterial3D.new()
+	socm.albedo_color = Color("ff6a1a")
+	sock.material_override = socm
+	sock.position = Vector3(wx + 1.5, ay + 5.6, wz)
+	sock.rotation = Vector3(0, 0, PI / 2 - 0.15)
+	root.add_child(sock)
+	col.add_circle(wx, wz, 0.2, ay - 1, ay + 6)
+	# helipad on the apron, and the parking spot kept for the Cessna
+	var hp := Vector2(AIR.x + 50, AIR.y + 28)
+	_ring(hp, 9.5, 0.5, y + 0.015, _c(0xd8a92a))
+	P.top(hp.x - 2.2, hp.y - 3, hp.x - 1.4, hp.y + 3, y + 0.02, white)
+	P.top(hp.x + 1.4, hp.y - 3, hp.x + 2.2, hp.y + 3, y + 0.02, white)
+	P.top(hp.x - 1.4, hp.y - 0.4, hp.x + 1.4, hp.y + 0.4, y + 0.02, white)
+	heli_spawn = Transform3D(Basis(Vector3.UP, PI), Vector3(hp.x, y, hp.y))
+	var cs := Vector2(AIR.x - 55, AIR.y + 28)
+	P.top(cs.x - 0.3, cs.y - 6, cs.x + 0.3, cs.y + 4, y + 0.015, _c(0xd8a92a))
+	P.top(cs.x - 5.5, cs.y - 0.3, cs.x + 5.5, cs.y + 0.3, y + 0.015, _c(0xd8a92a))
+	var rl := Label3D.new()
+	rl.text = "CESSNA"
+	rl.font_size = 96
+	rl.pixel_size = 0.02
+	rl.modulate = Color("d8a92a")
+	rl.position = Vector3(cs.x, y + 0.03, cs.y + 7)
+	rl.rotation = Vector3(-PI / 2, PI, 0)
+	root.add_child(rl)
+	cessna_spot = Transform3D(Basis(Vector3.UP, PI), Vector3(cs.x, y, cs.y))
+	# the VTOL pad: a heat-proof square with a ring
+	var vp := Vector2(AIR.x + 140, AIR.y + 30)
+	P.top(vp.x - 14, vp.y - 14, vp.x + 14, vp.y + 14, y + 0.012, _c(0x55595e))
+	_ring(vp, 11.0, 0.5, y + 0.02, white)
+	var vl := Label3D.new()
+	vl.text = "VTOL"
+	vl.font_size = 96
+	vl.pixel_size = 0.03
+	vl.modulate = Color("e8e8e4")
+	vl.position = Vector3(vp.x, y + 0.03, vp.y + 9)
+	vl.rotation = Vector3(-PI / 2, PI, 0)
+	root.add_child(vl)
+	jet_spawn = Transform3D(Basis(Vector3.UP, PI), Vector3(vp.x, y, vp.y))
+	# car park behind the hangar and tower
+	for k in 4: parked.append([AIR.x + 10 + k * 5.5, AIR.y + 72, 0.0])
+
+func _ring(c: Vector2, r: float, w: float, y: float, colr: Color) -> void:
+	for k in 40:
+		var a0 := TAU * k / 40
+		var a1 := TAU * (k + 1) / 40
+		P.face([Vector3(c.x + cos(a0) * r, y, c.y + sin(a0) * r), Vector3(c.x + cos(a1) * r, y, c.y + sin(a1) * r),
+			Vector3(c.x + cos(a1) * (r - w), y, c.y + sin(a1) * (r - w)), Vector3(c.x + cos(a0) * (r - w), y, c.y + sin(a0) * (r - w))], Vector3.UP, colr)
+
+# ---------- forest ----------
+static func _cone(st: SurfaceTool, r: float, h: float, y: float, segs: int, colr: Color, cap: Color, xf := Transform3D.IDENTITY) -> void:
+	for k in segs:
+		var a0 := TAU * k / segs
+		var a1 := TAU * (k + 1) / segs
+		var p0 := xf * Vector3(cos(a0) * r, y, sin(a0) * r)
+		var p1 := xf * Vector3(cos(a1) * r, y, sin(a1) * r)
+		var t := xf * Vector3(0, y + h, 0)
+		var m0 := p0.lerp(t, 0.55)
+		var m1 := p1.lerp(t, 0.55)
+		st.set_color(colr)
+		st.add_vertex(p0); st.add_vertex(m1); st.add_vertex(p1)
+		st.add_vertex(p0); st.add_vertex(m0); st.add_vertex(m1)
+		st.set_color(cap)   # snow on the upper part of each tier
+		st.add_vertex(m0); st.add_vertex(t); st.add_vertex(m1)
+
+static func _cyl(st: SurfaceTool, r0: float, r1: float, h: float, segs: int, colr: Color) -> void:
+	st.set_color(colr)
+	for k in segs:
+		var a0 := TAU * k / segs
+		var a1 := TAU * (k + 1) / segs
+		var b0 := Vector3(cos(a0) * r0, 0, sin(a0) * r0)
+		var b1 := Vector3(cos(a1) * r0, 0, sin(a1) * r0)
+		var t0 := Vector3(cos(a0) * r1, h, sin(a0) * r1)
+		var t1 := Vector3(cos(a1) * r1, h, sin(a1) * r1)
+		st.add_vertex(b0); st.add_vertex(t1); st.add_vertex(b1)
+		st.add_vertex(b0); st.add_vertex(t0); st.add_vertex(t1)
+
+func _spruce_mesh() -> ArrayMesh:
+	var qm := ModelLib.scaled("nature/PineTree_Snow_2.fbx", 11.4)
+	if qm: return qm
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cyl(st, 0.22, 0.12, 2.0, 6, _c(0x4a3a2c))
+	var green := _c(0x1d3a29)
+	var snow := _c(0xe6eef2)
+	_cone(st, 2.4, 4.6, 1.2, 8, green, green.lerp(snow, 0.55))
+	_cone(st, 1.9, 4.2, 3.6, 8, green, green.lerp(snow, 0.65))
+	_cone(st, 1.4, 3.8, 6.0, 8, green, green.lerp(snow, 0.75))
+	_cone(st, 0.8, 3.0, 8.4, 7, green, snow)
+	st.generate_normals()
+	return st.commit()
+
+func _birch_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cyl(st, 0.16, 0.06, 8.0, 6, _c(0xe8e4dc))
+	# bare winter crown: a purple-brown haze of fine twigs, drawn as a few upright sprays
+	var twig := _c(0x6e5a5c)
+	var tip := _c(0x8a7476)
+	_cone(st, 1.3, 5.5, 3.6, 7, twig, tip)
+	for k in 4:
+		var a := k * TAU / 4 + 0.4
+		var xf := Transform3D(Basis(Vector3(cos(a), 0, sin(a)), 0.25), Vector3(cos(a + PI / 2) * 0.7, 3.2 + k * 0.5, sin(a + PI / 2) * 0.7))
+		_cone(st, 0.75, 3.4, 0.0, 6, twig, tip, xf)
+	st.generate_normals()
+	return st.commit()
+
+## Low versions for the distance: one cone each.
+func spruce_far() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var green := _c(0x1d3a29)
+	_cone(st, 2.3, 9.6, 0.6, 6, green, green.lerp(_c(0xe6eef2), 0.6))
+	st.generate_normals()
+	return st.commit()
+
+func birch_far() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cone(st, 1.3, 7.5, 1.5, 5, _c(0x6e5a5c), _c(0x8a7476))
+	st.generate_normals()
+	return st.commit()
+
+var summer_trees := {}     # 250 m chunk -> [kind, pos, scale] for the archipelago planter (thawed ground)
+
+func _forest() -> void:
+	var spruce := _spruce_mesh()
+	var birch := _birch_mesh()
+	var spruce_lo := spruce_far()
+	var birch_lo := birch_far()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.95
+	var CH := 250.0
+	var cnx := int(ceil((TX1 - TX0) / CH))
+	var cnz := int(ceil((TZ1 - TZ0) / CH))
+	var chunks := []
+	for i in cnx * cnz: chunks.append([[], []])
+	var step := 9.0
+	var count := 0
+	var z := TZ0 + 20
+	while z < TZ1 - 10:
+		var x := TX0 + 20
+		while x < TX1 - 20:
+			var px := x + (R.next() - 0.5) * step * 0.9
+			var pz := z + (R.next() - 0.5) * step * 0.9
+			x += step
+			var h := terrain(px, pz)
+			if h < 2.6 or mask_at(px, pz) & M_CLEAR: continue
+			var sl := maxf(absf(terrain(px + 3, pz) - terrain(px - 3, pz)), absf(terrain(px, pz + 3) - terrain(px, pz - 3))) / 6.0
+			if sl > 0.9 or h > World.snowline(pz) - 50.0: continue
+			var dens := World.forest(px, pz) * (1.0 - 0.75 * World.tundra(px, pz))
+			var ci := clampi(int((px - TX0) / CH), 0, cnx - 1)
+			var cj := clampi(int((pz - TZ0) / CH), 0, cnz - 1)
+			if World.winter(px, pz) < 0.5:
+				# thawed: the same summer woods as Norway and the south
+				var key := cj * 1000 + ci
+				if not summer_trees.has(key): summer_trees[key] = []
+				var roll := R.next()
+				if roll < dens * 0.85:
+					var k := R.next()
+					var kind := "spruce" if k < 0.45 else ("pine" if k < 0.7 else "birch")
+					var s := 0.7 + R.next() * 0.65
+					summer_trees[key].append([kind, Vector3(px, h, pz), s])
+					col.add_circle(px, pz, 0.3 * s, h - 1, h + 10 * s)
+					count += 1
+				elif roll > 0.96:
+					summer_trees[key].append(["boulder" if R.next() < 0.5 else "shrub", Vector3(px, h, pz), 0.5 + R.next() * 1.1])
+				continue
+			if R.next() < dens * 0.85:
+				var is_birch := R.next() < 0.22 + 0.3 * (1 - dens) + 0.3 * World.tundra(px, pz)
+				var s := 0.7 + R.next() * 0.75
+				var xf := Transform3D(Basis(Vector3.UP, R.next() * TAU).scaled(Vector3(s, s * (0.85 + R.next() * 0.4), s)), Vector3(px, h - 0.3, pz))
+				chunks[cj * cnx + ci][1 if is_birch else 0].append(xf)
+				col.add_circle(px, pz, 0.35 * s, h - 1, h + 9 * s)
+				count += 1
+		z += step
+	for c in chunks:
+		for kind in 2:
+			var list: Array = c[kind]
+			if list.is_empty(): continue
+			for lod in 2:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = (birch if kind == 1 else spruce) if lod == 0 else (birch_lo if kind == 1 else spruce_lo)
+				mm.instance_count = list.size()
+				for i in list.size(): mm.set_instance_transform(i, list[i])
+				var mi := MultiMeshInstance3D.new()
+				mi.multimesh = mm
+				mi.material_override = mat
+				if lod == 0:
+					City.vis(mi, 350.0)
+				else:
+					City.vis_begin(mi, 350.0)
+					City.vis(mi, 800.0)
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				root.add_child(mi)
+	print("  north forest: %d trees" % count)
+
+## The summer trees go in once the archipelago (whose planter draws them) exists.
+func plant_summer(arch: Archipelago) -> void:
+	for key in summer_trees:
+		if summer_trees[key].is_empty(): continue
+		var node := Node3D.new()
+		node.name = "fin_forest_%d" % key
+		root.add_child(node)
+		arch.cur = node
+		arch.trees = summer_trees[key]
+		arch._plant()
+	arch.trees = []
+	summer_trees.clear()
+
+# ---------- lighting and map ----------
+func set_night(emis: float) -> void:
+	if window_mat: window_mat.set_shader_parameter("night", emis)
+
+## A top-down picture of the whole world (island included) for the minimap, 4 m per pixel.
+func map_image(k := 4.0) -> Image:
+	var w := int((City.WORLD_X1 - City.WORLD_X0) / k)
+	var h := int((City.WORLD_Z1 - City.WORLD_Z0) / k)
+	var data := PackedByteArray()
+	data.resize(w * h * 3)
+	var sea := Color("16324a")
+	var o := 0
+	for j in h:
+		var z := City.WORLD_Z0 + (j + 0.5) * k
+		for i in w:
+			var x := City.WORLD_X0 + (i + 0.5) * k
+			var c := sea
+			if x >= City.XMIN and x <= City.XMAX and z >= City.ZMIN and z <= City.ZMAX:
+				c = Color("3a3d44")
+				if not (City.ave_band(x) or City.st_band(z)) and x > City.X0 and x < City.X1 and z > City.Z0 and z < City.Z1:
+					var bi := int((x - City.X0) / City.PX)
+					var bj := int((z - City.Z0) / City.PZ)
+					c = Color("4f8a3c") if City.is_park(bi, bj) else Color("8b8f99")
+			elif bridge_y(x, z) > -90:
+				c = Color("6a6d70")
+			elif z > City.ZMAX and City.south and City.south.contains(x, z):
+				var sc: Variant = City.south.map_color(x, z)
+				if sc != null: c = sc
+			elif x < -420.0 and City.norway and City.norway.contains(x, z):
+				var nc: Variant = City.norway.map_color(x, z)
+				if nc != null: c = nc
+			elif City.arch and City.arch.contains(x, z):
+				var mc: Variant = City.arch.map_color(x, z)
+				if mc != null: c = mc
+			elif contains(x, z):
+				var gh := terrain(x, z)
+				var m := mask_at(x, z)
+				if lake_q(x, z) < 1.12 and gh < ICE_Y + 0.3: c = Color("a9cbe0")
+				elif gh < -0.5: c = sea
+				elif m & M_ROAD: c = Color("4a4d52")
+				else:
+					var f := smoothstep(-0.15, 0.3, n2.get_noise_2d(x, z))
+					c = Color("e4eaee").lerp(Color("5f7a66"), f * 0.75).darkened(clampf((gh - 6.0) / 60.0, 0.0, 0.25))
+					if m & M_PAD: c = Color("c4c8cc")
+			data[o] = int(c.r8); data[o + 1] = int(c.g8); data[o + 2] = int(c.b8)
+			o += 3
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_RGB8, data)
+	# runway on top
+	for i in range(int((AIR.x - 350 - City.WORLD_X0) / k), int((AIR.x + 350 - City.WORLD_X0) / k)):
+		for j in range(int((RUNWAY_Z - 15 - City.WORLD_Z0) / k), int((RUNWAY_Z + 15 - City.WORLD_Z0) / k) + 1):
+			img.set_pixel(i, j, Color("2c2f33"))
+	return img

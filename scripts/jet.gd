@@ -1,0 +1,518 @@
+class_name Jet
+extends Node3D
+## The VX-1 "Glada", a single-seat VTOL strike fighter of my own design: a swept wing, twin canted
+## fins, side intakes, a lift fan behind the canopy and a rear nozzle that swivels down for hover.
+## Same vehicle interface as the Cessna and the helicopter.
+##
+## Two ways to fly, and you slide between them with the nozzle (N):
+##  - Hover (nozzle down): the flight computer holds the attitude for you. W/S tilt forward/back,
+##    A/D tilt sideways, Q/E turn; Space/Shift climb and sink, let go and it holds its height.
+##  - Wingborne (nozzle aft): a fighter. W/S pitch, A/D roll, Q/E rudder, Space/Shift throttle;
+##    full throttle lights the afterburner. Gear up (G) once you're flying.
+## Body space: +Z forward, +Y up, +X left.
+
+signal toast(text: String)
+signal exit_requested
+
+const MASS := 14000.0
+const G := 9.8
+const T_MAX := 196000.0
+const WING_S := 42.0
+const RHO := 1.225
+
+var col: CityCollision
+var synth: CarSynth
+var cockpit: JetCockpit
+var spawn: Transform3D
+var vel := Vector3.ZERO
+var omega := Vector3.ZERO       # body rates: x pitch (negative = nose up), y yaw (positive = left), z roll (positive = right)
+var throttle := 0.0
+var thrust := 0.0
+var spool := 0.0                 # engine 0..1
+var engine := false
+var nozzle := 0.0                # 0 aft .. 1 straight down
+var nozzle_target := 1.0
+var gear := true
+var gear_pos := 1.0
+var brakes := false
+var on_ground := true
+var occupied := false
+var lights := true
+var burner := false
+var _crash_t := 0.0
+var _warn_t := 0.0
+var _exit := Vector3.ZERO
+var bot := {}                    # tests: {"ein", "ain", "rin", "up", "dn"} instead of the keyboard
+
+var model: Node3D
+var nozzle_n: Node3D
+var fan_doors: Node3D
+var gear_nodes: Array = []
+var flame: MeshInstance3D
+var flame_mat: StandardMaterial3D
+var nav: Array = []
+var hide_inside: Array = []
+var landing: SpotLight3D
+
+func _mat(hex: int, rough := 0.5, metal := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = City.hexc(hex)
+	m.roughness = rough
+	m.metallic = metal
+	return m
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = size
+	mi.mesh = b
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+func _cyl(parent: Node3D, r0: float, r1: float, h: float, pos: Vector3, m: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = r0; c.bottom_radius = r1; c.height = h; c.radial_segments = 14; c.rings = 1
+	mi.mesh = c
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+## A flat surface (wing, tailplane, fin) from a planform polygon in its own plane, given thickness.
+func _plate(parent: Node3D, poly: Array, t: float, m: Material, xf := Transform3D.IDENTITY) -> MeshInstance3D:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side in [1.0, -1.0]:
+		st.set_normal(Vector3(0, side, 0))
+		for k in range(1, poly.size() - 1):
+			var a: Vector2 = poly[0]
+			var b: Vector2 = poly[k]
+			var c: Vector2 = poly[k + 1]
+			st.add_vertex(Vector3(a.x, side * t / 2, a.y)); st.add_vertex(Vector3(b.x, side * t / 2, b.y)); st.add_vertex(Vector3(c.x, side * t / 2, c.y))
+	for k in poly.size():
+		var a: Vector2 = poly[k]
+		var b: Vector2 = poly[(k + 1) % poly.size()]
+		var n := Vector3(b.y - a.y, 0, -(b.x - a.x)).normalized()
+		st.set_normal(n)
+		st.add_vertex(Vector3(a.x, t / 2, a.y)); st.add_vertex(Vector3(b.x, t / 2, b.y)); st.add_vertex(Vector3(b.x, -t / 2, b.y))
+		st.add_vertex(Vector3(a.x, t / 2, a.y)); st.add_vertex(Vector3(b.x, -t / 2, b.y)); st.add_vertex(Vector3(a.x, -t / 2, a.y))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var mm: StandardMaterial3D = m.duplicate()
+	mm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mm
+	mi.transform = xf
+	parent.add_child(mi)
+	return mi
+
+func _hull(parent: Node3D, stations: Array, m: Material) -> MeshInstance3D:
+	var rings := []
+	for s in stations:
+		var r := []
+		for k in 10:
+			var a := TAU * k / 10.0
+			r.append(Vector3(-s[2] * sin(a), s[1] - s[3] * cos(a), s[0]))
+		rings.append(r)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	Supercar._loft(st, rings, Color.WHITE)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = m
+	parent.add_child(mi)
+	return mi
+
+func setup(collision: CityCollision, at: Transform3D) -> void:
+	col = collision
+	spawn = at
+	synth = CarSynth.new()
+	add_child(synth)
+	_build()
+	cockpit = JetCockpit.new()
+	cockpit.position = Vector3(0, 0, 3.75)
+	cockpit.rotation.y = PI
+	model.add_child(cockpit)
+	cockpit.setup(self)
+	cockpit.visible = false
+	reset()
+
+func reset() -> void:
+	global_transform = spawn
+	vel = Vector3.ZERO
+	omega = Vector3.ZERO
+	throttle = 0.0
+	nozzle = 1.0
+	nozzle_target = 1.0
+	gear = true
+	gear_pos = 1.0
+	on_ground = true
+	var p := global_position
+	p.y = City.ground_y(p.x, p.z)
+	global_position = p
+
+func _build() -> void:
+	model = Node3D.new()
+	add_child(model)
+	var skin := _mat(0x7d848c, 0.55, 0.1)
+	var dark := _mat(0x3c4146, 0.6)
+	var black := _mat(0x15171a, 0.5)
+	var steel := _mat(0x9a9ea4, 0.3, 0.8)
+	var y0 := 2.0       # fuselage centre line above the wheels
+	_hull(model, [[8.6, y0 - 0.05, 0.02, 0.02], [7.6, y0, 0.38, 0.38], [5.8, y0 + 0.05, 0.78, 0.72], [3.6, y0 + 0.1, 1.05, 0.95],
+		[1.6, y0 + 0.05, 1.7, 1.0], [-1.0, y0, 1.95, 1.05], [-4.0, y0 + 0.05, 1.75, 0.95], [-6.4, y0 + 0.1, 1.05, 0.75], [-7.7, y0 + 0.1, 0.75, 0.6]], skin)
+	# the canopy bubble
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.2, 0.25, 0.22, 0.55)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.05
+	glass.metallic = 0.5
+	var can := _hull(model, [[5.4, y0 + 0.75, 0.05, 0.05], [4.8, y0 + 0.85, 0.42, 0.32], [3.8, y0 + 1.0, 0.55, 0.42], [2.6, y0 + 1.0, 0.52, 0.4], [1.6, y0 + 0.85, 0.35, 0.25], [1.0, y0 + 0.75, 0.05, 0.05]], glass)
+	hide_inside.append(can)
+	# intakes either side of the cockpit
+	for sx in [-1.0, 1.0]:
+		_box(model, Vector3(0.7, 1.0, 3.0), Vector3(sx * 1.3, y0 - 0.05, 1.4), skin)
+		_box(model, Vector3(0.6, 0.9, 0.05), Vector3(sx * 1.3, y0 - 0.05, 2.92), black)
+	# the lift fan doors behind the canopy: they open for hover
+	fan_doors = Node3D.new()
+	fan_doors.position = Vector3(0, y0 + 0.98, 0.9)
+	model.add_child(fan_doors)
+	_box(fan_doors, Vector3(1.2, 0.06, 1.8), Vector3(0, 0, -0.9), skin)
+	_box(model, Vector3(1.1, 0.05, 1.6), Vector3(0, y0 + 0.92, 0.0), black)
+	# wings, tailplanes and canted fins
+	var wing := [Vector2(1.6, 1.4), Vector2(5.6, -2.4), Vector2(5.6, -3.6), Vector2(1.6, -4.6)]
+	for sx in [-1.0, 1.0]:
+		var poly := []
+		for p in wing: poly.append(Vector2(p.x * sx, p.y))
+		_plate(model, poly, 0.16, skin, Transform3D(Basis.IDENTITY, Vector3(0, y0 + 0.05, 0)))
+		var tp := [Vector2(1.0 * sx, -5.6), Vector2(3.2 * sx, -6.9), Vector2(3.2 * sx, -7.5), Vector2(1.0 * sx, -7.7)]
+		_plate(model, tp, 0.1, skin, Transform3D(Basis.IDENTITY, Vector3(0, y0 + 0.1, 0)))
+		var fin := [Vector2(0, -4.8), Vector2(2.3, -6.6), Vector2(2.3, -7.3), Vector2(0, -7.4)]
+		# a fin is a plate stood on its edge: its plane's x becomes height, tilted outwards
+		var fb := Basis(Vector3(0, 0, 1), -sx * (PI / 2 - 0.42))
+		_plate(model, fin, 0.1, skin, Transform3D(fb, Vector3(sx * 1.0, y0 + 0.6, 0)))
+		# nav lights on the wing tips (red on the left, green on the right)
+		var nl := _box(model, Vector3(0.12, 0.08, 0.2), Vector3(sx * 5.6, y0 + 0.08, -3.0), _mat(0xff2020 if sx > 0 else 0x20ff40))
+		(nl.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		nav.append(nl)
+	# markings
+	for sx in [-1.0, 1.0]:
+		var l := Label3D.new()
+		l.text = "VX-1"
+		l.font_size = 64
+		l.pixel_size = 0.01
+		l.modulate = Color(0.25, 0.28, 0.3)
+		l.position = Vector3(sx * 1.07, y0 + 0.2, -2.0)
+		l.rotation.y = sx * PI / 2
+		model.add_child(l)
+	# the swivelling rear nozzle, with an afterburner flame inside it
+	nozzle_n = Node3D.new()
+	nozzle_n.position = Vector3(0, y0 + 0.1, -7.7)
+	model.add_child(nozzle_n)
+	_cyl(nozzle_n, 0.62, 0.52, 1.2, Vector3(0, 0, -0.6), steel, Vector3(PI / 2, 0, 0))
+	_cyl(nozzle_n, 0.5, 0.5, 0.02, Vector3(0, 0, -1.2), black, Vector3(PI / 2, 0, 0))
+	flame_mat = StandardMaterial3D.new()
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_mat.albedo_color = Color(1.0, 0.55, 0.2, 0.7)
+	flame = _cyl(nozzle_n, 0.42, 0.05, 4.0, Vector3(0, 0, -3.2), flame_mat, Vector3(-PI / 2, 0, 0))
+	flame.visible = false
+	# landing gear: nose leg and two mains, wheels touching the ground at y = 0
+	for spec in [[Vector3(0, 0, 5.2), 0.32], [Vector3(1.35, 0, -1.2), 0.42], [Vector3(-1.35, 0, -1.2), 0.42]]:
+		var gn := Node3D.new()
+		gn.position = spec[0]
+		model.add_child(gn)
+		gear_nodes.append(gn)
+		var r: float = spec[1]
+		_box(gn, Vector3(0.14, y0 - 0.6, 0.14), Vector3(0, r + (y0 - 0.6) / 2, 0), steel)
+		_cyl(gn, r, r, 0.3, Vector3(0, r, 0), black, Vector3(0, 0, PI / 2))
+	landing = SpotLight3D.new()
+	landing.position = Vector3(0, y0 - 0.6, 5.0)
+	landing.rotation = Vector3(-0.2, PI, 0)
+	landing.spot_range = 160.0
+	landing.spot_angle = 22.0
+	landing.light_energy = 4.0
+	landing.visible = false
+	model.add_child(landing)
+
+# ---------- shared vehicle interface ----------
+func heading_yaw() -> float:
+	var f := global_basis.z
+	return atan2(f.x, f.z)
+
+func speed_kmh() -> float: return vel.length() * 3.6
+
+func near(p: Vector3, r := 6.0) -> bool:
+	return Vector2(p.x - global_position.x, p.z - global_position.z).length() < r and absf(p.y - global_position.y) < 4.0
+
+func enter() -> void:
+	occupied = true
+	synth.active = true
+	if not engine: toast.emit("VX-1: press I to start the engine")
+
+func leave() -> bool:
+	if not on_ground or vel.length() > 1.0:
+		toast.emit("Land and stop first")
+		return false
+	occupied = false
+	synth.active = false
+	_exit = global_transform * Vector3(-3.2, 0, 3.0)
+	_exit.y = City.ground_y(_exit.x, _exit.z)
+	return true
+
+func exit_point() -> Vector3: return _exit
+
+func set_cockpit(on: bool, cam: Camera3D = null) -> void:
+	for e in hide_inside: e.visible = not on
+	cockpit.visible = on
+	cockpit.active_view = on
+	if cam: cockpit.cam = cam
+
+func start_stop() -> void:
+	engine = not engine
+	toast.emit("Engine spooling up…" if engine else "Engine off")
+	synth.play("click")
+
+func toggle_nozzle() -> void:
+	nozzle_target = 0.0 if nozzle_target > 0.5 else 1.0
+	toast.emit("Nozzle down: hover" if nozzle_target > 0.5 else "Nozzle aft: wingborne flight")
+
+func toggle_gear() -> void:
+	if on_ground and gear:
+		toast.emit("Not on the ground!")
+		return
+	gear = not gear
+	toast.emit("Gear down" if gear else "Gear up")
+	synth.play("thunk")
+
+func key(code: int, pressed: bool) -> bool:
+	if not pressed: return code in [KEY_Q, KEY_E, KEY_B]
+	match code:
+		KEY_I:
+			cockpit.press("START", 1)
+			return true
+		KEY_N:
+			cockpit.press("NOZZLE", 1)
+			return true
+		KEY_G:
+			cockpit.press("GEAR", 1)
+			return true
+		KEY_L:
+			cockpit.press("LIGHTS", 1)
+			return true
+		KEY_Q, KEY_E, KEY_B:
+			return true
+	return false
+
+## The vertical part of what the wings lift right now (to let the computer hand over to them).
+func _wing_lift() -> float:
+	var v := vel.length()
+	if v < 1.0: return 0.0
+	var b := global_basis
+	var vf := vel.dot(b.z)
+	var alpha := atan2(-vel.dot(b.y), maxf(absf(vf), 0.1))
+	var cl := clampf(0.12 + 3.6 * alpha, -1.3, 1.3)
+	return maxf(0.0, 0.5 * RHO * v * v * WING_S * cl * b.y.y)
+
+func _bank() -> float: return asin(clampf(global_basis.x.y, -1.0, 1.0))
+func _nose() -> float: return asin(clampf(global_basis.z.y, -1.0, 1.0))
+func altitude() -> float: return global_position.y - maxf(City.land_y(global_position.x, global_position.z), City.WATER_Y)
+
+# ---------- flight ----------
+func fly(dt: float) -> void:
+	_crash_t -= dt
+	_warn_t -= dt
+	var ein := 0.0
+	var ain := 0.0
+	var rin := 0.0
+	var up := 0.0
+	var dn := 0.0
+	if not bot.is_empty():
+		ein = bot.get("ein", 0.0); ain = bot.get("ain", 0.0); rin = bot.get("rin", 0.0); up = bot.get("up", 0.0); dn = bot.get("dn", 0.0)
+	elif occupied:
+		ein = Input.get_axis("back", "forward")
+		ain = Input.get_axis("left", "right")
+		if Input.is_physical_key_pressed(KEY_E): rin += 1
+		if Input.is_physical_key_pressed(KEY_Q): rin -= 1
+		up = 1.0 if Input.is_action_pressed("jump") else 0.0
+		dn = 1.0 if Input.is_action_pressed("run") else 0.0
+		brakes = Input.is_physical_key_pressed(KEY_B)
+	spool = move_toward(spool, 1.0 if engine else 0.0, dt * (0.25 if engine else 0.35))
+	nozzle = move_toward(nozzle, nozzle_target, dt * 0.16)
+	gear_pos = move_toward(gear_pos, 1.0 if gear else 0.0, dt * 0.6)
+	var b := global_basis
+	var fwd := b.z
+	var upv := b.y
+	var left := b.x
+	var pos := global_position
+	var v := vel.length()
+	var hover := nozzle > 0.5
+	# thrust: down through the nozzle in hover (height held by the computer), aft in flight
+	var na := nozzle * PI / 2
+	var tdir := (fwd * cos(na) + upv * sin(na)).normalized()
+	# below this the computer holds height: through the transition it keeps adding enough thrust
+	# to stay up until the wings carry the weight
+	var vs_cmd := (up - dn) * 7.0
+	if vs_cmd < 0.0: vs_cmd = maxf(vs_cmd * 2.2, -lerpf(1.5, 15.0, smoothstep(3.0, 120.0, altitude())))   # quick from high up, gentle near the ground
+	var need := MASS * (G + (vs_cmd - vel.y) * 1.4) - _wing_lift()
+	var t_hold := clampf(need / maxf(tdir.y, 0.25), 0.0, T_MAX) * spool
+	if hover:
+		thrust = minf(t_hold, T_MAX * 0.97 * spool)
+		throttle = thrust / T_MAX
+	else:
+		throttle = clampf(throttle + (up - dn) * 0.4 * dt, 0.0, 1.0)
+		thrust = throttle * T_MAX * spool
+		if nozzle > 0.12: thrust = maxf(thrust, t_hold)
+	burner = not hover and throttle > 0.97 and spool > 0.95
+	if burner: thrust *= 1.4
+	var force := tdir * thrust + Vector3(0, -MASS * G, 0)
+	# wings
+	var q := 0.5 * RHO * v * v
+	if v > 1.0:
+		var vd := vel / v
+		var vf := vel.dot(fwd)
+		var vu := vel.dot(upv)
+		var alpha := atan2(-vu, maxf(absf(vf), 0.1))
+		var cl := clampf(0.12 + 3.6 * alpha, -1.3, 1.3)
+		if absf(alpha) > 0.42: cl *= 0.45
+		var lift_dir := (upv - vd * upv.dot(vd))
+		if lift_dir.length() > 0.01: force += lift_dir.normalized() * q * WING_S * cl * (1.0 if vf > 0 else 0.2)
+		var cd := 0.045 + 0.09 * cl * cl + 0.035 * gear_pos + 0.6 * pow(maxf(0.0, (v - 215.0) / 70.0), 2.0)
+		force -= vd * q * WING_S * cd
+		# the fuselage resists sliding sideways and falling flat
+		var vside := vel.dot(left)
+		force -= left * vside * absf(vside) * 0.5 * RHO * 22.0
+		force -= upv * vu * absf(vu) * 0.5 * RHO * 30.0 * (1.0 - minf(1.0, absf(vf) / 60.0))
+	vel += force / MASS * dt
+	# wingborne, the airframe flies where it points: the wings and fins turn the airflow (and with it
+	# the whole flight path) towards the nose instead of letting it skid sideways or backwards
+	var wb := (1.0 - nozzle) * clampf((v - 25.0) / 40.0, 0.0, 1.0)
+	if wb > 0.0 and not on_ground:
+		var sp := vel.length()
+		var want := fwd * sp
+		if vel.dot(fwd) < 0.0: want = fwd * sp * 0.3      # pointed backwards: bleed most of it off
+		vel = vel.lerp(want, minf(1.0, dt * 2.2 * wb))
+	# controls: in hover the computer holds an attitude; in flight the stick commands rates, with
+	# authority from the airflow (and the reaction jets while the nozzle is down)
+	var eff := clampf(q / (0.5 * RHO * 80.0 * 80.0), 0.0, 1.0) * (1.0 - nozzle) + nozzle * spool
+	var cmd := Vector3.ZERO
+	if hover:
+		# the stick asks for a ground speed (forward up to 20 m/s, sideways 12); the computer tilts
+		# and, with the reaction jets and the swivelling nozzle, brakes to it
+		var yaw := atan2(fwd.x, fwd.z)
+		var fh := Vector3(sin(yaw), 0, cos(yaw))
+		var rh := Vector3(-cos(yaw), 0, sin(yaw))
+		var vf := vel.dot(fh)
+		var vr := vel.dot(rh)
+		var ef := ein * 20.0 - vf
+		var er := ain * 12.0 - vr
+		var nose_t := clampf(-ef * 0.03, -0.3, 0.3)
+		var bank_t := clampf(er * 0.035, -0.3, 0.3)
+		cmd = Vector3(-(nose_t - _nose()) * 3.0, -rin * 0.9, (bank_t - _bank()) * 3.0)
+		var hb := (fh * ef + rh * er) * 0.8
+		if hb.length() > 6.0: hb = hb.normalized() * 6.0
+		vel += hb * dt * nozzle * spool
+	else:
+		cmd = Vector3(ein * 1.3, -rin * 0.6, ain * 2.8) * maxf(eff, 0.25)
+		if v > 30.0: cmd.y += vel.dot(left) / v * 3.0       # weathervane into the airflow
+		# banked, the nose comes round with the turn (coordinated, the way the flight computer flies it)
+		cmd.y += -_bank() * 0.6 * (1.0 - nozzle)
+		# beyond the edge of the map the flight computer brings you round towards the middle
+		var c := Vector2(City.WORLD_X0 + City.WORLD_X1, City.WORLD_Z0 + City.WORLD_Z1) * 0.5
+		var out := maxf(absf(pos.x - c.x) - (City.WORLD_X1 - City.WORLD_X0) * 0.5, absf(pos.z - c.y) - (City.WORLD_Z1 - City.WORLD_Z0) * 0.5)
+		if out > 400.0:
+			var to_c := Vector2(c.x - pos.x, c.y - pos.z)
+			var hf := Vector2(fwd.x, fwd.z)
+			var ang := hf.angle_to(to_c)
+			cmd.y += clampf(-ang, -0.6, 0.6)
+			if _warn_t <= 0.0:
+				toast.emit("Leaving the map: turning back")
+				_warn_t = 6.0
+	omega = omega.lerp(cmd, minf(1.0, dt * 4.0))
+	if on_ground:
+		omega.x = 0.0; omega.z = 0.0
+		var roll_v := vel.dot(fwd)
+		omega.y = -rin * clampf(absf(roll_v) / 8.0, 0.0, 1.0) * 0.5 * signf(roll_v) - rin * 0.6 * nozzle * spool
+	b = b * Basis(Vector3.RIGHT, omega.x * dt) * Basis(Vector3.UP, omega.y * dt) * Basis(Vector3.BACK, omega.z * dt)
+	b = b.orthonormalized()
+	pos += vel * dt
+	# ground and things to fly into
+	var gy := City.ground_y(pos.x, pos.z)
+	if pos.y <= gy + 0.02:
+		if not on_ground:
+			var bad := vel.y < -7.5 or gear_pos < 0.9 or absf(_bank()) > 0.45 or _nose() < -0.25
+			if bad:
+				_crash("Crashed on landing.")
+				return
+			synth.play("thunk")
+		on_ground = true
+		pos.y = gy
+		if vel.y < 0: vel.y = 0.0
+		# level out on the ground, keep the heading
+		var yaw := atan2(b.z.x, b.z.z)
+		b = b.slerp(Basis(Vector3.UP, yaw), minf(1.0, dt * 6.0))
+		var vh := Vector3(vel.x, 0, vel.z)
+		var vf2 := vh.dot(Vector3(sin(yaw), 0, cos(yaw)))
+		var decel := 0.4 + (6.0 if brakes else 0.0)
+		vf2 = move_toward(vf2, 0.0, decel * dt)
+		vel = Vector3(sin(yaw) * vf2, vel.y, cos(yaw) * vf2)
+		if gy < City.WATER_Y + 0.2 and City.land_y(pos.x, pos.z) < City.WATER_Y:
+			_crash("Splash! Ditched in the sea.")
+			return
+	elif pos.y - gy > 0.4:
+		on_ground = false
+	if not on_ground and col.hits(pos.x, pos.z, pos.y + 1.6, 1.4):
+		_crash("Flew into something.")
+		return
+	global_transform = Transform3D(b, pos)
+	_animate(dt)
+
+func _animate(dt: float) -> void:
+	nozzle_n.rotation.x = -nozzle * PI / 2      # swings down under the tail for hover
+	fan_doors.rotation.x = -nozzle * 1.1
+	for gn in gear_nodes: (gn as Node3D).scale = Vector3(1, maxf(0.02, gear_pos), 1)
+	for gn in gear_nodes: (gn as Node3D).visible = gear_pos > 0.05
+	flame.visible = burner or (nozzle > 0.5 and spool > 0.6)
+	flame.scale = Vector3(1, 1.0 if burner else 0.45, 1)
+	flame_mat.albedo_color = Color(1.0, 0.55, 0.2, 0.75) if burner else Color(0.6, 0.7, 1.0, 0.35)
+	var blink := fmod(Time.get_ticks_msec() / 1000.0, 1.2) < 0.08
+	for n in nav: n.visible = lights and (blink or true)
+	landing.visible = lights and gear
+	cockpit.update(dt)
+	synth.running = false
+	synth.turbine = spool * (0.45 + 0.55 * clampf(throttle, 0.0, 1.0))
+	synth.wind = minf(0.35, vel.length() / 250.0 * 0.35) + (0.12 if burner else 0.0)
+
+func _crash(msg: String) -> void:
+	if _crash_t > 0: return
+	_crash_t = 2.0
+	toast.emit(msg + " The VX-1 is back on its pad.")
+	print("  jet crash: ", msg, " at ", global_position, " v ", vel)
+	synth.play("clunk")
+	reset()
+
+# ---------- camera and hints ----------
+func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
+	var p := global_position + global_basis.y * 2.6
+	if chase:
+		var H := heading_yaw() + look
+		var el := clampf(0.22 - pitch_in, -0.1, 1.4)
+		var D := 24.0
+		var c := Vector3(p.x - sin(H) * cos(el) * D, p.y + sin(el) * D, p.z - cos(H) * cos(el) * D)
+		c.y = maxf(c.y, City.ground_y(c.x, c.z) + 1.0)
+		return Transform3D(Basis.looking_at(p - c, Vector3.UP), c)
+	var eye := cockpit.global_transform * JetCockpit.EYE
+	return Transform3D(cockpit.global_basis * Basis.from_euler(Vector3(pitch_in, look, 0), EULER_ORDER_YXZ), eye)
+
+func hint() -> String:
+	if cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
+	if not engine: return "VX-1: I starts the engine. Then hold Space to lift off in hover. V: cockpit."
+	if spool < 0.95: return "Spooling up… %d%%" % int(spool * 100)
+	if nozzle_target > 0.5:
+		return "HOVER  ·  Space/Shift climb/sink (let go = hold height) · W/S/A/D tilt · Q/E turn · N: nozzle aft for flight · %d m · %d km/h" % [int(altitude()), int(speed_kmh())]
+	return "FLIGHT  ·  W/S pitch · A/D roll · Q/E rudder · Space/Shift throttle %d%%%s · G gear · N: nozzle down to hover · %d m · %d km/h" % [int(throttle * 100), " AB" if burner else "", int(altitude()), int(speed_kmh())]

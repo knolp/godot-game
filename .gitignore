@@ -1,0 +1,10 @@
+# Godot's local cache: rebuilt on import, never committed
+.godot/
+# Godot 4 .uid files are per-machine here (the project doesn't use them)
+*.uid
+# Python caches from the planning tools
+__pycache__/
+*.pyc
+# exports and scratch
+*.zip
+build/

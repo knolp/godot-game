@@ -1,0 +1,73 @@
+class_name TimeOfDay
+extends RefCounted
+## Dusk, Night and Day presets; switching eases every value toward the new preset
+## (sky, fog, ambient and sun light, water, lit windows, street lamps, car lights).
+
+const ORDER := ["Dusk", "Night", "Day"]
+var ENV := {
+	"Day": {"top": 0x3f7fd0, "hor": 0xbfd8ee, "sun_col": 0xfff1dc, "sun_i": 1.0, "glow": 0.9, "amb": 0xd6e4ff, "amb_i": 0.68,
+		"emis": 0.0, "lamp": 0.0, "water": 0x1d4a66, "star": 0.0, "fog_far": 760.0, "sun_dir": Vector3(0.45, 0.8, 0.35)},
+	"Dusk": {"top": 0x27336b, "hor": 0xe9a070, "sun_col": 0xffb070, "sun_i": 0.82, "glow": 1.0, "amb": 0x8fa0d8, "amb_i": 0.52,
+		"emis": 0.9, "lamp": 0.7, "water": 0x6b5a6e, "star": 0.15, "fog_far": 620.0, "sun_dir": Vector3(-0.9, 0.13, 0.3)},
+	"Night": {"top": 0x04060f, "hor": 0x1c2748, "sun_col": 0x9fb4ff, "sun_i": 0.2, "glow": 0.3, "amb": 0x4a5a94, "amb_i": 0.52,
+		"emis": 1.0, "lamp": 1.0, "water": 0x0c1428, "star": 1.0, "fog_far": 540.0, "sun_dir": Vector3(0.3, 0.75, -0.4)},
+}
+var idx := 0
+var cur := {}
+var night := 0.0          # 0 by day .. 1 at night (for the aurora and other night things)
+var fog_mult := 1.0       # eased by main: thinner haze out in the mountains
+
+var env: Environment
+var sun: DirectionalLight3D
+var sky_mat: ShaderMaterial
+var city: CityBuilder
+var fleet: CarFleet
+
+func _init(e: Environment, s: DirectionalLight3D, sm: ShaderMaterial, c: CityBuilder, f: CarFleet) -> void:
+	env = e; sun = s; sky_mat = sm; city = c; fleet = f
+	for name in ENV:
+		for k in ENV[name]:
+			var v = ENV[name][k]
+			if v is int: ENV[name][k] = City.hexc(v)
+			elif v is Vector3: ENV[name][k] = v.normalized()
+	cur = ENV["Dusk"].duplicate()
+	step(1.0, true)
+
+func current_name() -> String: return ORDER[idx]
+
+func next() -> String:
+	idx = (idx + 1) % ORDER.size()
+	return ORDER[idx]
+
+func step(dt: float, snap := false) -> void:
+	var tg: Dictionary = ENV[ORDER[idx]]
+	var k := 1.0 if snap else 1.0 - exp(-dt * 2.2)
+	for key in tg:
+		cur[key] = lerp(cur[key], tg[key], k)
+	var sd: Vector3 = cur["sun_dir"].normalized()
+	sky_mat.set_shader_parameter("top_color", cur["top"])
+	sky_mat.set_shader_parameter("hor_color", cur["hor"])
+	sky_mat.set_shader_parameter("sun_dir", sd)
+	sky_mat.set_shader_parameter("sun_color", cur["sun_col"] * cur["glow"])
+	sky_mat.set_shader_parameter("star", cur["star"])
+	sky_mat.set_shader_parameter("cloud_bright", cur["sun_i"])
+	env.fog_light_color = cur["hor"]
+	env.fog_density = 1.7 / cur["fog_far"] * fog_mult
+	env.ambient_light_color = cur["amb"]
+	env.ambient_light_energy = cur["amb_i"] * 1.1
+	sun.light_color = cur["sun_col"]
+	sun.light_energy = cur["sun_i"] * 1.25
+	sun.look_at_from_position(sd * 100.0, Vector3.ZERO, Vector3.UP if absf(sd.y) < 0.99 else Vector3.FORWARD)
+	city.water_mat.albedo_color = cur["water"]
+	var emis: float = cur["emis"]
+	night = emis
+	for m in city.facade_mats: m.set_shader_parameter("emis_energy", emis * 0.75)
+	city.shop_mat.set_shader_parameter("emis_energy", 0.15 + emis * 0.55)
+	var lamp: float = cur["lamp"]
+	city.lamp_mat.albedo_color = City.hexc(0x777777).lerp(City.hexc(0xffe2a8), lamp)
+	city.pool_mat.albedo_color = Color(1, 1, 1, lamp * 0.55)
+	fleet.set_lights(emis)
+	if City.north: City.north.set_night(emis)
+	if City.arch: City.arch.set_night(emis)
+	if City.norway: City.norway.set_night(emis)
+	if City.south: City.south.set_night(emis)

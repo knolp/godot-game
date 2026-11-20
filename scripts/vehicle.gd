@@ -1,0 +1,50 @@
+class_name Vehicle
+extends RefCounted
+## One sedan: where it is and how it is moving. Forward is local +Z, as in the browser version.
+
+const HALF_LEN := 2.3
+const HALF_WID := 1.0
+const HEIGHT := 1.45
+
+var index := 0
+var x := 0.0
+var z := 0.0
+var y := 0.0
+var yaw := 0.0
+var v := 0.0       # forward speed, m/s
+var vs := 0.0      # sideways slide speed
+var w := 0.0       # yaw rate
+var steer := 0.0
+var roll := 0.0
+var pit := 0.0
+var slope_p := 0.0  # pitch and roll from the ground under the wheels
+var slope_r := 0.0
+var air := false
+var vy := 0.0
+var paint := Color.WHITE
+var taxi := false
+var cell := -1     # collision grid cell, kept by CityCollision
+var hidden := false # true while you sit inside it (the cockpit draws its own cabin)
+var top := 34.0    # top speed (m/s), pull and grip: the hypercar has more of all three
+var acc := 9.0
+var grip_k := 1.0
+var drag_k := 0.00045
+var hyper := false
+var slots: Array = []    # [MultiMesh, instance] pairs that draw this car
+var model: Node3D = null   # a car with its own model instead of the shared sedan
+var cab := {}      # dashboard state: ignition, lights, radio... (see CarInterior)
+
+func contains(px: float, pz: float, rad: float) -> bool:
+	var dx := px - x
+	var dz := pz - z
+	if absf(dx) > 3.5 + rad or absf(dz) > 3.5 + rad: return false
+	var s := sin(yaw)
+	var c := cos(yaw)
+	return absf(dx * s + dz * c) < HALF_LEN + rad and absf(dx * c - dz * s) < HALF_WID + rad
+
+func forward() -> Vector3: return Vector3(sin(yaw), 0, cos(yaw))
+func right() -> Vector3: return Vector3(-cos(yaw), 0, sin(yaw))
+
+func xform() -> Transform3D:
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pit + slope_p) * Basis(Vector3.BACK, roll + slope_r)
+	return Transform3D(b, Vector3(x, y, z))
