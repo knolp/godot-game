@@ -9,6 +9,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform float detail = 1.0;
+uniform float cliffs = 1.0;     // crag displacement on steep faces
 uniform float grass = 1.0;      // the grass tufts are drawn (settings: effects)
 
 varying vec3 wpos;
@@ -29,18 +30,32 @@ float vn3(vec3 p) {
 	return mix(a, b, f.z);
 }
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * vn(p); p = p * 2.07 + vec2(13.1, 7.3); a *= 0.5; } return s; }
-// rock relief: layered bands bent by noise, plus ridged cracks
+// rock relief: bedding planes (bent by noise) crossed by near-vertical joints, the way gneiss and
+// granite walls break, plus a little grain
 float rock_h(vec3 p) {
-	float warp = vn3(p * 0.11) * 6.0;
-	float bands = sin(p.y * 1.1 + warp) * 0.5 + 0.5;
-	float r = 1.0 - abs(vn3(p * 0.45) * 2.0 - 1.0);
-	float cr = pow(r, 6.0);
-	return bands * 0.35 + vn3(p * 1.7) * 0.35 + vn3(p * 5.3) * 0.15 - cr * 0.5;
+	float warp = vn3(p * 0.09) * 5.0;
+	float bands = sin(p.y * 0.9 + warp) * 0.5 + 0.5;
+	float joint = 1.0 - abs(vn3(p * vec3(0.35, 0.05, 0.35)) * 2.0 - 1.0);
+	float bed = 1.0 - abs(vn3(p * vec3(0.06, 0.6, 0.06) + 3.0) * 2.0 - 1.0);
+	float cr = max(pow(joint, 10.0), pow(bed, 14.0) * 0.7);
+	return bands * 0.3 + vn3(p * 1.3) * 0.3 + vn3(p * 4.7) * 0.15 + 0.1 - cr * 0.38;
 }
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	// cliffs: the grid is 10 m, so a steep face comes out as one flat slab. Push the steep parts in
+	// and out by a few metres of crag (only the look: nothing walkable is that steep), in buttresses
+	// and ribs running down the slope.
+	float st = smoothstep(0.5, 0.8, 1.0 - wnrm.y) * cliffs;
+	if (st > 0.0) {
+		vec3 q = wpos * vec3(0.035, 0.012, 0.035);
+		float crag = vn3(q) * 0.65 + vn3(q * 2.7 + 5.0) * 0.35 - 0.5;
+		vec3 out_dir = normalize(vec3(wnrm.x, 0.0, wnrm.z) + vec3(0.0001));
+		vec3 d = out_dir * crag * 9.0 * st;
+		wpos += d;
+		VERTEX += (inverse(MODEL_MATRIX) * vec4(d, 0.0)).xyz;
+	}
 }
 
 void fragment() {
@@ -102,12 +117,14 @@ void fragment() {
 	rock = mix(rock, rock * c / max(lum, 0.05) * 0.5 + rock * 0.5, 0.25);       // keep the region's tint
 	// big structure seen from afar: pale and dark faces, and gullies running down the slope
 	float faces = vn3(wpos * 0.012) * 0.6 + vn3(wpos * 0.03) * 0.4;
-	rock *= 0.7 + 0.65 * faces;
+	rock *= 0.62 + 0.55 * faces;
 	float gully = smoothstep(0.62, 0.8, vn(vec2((wpos.x - wpos.z) * 0.045, wpos.y * 0.006)));
 	rock = mix(rock, rock * 0.55, gully);
 	// grass and moss hang on in the ledges of all but the sheerest walls
 	float ledge = smoothstep(0.55, 0.75, vn3(wpos * 0.07) * 0.6 + vn3(wpos * 0.3) * 0.4) * (1.0 - smoothstep(0.7, 0.9, slope));
-	rock = mix(rock, vec3(0.06, 0.1, 0.03), ledge * 0.85 * (1.0 - snow));
+	// lower down the walls are greener: moss, grass and scrub in every crack
+	ledge = max(ledge, smoothstep(0.45, 0.7, vn3(wpos * 0.05 + 2.0)) * (1.0 - smoothstep(60.0, 220.0, wpos.y)) * (1.0 - smoothstep(0.75, 0.95, slope)));
+	rock = mix(rock, vec3(0.05, 0.085, 0.025), ledge * 0.85 * (1.0 - snow));
 	g = mix(g, rock, rockw);
 
 	// snow: blue-grey in hollows, wind ripples close up
