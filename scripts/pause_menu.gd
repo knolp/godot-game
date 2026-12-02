@@ -319,7 +319,7 @@ func _settings_page() -> Control:
 	_slider(grid, "View distance", "view", 0.4, 1.0, 0.05, "%d%%", 100)
 	_check(grid, "Shadows", "shadows")
 	_check(grid, "Antialiasing (MSAA)", "msaa")
-	_check(grid, "Ambient occlusion and bloom", "effects")
+	_check(grid, "Effects: shading, bloom, grass", "effects")
 	_check(grid, "Fog", "fog")
 	_check(grid, "Snowfall up north", "snow")
 	_check(grid, "Minimap", "minimap")

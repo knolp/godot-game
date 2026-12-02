@@ -481,17 +481,45 @@ In the game (`scripts/abo.gd`, a subclass of the Fyrisstad builder):
 
 Finland's roads are now in the road test too.
 
+## Look: trees, grass, ground, light
+
+The landscape aims at a photo look rather than flat colour:
+
+- **Trees** (`scripts/flora.gd`) are built from cards cut out of a painted foliage atlas, as
+  game trees usually are. A spruce is a trunk, three crossed cards with a whole-spruce picture at
+  its core and whorls of drooping branch cards round it; pines, birches, oaks, willows, apple
+  trees, lilacs, junipers and bushes are a trunk and clusters of leaf cards in the shape of their
+  crowns. Finland and the vidda get snow-laden spruces and bare birches. Each kind has three
+  variants up close (within 170 m) and a few-card version out to 1.3 km. Leaves sway in the wind
+  and glow when the sun is behind them. The textures are painted by
+  `tools/flora/make_textures.py` (`assets/flora/foliage.png`, `bark.png`).
+- **The woods are denser:** the Norwegian and Småland forests squeeze in extra trees and
+  undergrowth round each tree, and the forest islets of the archipelago are filled out to a
+  closed canopy. These extra trees are placed from their own random numbers, so nothing else in
+  the world moved.
+- **Grass** (`scripts/grass.gd`) stands up out of the ground within about 60 m of the camera,
+  built a few cells a frame as you move. It grows where the map shows meadow, lawn or moss and
+  takes that colour, keeps off roads and buildings, and sinks into the ground at the edge of the
+  patch.
+- **Ground** (`shaders/terrain.gdshader`): dry and lush patches at several scales and tufts close
+  up in the grass; on steep slopes banded rock with cracks, lichen, moss in the ledges, dark
+  gullies and a bumpy surface; ripples and blue hollows in the snow.
+- **Water** (`shaders/water.gdshader`): small moving waves, the sky and sun reflected (strongest
+  at a low angle), and the mountains and shores mirrored with screen-space reflections.
+- **Light:** ACES tone mapping, light from the whole sky (shadows turn blue), softer shadows,
+  haze that takes the sky's colour and warms toward the sun, a deeper blue sky with cirrus and
+  cumulus, a golden-hour Dusk, and a light camera look (`shaders/post.gdshader`: vignette, a
+  touch of sharpening).
+- **Settings → Effects** turns off the costly parts (ambient occlusion, bloom, reflections,
+  grass, the camera look) for weaker graphics cards.
+
 ## Models (Quaternius, CC0)
 
 Low-poly models by Quaternius (CC0; see `assets/CREDITS.md`) now stand in for the hand-built
 shapes up close:
 
-- **Trees and ground cover:** spruces and pines, birches, oaks, willows, apple trees, bushes,
-  rocks. Within 240 m each tree is the model, picked from two or three variants, scaled to the
-  height the planter asked for, and tinted a little. Further out it is a cone (conifers) or a
-  ball (broadleaf) in the same green.
-- **Winter:** Finland and the vidda use the snowy spruce. The birches stay bare, as they are in
-  winter.
+- **Rocks:** the boulders in the woods and on the shores. (The trees were Quaternius models too;
+  they are now the card trees above. `Archipelago.FLORA_ON = false` brings the models back.)
 - **Cars:** parked and traffic cars are sedans, SUVs, sports cars, the odd police car and the
   taxis. Each car keeps its own paint (the body takes the car's colour in a small shader). The
   head and tail lights glow at night. Cars are drawn in 200 m blocks: the model within 320 m,
@@ -513,8 +541,8 @@ How it works:
 The world is big now, so the far away is cheaper than the near:
 
 - Land comes in 500 m tiles with a coarse version beyond about 950 m.
-- Trees are the full model within 240 m and a cone or ball further out (cars: model within 320 m,
-  then a box); flowers, fruit and reeds
+- Trees are the full card tree within 170 m and a few cards out to 1.3 km (cars: model within
+  320 m, then a box); grass only within about 60 m; flowers, fruit and reeds
   vanish beyond 160 m, shrubs and boulders beyond 600 m.
 - **Settings → View distance** pulls all of that in (and shortens the camera's far plane and the
   shadows). **Optimise for integrated graphics** sets view distance 60%, no MSAA, no ambient
@@ -534,7 +562,7 @@ The world is big now, so the far away is cheaper than the near:
   station and the taxis. It takes about 20 s to draw the first time and is cached after that. Mouse wheel zooms, drag pans, click sets a waypoint (shown on the minimap too),
   right-click clears it. On foot you can fast travel to any named place or to the waypoint.
 - **Settings** (saved automatically): mouse sensitivity, invert Y, field of view, render scale,
-  shadows, ambient occlusion and bloom, fog, snowfall, minimap, VSync, volume.
+  shadows, effects (ambient occlusion, bloom, reflections, grass), fog, snowfall, minimap, VSync, volume.
 - **Controls:** every key for walking, the car, the helicopter, the Cessna and the boats.
 
 ## Layout
@@ -580,21 +608,30 @@ scripts/time_of_day.gd  Dusk / Night / Day presets, eased between
 scripts/hud.gd          street signs, heading, minimap, hint, intro card
 scripts/rng.gd          Mulberry32, same generator as the web version
 shaders/city.gdshader   vertex-coloured surfaces with world-space wear and wall grime
-shaders/sky.gdshader    gradient sky, sun glow, stars and clouds
+shaders/sky.gdshader    gradient sky, sun glow, stars, cirrus and cumulus
+scripts/flora.gd        the card trees: trunks, branch and leaf cards, near and far versions
+scripts/grass.gd        grass tufts round the camera, built cell by cell
+shaders/terrain.gdshader the open ground: grass patches, rock, snow, detail fading with distance
+shaders/foliage.gdshader leaf and needle cards (wind, light through the leaves)
+shaders/bark.gdshader   trunks
+shaders/grass.gdshader  grass tufts
+shaders/water.gdshader  waves and reflections
+shaders/post.gdshader   the camera look over the 3D view
+tools/flora/make_textures.py paints assets/flora/foliage.png and bark.png
 shaders/attitude.gdshader    the attitude indicator's moving horizon
 shaders/lit_window.gdshader  village windows and lamps that glow at night
 ```
 
 ## Screenshot helper
 
-`godot --path . -- --shot out.png [--time Day|Dusk|Night] [--at X Z YAW] [--drive] [--autodrive] [--chase] [--look PITCH YAW] [--selftest] [--heliat X Z Y YAW] [--heli] [--fly] [--cockpit] [--helitest] [--plane] [--planetest] [--menu map|settings|controls] [--boat] [--boattest] [--ferry] [--ferrytest] [--cam X Y Z YAW PITCH]`
+`godot --path . -- --shot out.png [--time Day|Dusk|Night] [--at X Z YAW] [--drive] [--autodrive] [--chase] [--look PITCH YAW] [--selftest] [--heliat X Z Y YAW] [--heli] [--fly] [--cockpit] [--helitest] [--plane] [--planetest] [--menu map|settings|controls] [--boat] [--boattest] [--ferry] [--ferrytest] [--cam X Y Z YAW PITCH] [--cams FILE]`
 renders for a few seconds, saves a PNG and quits. `--selftest` presses every cabin control and runs
 a start-up and drive-away, printing the result. `--norwaytest` checks every Norwegian road (grade, ground, obstacles) and `--norwaydrive`
 lets a robot driver go from Midtown along the E16 and over Trollvegen into Finland.
 `--jettest` flies the VX-1 by script (hover, transition, flight, back to hover); `--jet [--cabview]` puts you in it.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes
-and reports every call and any time the hull touches land. `--cam` fixes the camera for aerial shots. Useful for checking changes without playing.
+and reports every call and any time the hull touches land. `--cam` fixes the camera for aerial shots; `--cams FILE` renders a list of them in one run (lines of `name x y z yaw pitch [time]`, saved as `name.png` beside the `--shot` path). Useful for checking changes without playing.
 
 ## Notes
 

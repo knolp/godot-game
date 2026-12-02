@@ -914,6 +914,9 @@ func _forests() -> void:
 				summer[key].append([kind, Vector3(px, h, pz), 0.75 + R.next() * 0.55])
 				if kind != "juniper": col.add_circle(px, pz, 0.35, h - 1, h + 9)
 				count += 1
+				var fd := World.forest(px, pz)
+				if small > 0.5 and not got and fd > 0.4 and kind != "juniper" and not (town and town.inside(px, pz)):
+					count += _thicket(summer[key], px, pz, kind, fd)
 				if small > 0.5 and gc < 0.35: summer[key].append(["shrub", Vector3(px + 2, terrain(px + 2, pz - 1), pz - 1), 0.7 + R.next() * 0.6])
 			elif gc < 0.04:
 				summer[key].append(["boulder", Vector3(px, h, pz), 0.5 + R.next() * (1.6 if small > 0.5 else 0.8)])

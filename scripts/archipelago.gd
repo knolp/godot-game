@@ -58,8 +58,12 @@ var trunk: ArrayMesh
 var foliage_far: ArrayMesh
 var tree_mat: StandardMaterial3D
 const TREE_NEAR := 300.0     # full crowns this close, single blobs beyond
-const TREE_FAR := 900.0
+const TREE_FAR := 1300.0
 const MODEL_NEAR := 240.0    # the detailed (Quaternius) trees this close, the old blobs beyond
+const FLORA_ON := true       # the painted card trees (Flora) instead of the Quaternius models
+const FLORA_NEAR := 170.0    # full card trees this close, the few-card versions out to TREE_FAR
+var flora_near := {}         # "kind#variant" -> [[xform, tint]] for the chunk being planted
+var flora_far := {}          # kind -> [[xform, tint]]
 ## Which models stand in for which of the planter's kinds: [paths, height in metres at scale 1]
 const MODELS := {
 	"spruce": [["nature/PineTree_2.fbx", "nature/PineTree_4.fbx", "nature/PineTree_1.fbx"], 12.5, Color(0.42, 0.56, 0.45)],
@@ -502,7 +506,7 @@ func _island_mesh(isl: Dictionary) -> void:
 	var lichen := _c(0x7b7a62)
 	var grass := _c(0x6d8a43)
 	var grass2 := _c(0x86a050)
-	var forest := _c(0x4b6332)
+	var forest := _c(0x34492a)
 	var cobble := _c(0x8b857d)
 	for j in s:
 		for i in s:
@@ -519,8 +523,8 @@ func _island_mesh(isl: Dictionary) -> void:
 				"oldtown": veg = 0.35
 				"village": veg = 0.75
 				"park": veg = 0.9
-				"forest", "cabins": veg = 0.75
-				_: veg = 0.15
+				"forest", "cabins": veg = 0.9
+				_: veg = 0.35
 			var v := smoothstep(0.2, 2.5, h + 1.6) * (1.0 - smoothstep(0.35, 0.8, sl)) * veg * smoothstep(-0.4, 0.2, n_low.get_noise_2d(x * 2, z * 2) + veg - 0.4)
 			var g := grass.lerp(grass2, 0.5 + 0.5 * nz) if isl.kind == "park" else forest.lerp(grass, 0.4 + 0.4 * nz)
 			c = c.lerp(g, clampf(v * 1.4, 0, 1))
@@ -544,7 +548,7 @@ func _island_mesh(isl: Dictionary) -> void:
 	var st := SurfaceTool.new()
 	st.create_from(tmp, 0)
 	st.generate_normals()
-	_add(st.commit(), _city_mat(0), true)
+	_add(st.commit(), Flora.terrain_mat(), true)
 
 # ---------- vegetation ----------
 func _tree(kind: String, x: float, z: float, s: float) -> void:
@@ -580,6 +584,20 @@ func _forest(isl: Dictionary, density: float, clear := []) -> void:
 		elif roll < 0.88: _tree("birch", x, z, 0.7 + R.next() * 0.45)
 		else: _tree("juniper", x, z, 0.8 + R.next() * 0.6)
 		if R.next() < 0.5: _tree("shrub", x + R.next() * 4 - 2, z + R.next() * 4 - 2, 0.7 + R.next() * 0.7)
+	# then fill the woods out to the dark, closed canopy of a real skerry, from a private random
+	# stream so the shared one (and everything laid out after) is untouched
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(isl.c)
+	for k in int(count * 1.6):
+		var a := rng.randf() * TAU
+		var r := sqrt(rng.randf()) * m
+		var x: float = isl.c.x + cos(a) * r
+		var z: float = isl.c.y + sin(a) * r
+		var h := terrain(x, z)
+		if h < 1.0 or absf(terrain(x + 2, z) - h) > 1.2: continue
+		if clear.any(func(c): return Vector2(x, z).distance_to(c[0]) < c[1]): continue
+		var roll := rng.randf()
+		_tree("spruce" if roll < 0.35 and h > 2.5 else ("pine" if roll < 0.8 else "birch"), x, z, 0.75 + rng.randf() * 0.5)
 
 # ---------- gardens and the wild bits in between ----------
 
@@ -844,6 +862,8 @@ func _plant() -> void:
 	var mid_list := []      # shrubs, junipers, boulders: one blob, out to 600 m
 	var model_lists := {}   # model path -> [[xform, tint]]
 	var far_only := []      # the old blob crowns, now only for the distance
+	flora_near = {}
+	flora_far = {}
 	for t in trees:
 		var p: Vector3 = t[1]
 		var s: float = t[2]
@@ -864,7 +884,7 @@ func _plant() -> void:
 				trunk_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s * 2.2, th + 1, s * 2.2)), p - Vector3(0, 0.3, 0)), City.hexc(0x5a4634)])
 				crown_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(6.0 * s, 4.6 * s, 6.0 * s)), p + Vector3(0, th + 2.6 * s, 0)), City.hexc(0x4d7a2e)])
 			"juniper":
-				mid_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(1.0 * s, 1.5 * s, 1.0 * s)), p + Vector3(0, 0.7 * s, 0)), City.hexc(0x2f4a35)])
+				_flora_add("juniper", p, 2.2 * s, yaw, Color(1, 1, 1) * (0.9 + 0.2 * fposmod(p.x * 0.37 + p.z * 0.61, 1.0)), 0.05)
 			"spruce":  # gran: a dark cone built from stacked tiers
 				var th := (10.0 + R.next() * 5.0) * s
 				trunk_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s * 0.8, th * 0.7, s * 0.8)), p - Vector3(0, 0.3, 0)), City.hexc(0x5a4434)])
@@ -878,7 +898,7 @@ func _plant() -> void:
 				trunk_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s * 2.0, th, s * 2.0)), p - Vector3(0, 0.3, 0)), City.hexc(0x5e5448)])
 				crown_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(3.0 * s, 2.8 * s, 3.0 * s)), p + Vector3(0, th + 1.4 * s, 0)), City.hexc(0x8aa86a)])
 			"lilac":   # syren: a big rounded bush with purple flower heads poking out
-				crown_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(2.0 * s, 2.3 * s, 2.0 * s)), p + Vector3(0, 1.4 * s, 0)), City.hexc(0x4a7432)])
+				_flora_add("lilac", p, 3.4 * s, yaw, Color(1, 1, 1), 0.1)
 				for k in 6:
 					var a := R.next() * TAU
 					var fy := (0.8 + R.next() * 1.6) * s
@@ -911,6 +931,11 @@ func _plant() -> void:
 				mid_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(1.3 * s, 0.75 * s, 1.1 * s)), p + Vector3(0, 0.05 * s, 0)), gc])
 	_mm(trunk, trunk_list)
 	_mm(foliage, crown_list)
+	for key in flora_near:
+		var kv: PackedStringArray = key.split("#")
+		_mm_one(Flora.mesh(kv[0], int(kv[1])), flora_near[key], 0.0, FLORA_NEAR, false)
+	for kind in flora_far:
+		_mm_one(Flora.far(kind), flora_far[kind], FLORA_NEAR - 10.0, TREE_FAR, false)
 	for path in model_lists:
 		var near := 420.0 if path.contains("Rock") or path.contains("Bush") else MODEL_NEAR
 		_mm_one(ModelLib.flat(path), model_lists[path], 0.0, near)
@@ -926,6 +951,17 @@ func _plant() -> void:
 func _model_tree(kind: String, p: Vector3, s: float, yaw: float, lists: Dictionary, far_only: Array) -> bool:
 	if not MODELS.has(kind): return false
 	var spec: Array = MODELS[kind]
+	if Flora.has(kind) and FLORA_ON:
+		# the painted card trees: the same three draws as the models (so the rest of the world is laid
+		# out the same), picking the variant, the height and the tint
+		var v := int(R.next() * Flora.VARIANTS) % Flora.VARIANTS
+		var hh: float = spec[1] * s * (0.85 + R.next() * 0.3)
+		var tk := 0.88 + R.next() * 0.24
+		var hue := fposmod(p.x * 0.131 + p.z * 0.217, 1.0)
+		var tint := Color(tk * (0.96 + 0.08 * hue), tk, tk * (1.02 - 0.06 * hue))
+		if kind == "willow": tint = tint * Color(1.15, 1.12, 0.95)
+		_flora_add(kind, p, hh, yaw, tint, 0.1, v)
+		return true
 	var paths: Array = spec[0]
 	var path: String = paths[int(R.next() * paths.size()) % paths.size()]
 	var mesh := ModelLib.flat(path)
@@ -973,7 +1009,19 @@ func _mm(mesh: Mesh, list: Array) -> void:
 	else:
 		_mm_one(mesh, list, 0.0, TREE_NEAR + 150.0)   # trunks vanish under the far blobs
 
-func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float) -> void:
+## A card tree (Flora) of `kind`, h metres tall, into this chunk's lists (near variant and far).
+func _flora_add(kind: String, p: Vector3, h: float, yaw: float, tint: Color, sink: float, variant := -1) -> void:
+	if variant < 0: variant = int(fposmod(p.x * 1.37 + p.z * 2.11, 1.0) * Flora.VARIANTS) % Flora.VARIANTS
+	var k: float = h / Flora.HEIGHT[kind]
+	tint.a = 1.0
+	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(k, k * (0.92 + 0.16 * fposmod(p.x * 0.7, 1.0)), k)), p - Vector3(0, sink * k, 0))
+	var key := "%s#%d" % [kind, variant]
+	if not flora_near.has(key): flora_near[key] = []
+	flora_near[key].append([xf, tint])
+	if not flora_far.has(kind): flora_far[kind] = []
+	flora_far[kind].append([xf, tint])
+
+func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -984,7 +1032,7 @@ func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float) -> void:
 		mm.set_instance_color(i, list[i][1])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.material_override = tree_mat
+	if override: mi.material_override = tree_mat
 	City.vis(mi, r1)
 	if r0 > 0.0:
 		City.vis_begin(mi, r0)

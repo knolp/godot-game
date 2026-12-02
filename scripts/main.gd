@@ -15,6 +15,8 @@ var tod: TimeOfDay
 var hud: Hud
 var cam: Camera3D
 var env: Environment
+var grass: GrassField
+var post: CanvasLayer        # the camera look (shaders/post.gdshader), off with the effects setting
 
 var playing := false
 var driving: Vehicle = null
@@ -141,7 +143,11 @@ func _ready() -> void:
 	train.setup(col, rail)
 	train.toast.connect(hud.show_toast)
 	var t1 := Time.get_ticks_msec()
-	hud.map.tex = ImageTexture.create_from_image(_world_map_image())
+	var map_img := _world_map_image()
+	hud.map.tex = ImageTexture.create_from_image(map_img)
+	grass = GrassField.new()
+	add_child(grass)
+	grass.setup(map_img, col)
 	print("  map %d ms" % (Time.get_ticks_msec() - t1))
 	_setup_snow()
 	menu = PauseMenu.new()
@@ -541,6 +547,29 @@ func _dev_args() -> void:
 		if li < 0: player.pitch = -0.25
 	if args.has("--chase") and driving:
 		chase = true; interior.set_cockpit(false, cam)
+	var cl := args.find("--cams")
+	if cl >= 0:
+		# several fixed cameras in one run: a text file of "name x y z yaw pitch [time]" lines;
+		# each is saved next to the --shot path as <name>.png
+		hud.visible = false
+		cam.far = 4000.0
+		var f := FileAccess.open(args[cl + 1], FileAccess.READ)
+		while f and not f.eof_reached():
+			var w := f.get_line().strip_edges().split(" ", false)
+			if w.size() < 6 or w[0].begins_with("#"): continue
+			if w.size() > 6:
+				while tod.current_name() != w[6]: tod.next()
+				tod.step(1.0, true)
+			free_cam = Transform3D(Basis.from_euler(Vector3(float(w[5]), float(w[4]) + PI, 0)), Vector3(float(w[1]), float(w[2]), float(w[3])))
+			player.x = float(w[1]); player.z = float(w[3]); player.y = City.ground_y(player.x, player.z)
+			grass.fill(free_cam.origin)
+			await get_tree().create_timer(2.5).timeout
+			var shot := get_viewport().get_texture().get_image()
+			if shot:
+				shot.save_png(path.get_base_dir().path_join(w[0] + ".png"))
+				print("saved ", w[0])
+		get_tree().quit()
+		return
 	var wait := 7.0 if _dev_auto else 3.0
 	if _dev_auto:
 		var t := get_tree().create_timer(wait - 0.2)
@@ -596,18 +625,35 @@ func _setup_view() -> void:
 	sm.shader = SKY_SHADER
 	sky.sky_material = sm
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	# light from the sky as well as the sun: shadows pick up the blue of the sky above them
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.7
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 6.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = 1.04
+	# haze that takes the colour of the sky behind it (aerial perspective), warmer toward the sun
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.0
+	env.fog_aerial_perspective = 0.55
+	env.fog_sun_scatter = 0.25
 	env.glow_enabled = true
-	env.glow_intensity = 0.6
-	env.glow_hdr_threshold = 0.9
+	env.glow_intensity = 0.45
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.1
 	env.ssao_enabled = true
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 1.4
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 1.6
+	env.ssao_detail = 0.6
+	env.ssil_enabled = false
+	# water mirrors the mountains and shores (screen-space reflections, with the effects setting)
+	env.ssr_enabled = true
+	env.ssr_max_steps = 48
+	env.ssr_fade_in = 0.1
+	env.ssr_fade_out = 2.0
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -616,7 +662,20 @@ func _setup_view() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 260.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_blur = 1.4
+	sun.shadow_normal_bias = 1.2
 	add_child(sun)
+	post = CanvasLayer.new()
+	post.layer = -1
+	var pr := ColorRect.new()
+	pr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pm := ShaderMaterial.new()
+	pm.shader = preload("res://shaders/post.gdshader")
+	pr.material = pm
+	post.add_child(pr)
+	add_child(post)
 	cam = Camera3D.new()
 	cam.fov = 70
 	cam.near = 0.15
@@ -944,6 +1003,7 @@ func _world_map_image() -> Image:
 
 func _process(delta: float) -> void:
 	if free_cam != null: call_deferred("_apply_free_cam")
+	if grass and settings.get("effects", true): grass.update(cam.global_position)
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1
@@ -1124,6 +1184,9 @@ func _apply_settings(s: Dictionary) -> void:
 	$Sun.shadow_enabled = s.shadows
 	env.ssao_enabled = s.effects
 	env.glow_enabled = s.effects
+	post.visible = s.effects
+	env.ssr_enabled = s.effects
+	if grass: grass.visible = s.effects
 	env.fog_enabled = s.fog and not has_meta("nofog")
 	City.set_view(s.view)
 	cam.far = lerpf(1600.0, 3800.0, clampf((s.view - 0.4) / 0.6, 0.0, 1.0))

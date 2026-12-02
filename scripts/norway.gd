@@ -588,9 +588,8 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 const NEAR_RANGE := 950.0
 
 func _terrain_mesh() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.95
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/terrain.gdshader")
 	var tc := int(TILE / CS)
 	for tj in range(0, NZC, tc):
 		for ti in range(0, NXC, tc):
@@ -715,7 +714,7 @@ func _road_meshes() -> void:
 	var B := GeoBuilder.new()
 	var asphalt := City.col(0x3b3e42)
 	var snowroad := City.col(0xaab0b6)
-	var bank_g := City.col(0x7a7a5e)
+	var bank_g := City.col(0x5c6046)
 	var bank_w := City.col(0xe2e9ee)
 	var yellow := City.col(0xe0b020)
 	var white := City.col(0xdcdcd8)
@@ -783,9 +782,10 @@ func _road_meshes() -> void:
 					B.box(q.x - 0.04, gy - 0.3, q.y - 0.04, q.x + 0.04, gy + 2.6, q.y + 0.04, pole)
 					B.box(q.x - 0.045, gy + 2.0, q.y - 0.045, q.x + 0.045, gy + 2.6, q.y + 0.045, orange)
 			dist += seglen
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.9
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/city.gdshader")
+	mat.set_shader_parameter("grime_mode", 0)
+	mat.set_shader_parameter("roughness", 0.85)
 	var mi := MeshInstance3D.new()
 	mi.mesh = B.to_mesh()
 	mi.material_override = mat
@@ -926,6 +926,7 @@ func _forests() -> void:
 				if not summer.has(key): summer[key] = []
 				summer[key].append([kind, Vector3(px, h, pz), s])
 				if kind != "juniper": col.add_circle(px, pz, 0.3 * s, h - 1, h + 10 * s)
+				if dens > 0.25 and kind != "juniper": count += _thicket(summer[key], px, pz, kind, dens)
 				if R.next() < 0.25: summer[key].append(["shrub", Vector3(px + R.next() * 4 - 2, h, pz + R.next() * 4 - 2), 0.7 + R.next() * 0.6])
 		z += step
 	# reeds round the summer lakes
@@ -967,15 +968,37 @@ func _forests() -> void:
 				for i in list.size(): mm.set_instance_transform(i, list[i])
 				var mi := MultiMeshInstance3D.new()
 				mi.multimesh = mm
-				mi.material_override = mat
+				if not Archipelago.FLORA_ON: mi.material_override = mat
 				if lod == 0:
-					City.vis(mi, 350.0)
+					City.vis(mi, 200.0)
 				else:
-					City.vis_begin(mi, 350.0)
-					City.vis(mi, 850.0)
+					City.vis_begin(mi, 190.0)
+					City.vis(mi, 1300.0)
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				root.add_child(mi)
 	print("  norway forest: %d trees" % count)
+
+## Closes up a dense wood: one or two more trees of the same kind squeezed in round a tree,
+## placed from a hash of the spot (not the shared random stream, so nothing else moves).
+func _thicket(list: Array, px: float, pz: float, kind: String, dens: float) -> int:
+	var n := 0
+	for k in 3:
+		var hh := absi(hash(Vector3i(int(px * 7.0), int(pz * 7.0), k)))
+		if float(hh % 1000) / 1000.0 > (dens - 0.2) * 1.5: continue
+		var a := float(hh % 6283) / 1000.0
+		var r := 3.2 + float((hh / 7) % 100) / 60.0
+		var q := Vector2(px + cos(a) * r, pz + sin(a) * r)
+		if not contains(q.x, q.y) or mask_at(q.x, q.y) & (M_CLEAR | M_ROAD) or not lake_at(q.x, q.y).is_empty(): continue
+		var h := terrain(q.x, q.y)
+		if h < 2.4 or absf(terrain(q.x + 2, q.y) - h) > 1.6: continue
+		var s := 0.6 + float((hh / 13) % 100) / 160.0
+		var kk := kind if (hh / 17) % 4 != 0 else ("birch" if kind != "birch" else "spruce")
+		list.append([kk, Vector3(q.x, h, q.y), s])
+		col.add_circle(q.x, q.y, 0.3 * s, h - 1, h + 10 * s)
+		# undergrowth between the trunks
+		if (hh / 23) % 3 == 0: list.append(["shrub", Vector3(q.x + 1.5, terrain(q.x + 1.5, q.y - 1.0), q.y - 1.0), 0.6 + float((hh / 29) % 50) / 80.0])
+		n += 1
+	return n
 
 # ---------- night, animation, map ----------
 func set_night(emis: float) -> void:

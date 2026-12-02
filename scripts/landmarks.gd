@@ -404,4 +404,4 @@ func animate(dt: float, night: float) -> void:
 	for m in mast_lamps:
 		(m as StandardMaterial3D).albedo_color = Color(1.0, 0.1, 0.05) if on else Color(0.3, 0.05, 0.04)
 	ice_mat.emission_energy_multiplier = night * 0.8
-	aurora_mat.set_shader_parameter("strength", night)
+	aurora_mat.set_shader_parameter("strength", smoothstep(0.75, 1.0, night))

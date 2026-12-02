@@ -1,0 +1,31 @@
+// Leaf and needle cards cut out of the painted foliage atlas. The vertex colour carries the
+// tree's own shading (darker inside the crown) times the instance tint; UV2.x says how freely a
+// vertex sways in the wind (0 at the trunk). Light coming through the leaves from behind gives
+// the yellow-green glow of a backlit birch.
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, depth_prepass_alpha;
+
+uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white;
+uniform float wind = 1.0;
+
+void vertex() {
+	vec3 org = MODEL_MATRIX[3].xyz;
+	float ph = org.x * 0.21 + org.z * 0.17;
+	float w = UV2.x * wind;
+	float gust = 0.6 + 0.4 * sin(TIME * 0.35 + org.x * 0.01);
+	VERTEX.x += sin(TIME * 1.4 + ph + VERTEX.y * 0.15) * 0.07 * w * gust;
+	VERTEX.z += sin(TIME * 1.1 + ph * 1.3 + VERTEX.y * 0.12) * 0.05 * w * gust;
+	VERTEX.y += sin(TIME * 2.3 + ph + VERTEX.x * 0.8) * 0.02 * w;
+}
+
+void fragment() {
+	vec4 t = texture(atlas, UV);
+	float dist = length(VERTEX);
+	ALBEDO = t.rgb * COLOR.rgb;
+	ALPHA = t.a;
+	// further away the mip levels blur the cut-outs; lower the cut so the crowns stay full
+	ALPHA_SCISSOR_THRESHOLD = mix(0.5, 0.22, smoothstep(15.0, 220.0, dist));
+	ROUGHNESS = 0.82;
+	SPECULAR = 0.3;
+	BACKLIGHT = t.rgb * COLOR.rgb * 0.55;
+}

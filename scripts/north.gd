@@ -422,9 +422,8 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 
 ## In 480 m tiles, each at two levels of detail like Norway's: every point near, every 5th far.
 func _terrain_mesh() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.95
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/terrain.gdshader")
 	for tj in range(0, NZC, TILE_C):
 		for ti in range(0, NXC, TILE_C):
 			var i1 := mini(NXC, ti + TILE_C)
@@ -622,7 +621,7 @@ func _lake_props() -> void:
 	# ice: a fan over the wobbly ellipse, a little bigger than the shoreline so the banks clip it
 	var ice := GeoBuilder.new()
 	var segs := 96
-	var cI := _c(0xb7d3e4)
+	var cI := _c(0xe4ebf0)     # snow lying on the ice
 	for k in segs:
 		var a0 := TAU * k / segs
 		var a1 := TAU * (k + 1) / segs
@@ -631,11 +630,7 @@ func _lake_props() -> void:
 		var p0 := Vector3(LAKE.x + cos(a0) * LA * r0, ICE_Y, LAKE.y + sin(a0) * LB * r0)
 		var p1 := Vector3(LAKE.x + cos(a1) * LA * r1, ICE_Y, LAKE.y + sin(a1) * LB * r1)
 		ice.face([Vector3(LAKE.x, ICE_Y, LAKE.y), p0, p1], Vector3.UP, cI)
-	var im := ShaderMaterial.new()
-	im.shader = CITY_SHADER
-	im.set_shader_parameter("grime_mode", 0)
-	im.set_shader_parameter("roughness", 0.12)
-	_add(ice.to_mesh(), im, false)
+	_add(ice.to_mesh(), Flora.terrain_mat(), false)
 	# snow drifts and a ploughed ice road loop
 	var drift := _c(0xe9f0f4)
 	for k in 26:
@@ -1043,6 +1038,7 @@ static func _cyl(st: SurfaceTool, r0: float, r1: float, h: float, segs: int, col
 		st.add_vertex(b0); st.add_vertex(t0); st.add_vertex(t1)
 
 func _spruce_mesh() -> ArrayMesh:
+	if Archipelago.FLORA_ON: return Flora.mesh("snow_spruce", 0)
 	var qm := ModelLib.scaled("nature/PineTree_Snow_2.fbx", 11.4)
 	if qm: return qm
 	var st := SurfaceTool.new()
@@ -1058,6 +1054,7 @@ func _spruce_mesh() -> ArrayMesh:
 	return st.commit()
 
 func _birch_mesh() -> ArrayMesh:
+	if Archipelago.FLORA_ON: return Flora.mesh("bare_birch", 0)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_cyl(st, 0.16, 0.06, 8.0, 6, _c(0xe8e4dc))
@@ -1074,6 +1071,7 @@ func _birch_mesh() -> ArrayMesh:
 
 ## Low versions for the distance: one cone each.
 func spruce_far() -> ArrayMesh:
+	if Archipelago.FLORA_ON: return Flora.far("snow_spruce")
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var green := _c(0x1d3a29)
@@ -1082,6 +1080,7 @@ func spruce_far() -> ArrayMesh:
 	return st.commit()
 
 func birch_far() -> ArrayMesh:
+	if Archipelago.FLORA_ON: return Flora.far("bare_birch")
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_cone(st, 1.3, 7.5, 1.5, 5, _c(0x6e5a5c), _c(0x8a7476))
@@ -1179,12 +1178,12 @@ func _forest() -> void:
 				for i in list.size(): mm.set_instance_transform(i, list[i])
 				var mi := MultiMeshInstance3D.new()
 				mi.multimesh = mm
-				mi.material_override = mat
+				if not Archipelago.FLORA_ON: mi.material_override = mat
 				if lod == 0:
-					City.vis(mi, 350.0)
+					City.vis(mi, 200.0)
 				else:
-					City.vis_begin(mi, 350.0)
-					City.vis(mi, 800.0)
+					City.vis_begin(mi, 190.0)
+					City.vis(mi, 1300.0)
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				root.add_child(mi)
 	print("  north forest: %d trees" % count)

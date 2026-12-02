@@ -29,7 +29,7 @@ var facade_mats: Array = []
 var shop_mat: ShaderMaterial
 var lamp_mat: StandardMaterial3D
 var pool_mat: StandardMaterial3D
-var water_mat: StandardMaterial3D
+var water_mat: ShaderMaterial
 var sig_mats_ave: Array = []
 var sig_mats_st: Array = []
 
@@ -495,10 +495,8 @@ func _props() -> void:
 		mc.set_instance_transform(i, Transform3D(Basis(), Vector3(t[0], t[1] + 5.8, t[2])))
 
 	# fountains
-	water_mat = StandardMaterial3D.new()
-	water_mat.albedo_color = City.hexc(0x3c6d86)
-	water_mat.roughness = 0.3
-	water_mat.metallic_specular = 0.3
+	water_mat = ShaderMaterial.new()
+	water_mat.shader = preload("res://shaders/water.gdshader")
 	for f in fountains:
 		for part in [[5.0, 5.0, 0.7, 0.35, _lambert(City.hexc(0xa7a39b))], [4.5, 4.5, 0.72, 0.36, water_mat], [0.5, 0.8, 2.6, 1.3, _lambert(City.hexc(0x8d8a84))]]:
 			var cy := CylinderMesh.new()
