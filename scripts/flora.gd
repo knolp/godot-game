@@ -25,7 +25,20 @@ const HEIGHT := {"spruce": 16.0, "pine": 15.0, "birch": 11.0, "oak": 11.0, "will
 const VARIANTS := 3
 
 static var leaf_mat: ShaderMaterial
+static var leaf_far_mat: ShaderMaterial
 static var bark_mat: ShaderMaterial
+## Where the detailed trees give way to the few-card ones (metres from the camera, per tree).
+const LOD_DIST := 170.0
+
+## Pull the detailed trees in (view distance setting: k 0.4..1).
+static func set_detail(k: float) -> void:
+	materials()
+	for m in [leaf_mat, leaf_far_mat, bark_mat]: m.set_shader_parameter("lod_dist", LOD_DIST * clampf(k, 0.35, 1.0))
+
+## Tell the tree materials where the player's camera is (each frame), for the per-tree detail switch.
+static func set_view(p: Vector3) -> void:
+	if leaf_mat == null: return
+	for m in [leaf_mat, leaf_far_mat, bark_mat]: m.set_shader_parameter("view_pos", p)
 static var _cache := {}
 
 static var _terrain: ShaderMaterial
@@ -48,6 +61,9 @@ static func materials() -> void:
 	if ResourceLoader.exists(ATLAS):
 		leaf_mat.set_shader_parameter("atlas", load(ATLAS))
 		bark_mat.set_shader_parameter("bark", load(BARK))
+	leaf_far_mat = leaf_mat.duplicate()
+	leaf_far_mat.set_shader_parameter("lod", 1)
+	for m in [leaf_mat, leaf_far_mat, bark_mat]: m.set_shader_parameter("lod_dist", LOD_DIST)
 
 ## The detailed tree, variant 0..VARIANTS-1.
 static func mesh(kind: String, variant := 0) -> ArrayMesh:
@@ -69,7 +85,7 @@ static func tuft(cell: int, w: float, h: float) -> ArrayMesh:
 		var a := PI * k / 3.0 + 0.3
 		var dx := Vector3(cos(a), 0, sin(a)) * w * 0.5
 		var p := [-dx, dx, dx + Vector3(0, h, 0), -dx + Vector3(0, h, 0)]
-		_card(P, cell, p, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [0.0, 0.0, 1.0, 1.0], [0.75, 0.75, 1.0, 1.0])
+		_card(P, cell, p, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [0.0, 0.0, 1.0, 1.0], [0.5, 0.5, 1.0, 1.0])
 	var m := ArrayMesh.new()
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
@@ -299,5 +315,5 @@ static func _build(kind: String, variant: int, far_: bool) -> ArrayMesh:
 		a[Mesh.ARRAY_VERTEX] = P.lv; a[Mesh.ARRAY_NORMAL] = P.ln; a[Mesh.ARRAY_TEX_UV] = P.lu; a[Mesh.ARRAY_TEX_UV2] = P.lu2
 		a[Mesh.ARRAY_COLOR] = P.lc; a[Mesh.ARRAY_INDEX] = P.li
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		m.surface_set_material(m.get_surface_count() - 1, leaf_mat)
+		m.surface_set_material(m.get_surface_count() - 1, leaf_far_mat if far_ else leaf_mat)
 	return m

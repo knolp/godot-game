@@ -419,6 +419,13 @@ func _dev_args() -> void:
 			var bx := col.boxes.slice(bi, bi + 6)
 			if bx[0] < x + 12 and bx[2] > x - 12 and bx[1] < z + 12 and bx[3] > z - 12: print("  box ", bx)
 		print("hdebug world.height %.2f land %.1f norway.natural %.2f norway.terrain %.2f contains %s mask %d" % [World.height(x, z), World.land(x, z), norway._natural(x, z), norway.terrain(x, z), norway.contains(x, z), norway.mask_at(x, z)])
+	if args.has("--roadpts"):
+		# every road's line, every 15th point with its height (for placing cameras)
+		for reg in [norway, south]:
+			for r in reg.roads:
+				var line := ""
+				for k in range(0, r.pts.size(), 15): line += "(%d,%d,%.1f) " % [r.pts[k].x, r.pts[k].y, r.h[k]]
+				print("roadpts %s: %s" % [r.name, line])
 	var gi := args.find("--groundat")
 	if gi >= 0:
 		var out := ""
@@ -563,6 +570,7 @@ func _dev_args() -> void:
 			free_cam = Transform3D(Basis.from_euler(Vector3(float(w[5]), float(w[4]) + PI, 0)), Vector3(float(w[1]), float(w[2]), float(w[3])))
 			player.x = float(w[1]); player.z = float(w[3]); player.y = City.ground_y(player.x, player.z)
 			grass.fill(free_cam.origin)
+			Flora.set_view(free_cam.origin)
 			await get_tree().create_timer(2.5).timeout
 			var shot := get_viewport().get_texture().get_image()
 			if shot:
@@ -627,7 +635,7 @@ func _setup_view() -> void:
 	env.sky = sky
 	# light from the sky as well as the sun: shadows pick up the blue of the sky above them
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.7
+	env.ambient_light_sky_contribution = 0.5
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.0
@@ -638,7 +646,7 @@ func _setup_view() -> void:
 	# haze that takes the colour of the sky behind it (aerial perspective), warmer toward the sun
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.0
-	env.fog_aerial_perspective = 0.55
+	env.fog_aerial_perspective = 0.4
 	env.fog_sun_scatter = 0.25
 	env.glow_enabled = true
 	env.glow_intensity = 0.45
@@ -1004,6 +1012,7 @@ func _world_map_image() -> Image:
 func _process(delta: float) -> void:
 	if free_cam != null: call_deferred("_apply_free_cam")
 	if grass and settings.get("effects", true): grass.update(cam.global_position)
+	Flora.set_view(cam.global_position)
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1
@@ -1187,8 +1196,10 @@ func _apply_settings(s: Dictionary) -> void:
 	post.visible = s.effects
 	env.ssr_enabled = s.effects
 	if grass: grass.visible = s.effects
+	Flora.terrain_mat().set_shader_parameter("grass", 1.0 if s.effects else 0.0)
 	env.fog_enabled = s.fog and not has_meta("nofog")
 	City.set_view(s.view)
+	Flora.set_detail(s.view)
 	cam.far = lerpf(1600.0, 3800.0, clampf((s.view - 0.4) / 0.6, 0.0, 1.0))
 	get_viewport().msaa_3d = Viewport.MSAA_2X if s.msaa else Viewport.MSAA_DISABLED
 	# shorter view distance also means cheaper shadows: fewer cascades, not as far

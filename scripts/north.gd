@@ -420,10 +420,9 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 	if lake_q(x, z) < 1.3 and h < ICE_Y + 1.0: c = c.lerp(_c(0x9aa7ad), 0.6)
 	return c
 
-## In 480 m tiles, each at two levels of detail like Norway's: every point near, every 5th far.
+## In 480 m tiles, each at two levels of detail like Norway's: every point near, every 2nd far.
 func _terrain_mesh() -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/terrain.gdshader")
+	var mat := Flora.terrain_mat()
 	for tj in range(0, NZC, TILE_C):
 		for ti in range(0, NXC, TILE_C):
 			var i1 := mini(NXC, ti + TILE_C)
@@ -434,7 +433,7 @@ func _terrain_mesh() -> void:
 			mi.mesh = near
 			mi.material_override = mat
 			root.add_child(mi)
-			var far := _tile_mesh(ti, tj, i1, j1, 5)
+			var far := _tile_mesh(ti, tj, i1, j1, 2)
 			if far != null:
 				City.vis(mi, NEAR_RANGE)
 				var fm := MeshInstance3D.new()
@@ -471,7 +470,9 @@ func _tile_mesh(ti: int, tj: int, i1: int, j1: int, step: int) -> ArrayMesh:
 			var sl := maxf(absf(hx), absf(hz)) / (2 * CS)
 			pos.append(Vector3(x, h, z))
 			nrm.append(Vector3(-hx, 2 * CS, -hz).normalized())
-			cols.append(_terrain_color(x, z, h, sl))
+			var tc := _terrain_color(x, z, h, sl)
+			tc.a = 1.0 - (0.0 if (h < 2.6 or sl > 0.9 or mask_at(x, z) & M_CLEAR or (town and town.inside(x, z))) else World.forest(x, z) * (1.0 - 0.75 * World.tundra(x, z)))
+			cols.append(tc)
 	for r in zs.size() - 1:
 		for c in w - 1:
 			var a := r * w + c
@@ -508,7 +509,7 @@ func _tile_mesh(ti: int, tj: int, i1: int, j1: int, step: int) -> ArrayMesh:
 	return mesh
 
 func _road_meshes() -> void:
-	var asphalt := _c(0x3d4044)
+	var asphalt := _c(0x646668)
 	var bank := _c(0xdfe6ea)
 	var yellow := _c(0xd8a92a)
 	var white := _c(0xd8dcdc)
@@ -519,7 +520,7 @@ func _road_meshes() -> void:
 		var w: float = r.w
 		var street: bool = r.get("street", false)
 		var lift := 0.0 if not street else 0.004 * (ri % 6) - 0.01
-		var surf := asphalt if not street else (_c(0x55595e) if not r.get("path", false) else _c(0x8a8478))
+		var surf := asphalt if not street else (_c(0x6e7175) if not r.get("path", false) else _c(0x8a8478))
 		for k in pts.size() - 1:
 			var a := pts[k]
 			var b := pts[k + 1]
@@ -665,6 +666,7 @@ func _lake_props() -> void:
 	var sy := terrain(sp.x, sp.y)
 	_cabin(sp.x, sp.y, 4.0, 3.2, 2.6, _c(0x4a3324), sy, true)
 	P.box(sp.x + 1.0, sy + 2.6, sp.y - 0.5, sp.x + 1.5, sy + 4.4, sp.y, _c(0x2b2b2b))  # stove chimney
+	_smoke(Vector3(sp.x + 1.25, sy + 4.5, sp.y - 0.25))
 	var into := (LAKE - sp).normalized()
 	var j0 := sp + into * 5.0
 	var j1 := sp + into * 26.0
@@ -1180,10 +1182,9 @@ func _forest() -> void:
 				mi.multimesh = mm
 				if not Archipelago.FLORA_ON: mi.material_override = mat
 				if lod == 0:
-					City.vis(mi, 200.0)
+					City.vis(mi, Flora.LOD_DIST + 200.0)
 				else:
-					City.vis_begin(mi, 190.0)
-					City.vis(mi, 1300.0)
+					City.vis(mi, 1500.0)
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				root.add_child(mi)
 	print("  north forest: %d trees" % count)
@@ -1200,6 +1201,48 @@ func plant_summer(arch: Archipelago) -> void:
 		arch._plant()
 	arch.trees = []
 	summer_trees.clear()
+
+## Wood smoke curling up from a chimney: soft grey puffs drifting off with the wind.
+func _smoke(at: Vector3) -> void:
+	var pm := CPUParticles3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.6, 1.6)
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for j in 64:
+		for i in 64:
+			var d := Vector2(i - 31.5, j - 31.5).length() / 32.0
+			img.set_pixel(i, j, Color(1, 1, 1, clampf(1.0 - d, 0.0, 1.0) ** 2.0))
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	q.material = m
+	pm.mesh = q
+	pm.amount = 40
+	pm.lifetime = 9.0
+	pm.preprocess = 9.0
+	pm.direction = Vector3(0.35, 1, 0.1)
+	pm.spread = 8.0
+	pm.initial_velocity_min = 0.7
+	pm.initial_velocity_max = 1.1
+	pm.gravity = Vector3(0.18, 0.05, 0.05)
+	pm.scale_amount_min = 0.6
+	pm.scale_amount_max = 1.0
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0.4)); sc.add_point(Vector2(1, 3.5))
+	pm.scale_amount_curve = sc
+	var g := Gradient.new()
+	g.set_color(0, Color(0.85, 0.86, 0.88, 0.0))
+	g.set_color(1, Color(0.9, 0.91, 0.93, 0.0))
+	g.add_point(0.12, Color(0.8, 0.81, 0.83, 0.55))
+	g.add_point(0.6, Color(0.88, 0.89, 0.9, 0.25))
+	pm.color_ramp = g
+	pm.position = at
+	pm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	City.vis(pm, 900.0)
+	root.add_child(pm)
 
 # ---------- lighting and map ----------
 func set_night(emis: float) -> void:

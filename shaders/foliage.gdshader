@@ -3,13 +3,21 @@
 // vertex sways in the wind (0 at the trunk). Light coming through the leaves from behind gives
 // the yellow-green glow of a backlit birch.
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx, depth_prepass_alpha;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable, hint_default_white;
 uniform float wind = 1.0;
+// per-tree level of detail: the detailed tree (lod 0) within lod_dist of the player's camera, the
+// few-card one (lod 1) beyond. view_pos is set from the game each frame (in the shadow pass the
+// built-in camera is the sun's), and a tree out of its range collapses to nothing.
+uniform int lod = 0;
+uniform float lod_dist = 170.0;
+uniform vec3 view_pos;
 
 void vertex() {
 	vec3 org = MODEL_MATRIX[3].xyz;
+	float vd = length(org.xz - view_pos.xz);
+	if ((lod == 0) == (vd > lod_dist)) VERTEX = vec3(0.0);
 	float ph = org.x * 0.21 + org.z * 0.17;
 	float w = UV2.x * wind;
 	float gust = 0.6 + 0.4 * sin(TIME * 0.35 + org.x * 0.01);

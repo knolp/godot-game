@@ -9,6 +9,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform float detail = 1.0;
+uniform float grass = 1.0;      // the grass tufts are drawn (settings: effects)
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -55,7 +56,7 @@ void fragment() {
 	float slope = 1.0 - n.y;
 	vec2 p = wpos.xz;
 	// the regions' greens are bright and clean; real grass is more olive and varies more
-	c = mix(c, vec3(dot(c, vec3(0.4, 0.45, 0.15))) * vec3(0.95, 1.0, 0.7), veg * 0.28) * mix(1.0, 0.82, veg);
+	c = mix(c, vec3(dot(c, vec3(0.4, 0.45, 0.15))) * vec3(0.95, 1.0, 0.7), veg * 0.28) * mix(1.0, 0.72, veg);
 
 	// macro variation everywhere (visible from the air): drier and lusher stretches
 	float m1 = fbm(p * 0.006);
@@ -66,12 +67,26 @@ void fragment() {
 	g = mix(g, lush, smoothstep(0.45, 0.7, m2) * 0.4 * veg);
 	// mid scale: clumps, bare patches, moss
 	float m3 = vn(p * 0.17) * 0.6 + vn(p * 0.55) * 0.4;
-	g *= mix(1.0, 0.82 + 0.3 * m3, mid);
+	g *= mix(1.0, 0.72 + 0.5 * m3, mid);
 	// close up: tufts and blades (a fine speckle stretched by distance-fade)
 	float t1 = vn(p * 2.3) * 0.55 + vn(p * 7.1) * 0.3 + h2(floor(p * 23.0)) * 0.15;
 	g *= mix(1.0, 0.78 + 0.42 * t1, near * mix(0.45, 1.0, veg));
+	// where the grass tufts stand (the nearest 60 m) the ground between them is in their shade
+	g *= mix(1.0, 0.72, veg * (1.0 - smoothstep(35.0, 75.0, dist)) * grass);
 	// a touch of warm ochre in the non-green ground (heath, gravel, sand) so it is not flat
 	g = mix(g, g * vec3(1.06, 0.98, 0.9), (1.0 - veg) * (1.0 - snow) * m3 * 0.5);
+
+	// the woods (vertex alpha = 1 - forest cover): a shaded floor of moss and needles under the trees
+	// close by; further off, where the trees thin out to a few cards, the canopy itself in the
+	// ground colour, crown by crown, so a forested hillside reads dark right to the horizon
+	float fc = 1.0 - COLOR.a;
+	g = mix(g, g * vec3(0.6, 0.66, 0.52), fc * (1.0 - snow) * 0.75);
+	float cn = vn(p * 0.3) * 0.5 + vn(p * 0.09) * 0.3 + vn(p * 0.011) * 0.2;
+	vec3 canopy = mix(vec3(0.014, 0.026, 0.013), vec3(0.04, 0.062, 0.026), cn);
+	canopy = mix(canopy, vec3(0.07, 0.1, 0.035), smoothstep(0.62, 0.8, vn(p * 0.013 + 3.0)) * 0.7);   // birch stands
+	vec3 snowy = mix(c * 0.78, vec3(0.05, 0.07, 0.06), 0.25 + 0.35 * cn);
+	canopy = mix(canopy, snowy, snow);
+	float cd = smoothstep(140.0, 600.0, dist) * fc;
 
 	// rock on steep ground, unless snow is lying there
 	float rh = rock_h(wpos);
@@ -100,19 +115,23 @@ void fragment() {
 	vec3 sn = c * (0.93 + 0.1 * sr);
 	sn = mix(sn, sn * vec3(0.86, 0.9, 0.98), smoothstep(0.55, 0.3, m3) * 0.5);
 	g = mix(g, sn, snow);
+	g = mix(g, canopy, cd);
 
-	// the bumpy normal: strong on rock, gentle in grass and snow
-	float e = 0.25;
-	float bump = rockw * 0.9 * mid + (1.0 - rockw) * 0.12 * near;
-	if (bump > 0.01) {
-		vec3 q = wpos;
-		float hx = rock_h(q + vec3(e, 0, 0)) - rh;
-		float hy = rock_h(q + vec3(0, e, 0)) - rh;
-		float hz = rock_h(q + vec3(0, 0, e)) - rh;
-		vec3 grad = vec3(hx, hy, hz) / e;
-		vec3 nb = normalize(n - (grad - dot(grad, n) * n) * bump * 0.6);
-		NORMAL = normalize((VIEW_MATRIX * vec4(nb, 0.0)).xyz);
-	}
+	// the bumpy normal: strong on rock, gentle in grass and snow. Bump mapping from the screen-space
+	// change of the relief (one evaluation, not four), so it stays cheap on laptop graphics.
+	float bump = (rockw * 0.9 * mid + (1.0 - rockw) * 0.12 * near) * 0.6;
+	vec3 dpdx = dFdx(wpos);
+	vec3 dpdy = dFdy(wpos);
+	// (the rock's relief on rock; soft ripples elsewhere, the bands of the rock would draw rings)
+	float bh = mix(sr * 0.6, rh, rockw);
+	float dhx = dFdx(bh) * bump;
+	float dhy = dFdy(bh) * bump;
+	vec3 r1 = cross(dpdy, n);
+	vec3 r2 = cross(n, dpdx);
+	float det = dot(dpdx, r1);
+	vec3 sg = sign(det) * (dhx * r1 + dhy * r2);
+	vec3 nb = normalize(abs(det) * n - sg);
+	if (abs(det) > 1e-8) NORMAL = normalize((VIEW_MATRIX * vec4(nb, 0.0)).xyz);
 	ALBEDO = g;
 	ROUGHNESS = mix(mix(0.95, 0.8, rockw), 0.55, snow);
 	SPECULAR = mix(0.3, 0.45, snow);

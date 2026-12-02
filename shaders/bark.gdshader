@@ -4,6 +4,13 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D bark : source_color, filter_linear_mipmap_anisotropic, repeat_enable, hint_default_white;
+uniform float lod_dist = 170.0;
+uniform vec3 view_pos;
+
+void vertex() {
+	// trunks belong to the detailed trees only (see foliage.gdshader)
+	if (length(MODEL_MATRIX[3].xz - view_pos.xz) > lod_dist) VERTEX = vec3(0.0);
+}
 
 void fragment() {
 	vec3 b = texture(bark, UV).rgb;

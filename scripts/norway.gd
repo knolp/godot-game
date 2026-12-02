@@ -569,6 +569,19 @@ func _rail() -> void:
 		var c: Vector2 = st.a + st.u * st.len * 0.5
 		if contains(c.x, c.y): places.append([Railway.PLACE_NAMES.get(st.name, st.name), c.x, c.y, 110.0, "Järnvägsstation" if st.area != "Norge" else "Jernbanestasjon"])
 
+## How thickly the woods grow here, 0..1, as the planter sees it (no random draws). The terrain
+## shader paints the canopy from it where the trees themselves are too far off to draw, and the
+## shaded forest floor up close. Goes into the terrain vertex colour's alpha, as 1 - cover.
+func forest_cover(x: float, z: float, h: float, sl: float) -> float:
+	if h < 2.4 or sl > 0.85: return 0.0
+	if mask_at(x, z) & (M_CLEAR | M_ROAD): return 0.0
+	if not lake_at(x, z).is_empty(): return 0.0
+	var tl := _snowline(z) - 55.0
+	if h > tl + 10.0: return 0.0
+	var d := smoothstep(-0.45, 0.25, n_f.get_noise_2d(x, z)) * (1.0 - smoothstep(tl - 40.0, tl, h) * 0.6)
+	if winter_at(x, z) > 0.5: d *= 0.35
+	return clampf(d * 1.1, 0.0, 1.0)
+
 func _welcome() -> void:
 	_sign(Vector2(City.XMIN - 30.0, City.st_z(City.BRIDGE_WST) + 7.0), "VELKOMMEN TIL NORGE", Color("1d4f9c"), PI / 2)
 
@@ -582,14 +595,13 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 	if m & M_CLEAR and not (m & M_ROAD) and winter_at(x, z) < 0.5 and h > 1.6 and sl < 0.5: c = c.lerp(City.col(0x6a9a3e), 0.25)
 	return c
 
-## The land in 500 m tiles, each at two levels of detail: every grid point up close, every 5th point
-## (with a skirt hanging down to hide the seams) beyond the near range. On a weak GPU this is most
-## of the saving: the far mountains cost a twenty-fifth of the triangles.
+## The land in 500 m tiles, each at two levels of detail: every grid point up close, every 2nd point
+## (with a skirt hanging down to hide the seams) beyond the near range. The far mountains cost a
+## quarter of the triangles; any coarser and their ridges turn into faceted spikes.
 const NEAR_RANGE := 950.0
 
 func _terrain_mesh() -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/terrain.gdshader")
+	var mat := Flora.terrain_mat()
 	var tc := int(TILE / CS)
 	for tj in range(0, NZC, tc):
 		for ti in range(0, NXC, tc):
@@ -605,7 +617,7 @@ func _terrain_mesh() -> void:
 			mi.mesh = near
 			mi.material_override = mat
 			tile.add_child(mi)
-			var far := _tile_mesh(ti, tj, i1, j1, 5)
+			var far := _tile_mesh(ti, tj, i1, j1, 2)
 			if far != null:
 				City.vis(mi, NEAR_RANGE)
 				var fm := MeshInstance3D.new()
@@ -644,7 +656,9 @@ func _tile_mesh(ti: int, tj: int, i1: int, j1: int, step: int) -> ArrayMesh:
 			var sl := maxf(absf(hx), absf(hz)) / (2 * CS)
 			pos.append(Vector3(x, h, z))
 			nrm.append(Vector3(-hx, 2 * CS, -hz).normalized())
-			cols.append(_terrain_color(x, z, h, sl))
+			var tc := _terrain_color(x, z, h, sl)
+			tc.a = 1.0 - forest_cover(x, z, h, sl)     # (alpha 1: open ground, the default elsewhere)
+			cols.append(tc)
 			if (contains(x, z) or contains(x - CS, z) or contains(x, z + CS)) and h > -6.0: any = true
 	if not any: return null
 	for r in zs.size() - 1:
@@ -712,7 +726,7 @@ func _lake_meshes() -> void:
 # ---------- roads on top ----------
 func _road_meshes() -> void:
 	var B := GeoBuilder.new()
-	var asphalt := City.col(0x3b3e42)
+	var asphalt := City.col(0x6b6966)    # worn grey, as Nordic roads look in sunlight
 	var snowroad := City.col(0xaab0b6)
 	var bank_g := City.col(0x5c6046)
 	var bank_w := City.col(0xe2e9ee)
@@ -880,7 +894,7 @@ func _forests() -> void:
 			if mask_at(px, pz) & (M_CLEAR | M_ROAD): continue
 			if not lake_at(px, pz).is_empty(): continue
 			var sl := maxf(absf(terrain(px + 3, pz) - terrain(px - 3, pz)), absf(terrain(px, pz + 3) - terrain(px, pz - 3))) / 6.0
-			var dens := smoothstep(-0.2, 0.35, n_f.get_noise_2d(px, pz)) * (1.0 - smoothstep(tl - 40.0, tl, h) * 0.6)
+			var dens := smoothstep(-0.45, 0.25, n_f.get_noise_2d(px, pz)) * (1.0 - smoothstep(tl - 40.0, tl, h) * 0.6)
 			var winter := winter_at(px, pz) > 0.5
 			var key0 := int(floor((px - X0) / FTILE)) * 100 + int(floor((pz - Z0) / FTILE))
 			# ground cover: boulders everywhere, flowers in the valley meadows, low shrubs
@@ -970,10 +984,9 @@ func _forests() -> void:
 				mi.multimesh = mm
 				if not Archipelago.FLORA_ON: mi.material_override = mat
 				if lod == 0:
-					City.vis(mi, 200.0)
+					City.vis(mi, Flora.LOD_DIST + 200.0)
 				else:
-					City.vis_begin(mi, 190.0)
-					City.vis(mi, 1300.0)
+					City.vis(mi, 1500.0)
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				root.add_child(mi)
 	print("  norway forest: %d trees" % count)

@@ -61,7 +61,6 @@ const TREE_NEAR := 300.0     # full crowns this close, single blobs beyond
 const TREE_FAR := 1300.0
 const MODEL_NEAR := 240.0    # the detailed (Quaternius) trees this close, the old blobs beyond
 const FLORA_ON := true       # the painted card trees (Flora) instead of the Quaternius models
-const FLORA_NEAR := 170.0    # full card trees this close, the few-card versions out to TREE_FAR
 var flora_near := {}         # "kind#variant" -> [[xform, tint]] for the chunk being planted
 var flora_far := {}          # kind -> [[xform, tint]]
 ## Which models stand in for which of the planter's kinds: [paths, height in metres at scale 1]
@@ -500,8 +499,8 @@ func _island_mesh(isl: Dictionary) -> void:
 	var pos := PackedVector3Array()
 	var cols := PackedColorArray()
 	pos.resize(s * s); cols.resize(s * s)
-	var granite := _c(0x8e8279)
-	var granite2 := _c(0xa39286)
+	var granite := _c(0x857a72)
+	var granite2 := _c(0x998a80)
 	var wet := _c(0x4d4741)
 	var lichen := _c(0x7b7a62)
 	var grass := _c(0x6d8a43)
@@ -528,6 +527,7 @@ func _island_mesh(isl: Dictionary) -> void:
 			var v := smoothstep(0.2, 2.5, h + 1.6) * (1.0 - smoothstep(0.35, 0.8, sl)) * veg * smoothstep(-0.4, 0.2, n_low.get_noise_2d(x * 2, z * 2) + veg - 0.4)
 			var g := grass.lerp(grass2, 0.5 + 0.5 * nz) if isl.kind == "park" else forest.lerp(grass, 0.4 + 0.4 * nz)
 			c = c.lerp(g, clampf(v * 1.4, 0, 1))
+			if not isl.kind in ["oldtown", "park"]: c.a = 1.0 - clampf(v * 1.6 - 0.3, 0.0, 1.0) * smoothstep(1.0, 2.5, h)
 			if isl.kind == "oldtown" and h > PLAT_OLD - 0.3: c = cobble.lerp(granite, 0.2 * nz)
 			if h < -1.0: c = c.lerp(wet, smoothstep(-1.0, -1.7, h))
 			cols[k] = c
@@ -931,11 +931,13 @@ func _plant() -> void:
 				mid_list.append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(1.3 * s, 0.75 * s, 1.1 * s)), p + Vector3(0, 0.05 * s, 0)), gc])
 	_mm(trunk, trunk_list)
 	_mm(foliage, crown_list)
+	# (each tree picks near or far itself in the shader; the ranges here only drop whole chunks,
+	# so they reach a chunk's half-diagonal past the switch)
 	for key in flora_near:
 		var kv: PackedStringArray = key.split("#")
-		_mm_one(Flora.mesh(kv[0], int(kv[1])), flora_near[key], 0.0, FLORA_NEAR, false)
+		_mm_one(Flora.mesh(kv[0], int(kv[1])), flora_near[key], 0.0, Flora.LOD_DIST + 200.0, false)
 	for kind in flora_far:
-		_mm_one(Flora.far(kind), flora_far[kind], FLORA_NEAR - 10.0, TREE_FAR, false)
+		_mm_one(Flora.far(kind), flora_far[kind], 0.0, TREE_FAR + 200.0, false, true)
 	for path in model_lists:
 		var near := 420.0 if path.contains("Rock") or path.contains("Bush") else MODEL_NEAR
 		_mm_one(ModelLib.flat(path), model_lists[path], 0.0, near)
@@ -1021,7 +1023,7 @@ func _flora_add(kind: String, p: Vector3, h: float, yaw: float, tint: Color, sin
 	if not flora_far.has(kind): flora_far[kind] = []
 	flora_far[kind].append([xf, tint])
 
-func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true) -> void:
+func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true, no_shadow := false) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -1033,6 +1035,7 @@ func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true) ->
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	if override: mi.material_override = tree_mat
+	if no_shadow: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	City.vis(mi, r1)
 	if r0 > 0.0:
 		City.vis_begin(mi, r0)

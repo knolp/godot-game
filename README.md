@@ -490,7 +490,8 @@ The landscape aims at a photo look rather than flat colour:
   its core and whorls of drooping branch cards round it; pines, birches, oaks, willows, apple
   trees, lilacs, junipers and bushes are a trunk and clusters of leaf cards in the shape of their
   crowns. Finland and the vidda get snow-laden spruces and bare birches. Each kind has three
-  variants up close (within 170 m) and a few-card version out to 1.3 km. Leaves sway in the wind
+  variants up close (within 170 m) and a few-card version out to 1.3 km; every tree switches on
+  its own distance, in the shader, so there are no bare patches or popping chunks. Leaves sway in the wind
   and glow when the sun is behind them. The textures are painted by
   `tools/flora/make_textures.py` (`assets/flora/foliage.png`, `bark.png`).
 - **The woods are denser:** the Norwegian and Småland forests squeeze in extra trees and
@@ -504,14 +505,20 @@ The landscape aims at a photo look rather than flat colour:
 - **Ground** (`shaders/terrain.gdshader`): dry and lush patches at several scales and tufts close
   up in the grass; on steep slopes banded rock with cracks, lichen, moss in the ledges, dark
   gullies and a bumpy surface; ripples and blue hollows in the snow.
+- **Woods from afar:** the terrain knows how thick the forest is at each point (the vertex
+  colour's alpha) and paints the canopy, crown by crown, where the trees are too far off to draw,
+  and a shaded floor of moss and needles under them close by.
 - **Water** (`shaders/water.gdshader`): small moving waves, the sky and sun reflected (strongest
   at a low angle), and the mountains and shores mirrored with screen-space reflections.
 - **Light:** ACES tone mapping, light from the whole sky (shadows turn blue), softer shadows,
   haze that takes the sky's colour and warms toward the sun, a deeper blue sky with cirrus and
   cumulus, a golden-hour Dusk, and a light camera look (`shaders/post.gdshader`: vignette, a
   touch of sharpening).
+- The far mountains use every second terrain point (20 m) instead of every fifth, so ridges
+  stay rugged instead of faceted. Wood smoke rises from the sauna chimney at Kuusijärvi.
 - **Settings → Effects** turns off the costly parts (ambient occlusion, bloom, reflections,
-  grass, the camera look) for weaker graphics cards.
+  grass, the camera look) for weaker graphics cards, and a shorter view distance also brings the
+  detailed trees closer in. **Optimise for integrated graphics** does both.
 
 ## Models (Quaternius, CC0)
 
@@ -624,14 +631,14 @@ shaders/lit_window.gdshader  village windows and lamps that glow at night
 
 ## Screenshot helper
 
-`godot --path . -- --shot out.png [--time Day|Dusk|Night] [--at X Z YAW] [--drive] [--autodrive] [--chase] [--look PITCH YAW] [--selftest] [--heliat X Z Y YAW] [--heli] [--fly] [--cockpit] [--helitest] [--plane] [--planetest] [--menu map|settings|controls] [--boat] [--boattest] [--ferry] [--ferrytest] [--cam X Y Z YAW PITCH] [--cams FILE]`
+`godot --path . -- --shot out.png [--time Day|Dusk|Night] [--at X Z YAW] [--drive] [--autodrive] [--chase] [--look PITCH YAW] [--selftest] [--heliat X Z Y YAW] [--heli] [--fly] [--cockpit] [--helitest] [--plane] [--planetest] [--menu map|settings|controls] [--boat] [--boattest] [--ferry] [--ferrytest] [--cam X Y Z YAW PITCH] [--cams FILE] [--roadpts]`
 renders for a few seconds, saves a PNG and quits. `--selftest` presses every cabin control and runs
 a start-up and drive-away, printing the result. `--norwaytest` checks every Norwegian road (grade, ground, obstacles) and `--norwaydrive`
 lets a robot driver go from Midtown along the E16 and over Trollvegen into Finland.
 `--jettest` flies the VX-1 by script (hover, transition, flight, back to hover); `--jet [--cabview]` puts you in it.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes
-and reports every call and any time the hull touches land. `--cam` fixes the camera for aerial shots; `--cams FILE` renders a list of them in one run (lines of `name x y z yaw pitch [time]`, saved as `name.png` beside the `--shot` path). Useful for checking changes without playing.
+and reports every call and any time the hull touches land. `--cam` fixes the camera for aerial shots; `--cams FILE` renders a list of them in one run (lines of `name x y z yaw pitch [time]`, saved as `name.png` beside the `--shot` path). `--roadpts` prints every road's line, for placing cameras. Useful for checking changes without playing.
 
 ## Notes
 

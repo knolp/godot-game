@@ -41,7 +41,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	// deeper colour looking straight down, a hint of green-blue in the wave troughs
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	ALBEDO = albedo * (0.75 + 0.35 * facing) * (0.92 + 0.16 * h0);
+	ALBEDO = albedo * (0.45 + 0.3 * facing) * (0.92 + 0.16 * h0);
 	ROUGHNESS = mix(0.02, 0.08, fade);
 	METALLIC = 0.0;
 	SPECULAR = 0.6;

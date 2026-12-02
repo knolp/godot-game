@@ -8,7 +8,7 @@ extends Node3D
 
 const CELL := 16.0
 const RADIUS := 62.0
-const SPACING := 0.72
+const SPACING := 0.6
 
 var map: Image
 var cells := {}          # Vector2i -> Node3D of tufts (or null where there was no grass)

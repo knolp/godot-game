@@ -6,8 +6,8 @@ extends RefCounted
 const ORDER := ["Dusk", "Night", "Day"]
 var ENV := {
 	"Day": {"top": 0x2560bd, "hor": 0xc9def0, "sun_col": 0xfff3e0, "sun_i": 1.25, "glow": 0.9, "amb": 0xc8d8f0, "amb_i": 0.55,
-		"emis": 0.0, "lamp": 0.0, "water": 0x163f5c, "star": 0.0, "fog_far": 6500.0, "sun_dir": Vector3(0.45, 0.62, 0.35)},
-	"Dusk": {"top": 0x5d82b8, "hor": 0xf2d2b6, "sun_col": 0xffc890, "sun_i": 0.95, "glow": 1.0, "amb": 0xb0b8d8, "amb_i": 0.5,
+		"emis": 0.0, "lamp": 0.0, "water": 0x163f5c, "star": 0.0, "fog_far": 9000.0, "sun_dir": Vector3(0.45, 0.62, 0.35)},
+	"Dusk": {"top": 0x5d82b8, "hor": 0xf2d2b6, "sun_col": 0xffd0a0, "sun_i": 1.05, "glow": 1.0, "amb": 0xb8c0dc, "amb_i": 0.62,
 		"emis": 0.6, "lamp": 0.5, "water": 0x4a5a72, "star": 0.0, "fog_far": 5000.0, "sun_dir": Vector3(-0.9, 0.1, 0.3)},
 	"Night": {"top": 0x04060f, "hor": 0x1c2748, "sun_col": 0x9fb4ff, "sun_i": 0.2, "glow": 0.3, "amb": 0x4a5a94, "amb_i": 0.52,
 		"emis": 1.0, "lamp": 1.0, "water": 0x0c1428, "star": 1.0, "fog_far": 900.0, "sun_dir": Vector3(0.3, 0.75, -0.4)},

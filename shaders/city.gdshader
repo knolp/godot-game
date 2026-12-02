@@ -29,6 +29,12 @@ void fragment() {
 		vec2 q = wpos.xz + wpos.y * vec2(0.73, 1.31);
 		float n = gvn(q * 0.09) * 0.5 + gvn(q * 0.7) * 0.32 + gvn(q * 3.1) * 0.18;
 		c *= 0.9 + 0.2 * n + (gh(floor(q * 11.0)) - 0.5) * 0.045;
+		// grey ground (tarmac, gravel, stone): patched, stained and gritty, not one flat grey
+		float grey = 1.0 - smoothstep(0.03, 0.1, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)));
+		float patch = smoothstep(0.55, 0.75, gvn(q * 0.05 + 7.0));
+		float stain = gvn(q * 0.35 + 3.0) * gvn(q * 0.11);
+		float grit = gh(floor(q * 40.0)) - 0.5;
+		c *= mix(1.0, (1.0 - patch * 0.18) * (0.88 + 0.3 * stain) * (1.0 + grit * 0.18), grey);
 	} else if (grime_mode == 1) {
 		float h = wpos.x + wpos.z;
 		float gb = smoothstep(0.2, 6.0, wpos.y);
@@ -39,5 +45,11 @@ void fragment() {
 	ALBEDO = c;
 	ROUGHNESS = roughness;
 	SPECULAR = 0.25;
+	if (grime_mode == 0) {
+		// dry tarmac and stone hardly mirror the sky (it made the roads look blue)
+		float g0 = 1.0 - smoothstep(0.03, 0.1, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)));
+		ROUGHNESS = mix(roughness, 1.0, g0);
+		SPECULAR = mix(0.25, 0.08, g0);
+	}
 	EMISSION = texture(emis_tex, UV).rgb * emis_energy;
 }

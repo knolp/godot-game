@@ -143,6 +143,15 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 	if m & M_CLEAR and not (m & M_ROAD) and h > 1.4 and sl < 0.4: c = c.lerp(City.col(0x6a9a3e), 0.3)
 	return c
 
+func forest_cover(x: float, z: float, h: float, sl: float) -> float:
+	if h < 1.8 or (town and town.inside(x, z)): return 0.0
+	if mask_at(x, z) & (M_CLEAR | M_ROAD): return 0.0
+	if not lake_at(x, z).is_empty(): return 0.0
+	if on_gotland(x, z): return 0.15 * smoothstep(-0.5, 0.2, n_f.get_noise_2d(x, z))
+	if 1.0 - World.farm(x, z) > 0.5:
+		return clampf((0.12 + 0.88 * World.forest(x, z)) * (1.0 - World.alpine(x, z) * 0.3) * 1.15, 0.0, 1.0)
+	return 0.7 * smoothstep(0.35, 0.55, n_f.get_noise_2d(x, z))
+
 func map_color(x: float, z: float) -> Variant:
 	if not contains(x, z): return null
 	var h := terrain(x, z)
