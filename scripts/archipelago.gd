@@ -63,6 +63,7 @@ const MODEL_NEAR := 240.0    # the detailed (Quaternius) trees this close, the o
 const FLORA_ON := true       # the painted card trees (Flora) instead of the Quaternius models
 var flora_near := {}         # "kind#variant" -> [[xform, tint]] for the chunk being planted
 var flora_far := {}          # kind -> [[xform, tint]]
+var extra_flora := []        # [kind, pos, height, yaw] planted without the shared random stream
 ## Which models stand in for which of the planter's kinds: [paths, height in metres at scale 1]
 const MODELS := {
 	"spruce": [["nature/PineTree_2.fbx", "nature/PineTree_4.fbx", "nature/PineTree_1.fbx"], 12.5, Color(0.42, 0.56, 0.45)],
@@ -628,6 +629,8 @@ func _slat(B: GeoBuilder, a: Vector3, b: Vector3, r: float, colr: Color) -> void
 ## One side of a fence, following the ground: a white picket fence, or a gärdsgård (the old
 ## slanted round-pole fence). Leaves a gap for the gate if `gate` lies on this side.
 func _fence_line(a: Vector2, b: Vector2, style: String, gate: Variant) -> void:
+	# some gardens have a clipped hedge (häck) instead of a picket fence
+	if style == "picket" and absi(hash(Vector2i(int((a.x + b.x) * 0.1), int((a.y + b.y) * 0.1)))) % 4 == 0: style = "hedge"
 	var L := a.distance_to(b)
 	var dir := (b - a) / L
 	var nrm := dir.orthogonal()
@@ -648,6 +651,22 @@ func _fence_line(a: Vector2, b: Vector2, style: String, gate: Variant) -> void:
 				P.box(q.x - 0.07, gy - 0.2, q.y - 0.07, q.x + 0.07, gy + 1.2, q.y + 0.07, white if style == "picket" else grey)
 			continue
 		col.add_box(minf(p0.x, p1.x) - 0.1, minf(p0.y, p1.y) - 0.1, maxf(p0.x, p1.x) + 0.1, maxf(p0.y, p1.y) + 0.1, minf(y0, y1) - 1, maxf(y0, y1) + 1.1)
+		if style == "hedge":
+			var hn := nrm * 0.22
+			var hc := _c(0x2e4a22).lerp(_c(0x3e5a2a), float(absi(hash(p0)) % 100) / 100.0)
+			var hh := 0.95
+			var q0 := [Vector3(p0.x + hn.x, y0, p0.y + hn.y), Vector3(p1.x + hn.x, y1, p1.y + hn.y), Vector3(p1.x - hn.x, y1, p1.y - hn.y), Vector3(p0.x - hn.x, y0, p0.y - hn.y)]
+			for e in [[0, 1], [2, 3]]:
+				var u: Vector3 = q0[e[0]]
+				var v: Vector3 = q0[e[1]]
+				P.face([u - Vector3(0, 0.2, 0), v - Vector3(0, 0.2, 0), v + Vector3(0, hh, 0), u + Vector3(0, hh, 0)], (u - Vector3(p0.x, u.y, p0.y)).normalized(), hc)
+			P.face([q0[0] + Vector3(0, hh, 0), q0[1] + Vector3(0, hh, 0), q0[2] + Vector3(0, hh, 0), q0[3] + Vector3(0, hh, 0)], Vector3.UP, hc.lightened(0.08))
+			# leafy clumps along the top so it is not a perfect box
+			for i in int(L / n / 0.45):
+				var t := (i + 0.5) / int(L / n / 0.45)
+				var q := p0.lerp(p1, t)
+				extra_flora.append(["shrub", Vector3(q.x, terrain(q.x, q.y) + 0.1, q.y), 1.3, float(absi(hash(q)) % 628) / 100.0])
+			continue
 		if style == "picket":
 			P.box(p0.x - 0.06, y0 - 0.2, p0.y - 0.06, p0.x + 0.06, y0 + 1.05, p0.y + 0.06, white)
 			for hgt in [0.3, 0.75]:
@@ -881,6 +900,9 @@ func _plant() -> void:
 	var far_only := []      # the old blob crowns, now only for the distance
 	flora_near = {}
 	flora_far = {}
+	# bushes added outside the shared random stream (hedges)
+	for e in extra_flora: _flora_add(e[0], e[1], e[2], e[3], Color(0.9, 0.95, 0.85), 0.05)
+	extra_flora.clear()
 	for t in trees:
 		var p: Vector3 = t[1]
 		var s: float = t[2]
@@ -1118,6 +1140,24 @@ func _window(c: Vector3, n: Vector3, w: float, h: float, lit: float, frame: Colo
 	var v0 := c - t * 0.03 + n * 0.1
 	var v1 := c + t * 0.03 + n * 0.13
 	WALL.box(minf(v0.x, v1.x), c.y - h / 2, minf(v0.z, v1.z), maxf(v0.x, v1.x), c.y + h / 2, maxf(v0.z, v1.z), frame)
+	# a sill under it, curtains drawn to the sides behind the glass, flowers on some sills
+	var hs := absi(hash(Vector3i(int(c.x * 10.0), int(c.y * 10.0), int(c.z * 10.0))))
+	var s0 := c - t * (w / 2 + 0.14) + Vector3(0, -h / 2 - 0.16, 0)
+	var s1 := c + t * (w / 2 + 0.14) + n * 0.2 + Vector3(0, -h / 2 - 0.1, 0)
+	WALL.box(minf(s0.x, s1.x), s0.y, minf(s0.z, s1.z), maxf(s0.x, s1.x), s1.y, maxf(s0.z, s1.z), frame)
+	if hs % 5 != 0:
+		var cur: Color = _c([0xf2efe6, 0xf2efe6, 0xe8dcc0, 0xc8d8e8, 0xd8b8a8, 0xe8e0a8][hs % 6])
+		for e: float in [-1.0, 1.0]:
+			var k0 := c + t * e * (w / 2 - 0.02) + n * 0.105
+			var k1 := c + t * e * (w / 2 - 0.2) + n * 0.11
+			WALL.box(minf(k0.x, k1.x), c.y - h / 2 + 0.05, minf(k0.z, k1.z), maxf(k0.x, k1.x), c.y + h / 2 - 0.02, maxf(k0.z, k1.z), cur)
+	if hs % 7 == 0:
+		var f0 := c - t * (w / 2) + n * 0.12 + Vector3(0, -h / 2 - 0.08, 0)
+		var f1 := c + t * (w / 2) + n * 0.32 + Vector3(0, -h / 2 + 0.12, 0)
+		P.box(minf(f0.x, f1.x), f0.y, minf(f0.z, f1.z), maxf(f0.x, f1.x), f1.y, maxf(f0.z, f1.z), _c(0x5a4030))
+		for k in 5:
+			var fp := c + t * ((k + 0.5) / 5.0 - 0.5) * w + n * 0.22 + Vector3(0, -h / 2 + 0.2, 0)
+			P.box(fp.x - 0.08, fp.y - 0.06, fp.z - 0.08, fp.x + 0.08, fp.y + 0.08, fp.z + 0.08, _c([0xd84a5a, 0xe8c040, 0xf2f0ea, 0xc85ab8][(hs / 7 + k) % 4]))
 
 ## White barge boards along the two sloping edges of a gable end (in the plane x = xg or z = zg).
 func _barge(p0: Vector3, top: Vector3, p1: Vector3, out: Vector3, colr: Color) -> void:
@@ -1361,6 +1401,25 @@ func _cabins(isl: Dictionary) -> void:
 		if not water.is_empty():
 			var end := _jetty_out(water[0], water[1], 9.0 + R.next() * 5.0)
 			if R.next() < 0.7: _rowboat(end + Vector2(water[1].y, water[1].x).abs() * 2.0, absf(water[1].x) > 0.5)
+			# on the rocks by the jetty: an upturned boat or a kayak, a bench to watch the sunset from
+			var rp: Vector2 = water[0] - water[1] * 2.5 + Vector2(water[1].y, -water[1].x) * 3.0
+			var ry := terrain(rp.x, rp.y)
+			var rr := Props.R.new(hash(rp))
+			if ry > 0.3:
+				if rr.f() < 0.6: Props.upturned_boat(P, Vector3(rp.x, ry, rp.y), atan2(water[1].x, water[1].y) + PI / 2, rr)
+				else:
+					var kc: Color = rr.pick([_c(0xe8c020), _c(0xd84a2a), _c(0x2a8ac8)])
+					var kd := Vector3(water[1].y, 0, -water[1].x)
+					Props.lying(P, Vector3(rp.x, ry + 0.18, rp.y), kd, 0.22, 4.2, kc, kc, 6)
+			var bq: Vector2 = water[0] - water[1] * 1.5 - Vector2(water[1].y, -water[1].x) * 3.0
+			var by := terrain(bq.x, bq.y)
+			if by > 0.3:
+				var fwd := Vector3(water[1].x, 0, water[1].y)
+				var side := Vector3(water[1].y, 0, -water[1].x)
+				Props._obox(P, Vector3(bq.x, by + 0.45, bq.y), side * 0.8, fwd * 0.22, 0.03, _c(0x8a6a48))
+				Props._obox(P, Vector3(bq.x, by + 0.75, bq.y) - fwd * 0.22, side * 0.8, fwd * 0.03, 0.2, _c(0x8a6a48))
+				for e: float in [-0.7, 0.7]:
+					Props.bar(P, Vector3(bq.x, by, bq.y) + side * e, Vector3(bq.x, by + 0.45, bq.y) + side * e, 0.03, _c(0x6a5038))
 			# a little red boathouse or a sauna by the water
 			if R.next() < 0.6:
 				var sp: Vector2 = water[0] - water[1] * 4.0 + Vector2(water[1].y, water[1].x) * 6.0

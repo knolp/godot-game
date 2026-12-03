@@ -158,6 +158,21 @@ func _add_building(x0: float, z0: float, x1: float, z1: float, tall: bool) -> vo
 	var mx := (ax0 + ax1) / 2
 	var mz := (az0 + az1) / 2
 	P.box(mx - w * 0.2, top_y, mz - d * 0.2, mx + w * 0.2, top_y + 3, mz + d * 0.2, _pick_c(ROOFS))
+	# roof clutter: air-conditioning units, vents, a railing round the roof edge
+	var hs := absi(hash(Vector2i(int(x0), int(z0))))
+	for k in 3 + hs % 5:
+		var hk := absi(hash(Vector3i(int(x0), int(z0), k)))
+		var ux := lerpf(ax0 + 1.5, ax1 - 1.5, float(hk % 100) / 100.0)
+		var uz := lerpf(az0 + 1.5, az1 - 1.5, float((hk / 100) % 100) / 100.0)
+		if absf(ux - mx) < w * 0.22 + 1.0 and absf(uz - mz) < d * 0.22 + 1.0: continue
+		if hk % 3 == 0:
+			Props.cyl(P, Vector3(ux, top_y, uz), 0.35, 1.4, City.col(0x9a9da0), 8)
+		else:
+			P.box(ux - 0.9, top_y, uz - 0.6, ux + 0.9, top_y + 1.1, uz + 0.6, City.col(0xb8bab8))
+			P.box(ux - 0.5, top_y + 1.1, uz - 0.5, ux + 0.5, top_y + 1.18, uz + 0.5, City.col(0x3a3d40))
+	if hs % 3 == 0:
+		for e in [[Vector3(ax0, 0, az0), Vector3(ax1, 0, az0)], [Vector3(ax1, 0, az0), Vector3(ax1, 0, az1)], [Vector3(ax1, 0, az1), Vector3(ax0, 0, az1)], [Vector3(ax0, 0, az1), Vector3(ax0, 0, az0)]]:
+			Props.bar(P, e[0] + Vector3(0, top_y + 1.05, 0), e[1] + Vector3(0, top_y + 1.05, 0), 0.03, City.col(0x5a5e62))
 	col.add_box(mx - w * 0.2, mz - d * 0.2, mx + w * 0.2, mz + d * 0.2, top_y, top_y + 3)
 	if tall and R.next() < 0.4:
 		var sh := 16 + R.next() * 18
