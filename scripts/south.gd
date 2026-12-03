@@ -150,6 +150,7 @@ func _details() -> void:
 	var G := GeoBuilder.new()
 	_furnish(F, G)
 	Props.commit(F, root, G)
+	_direction_signs()
 	var B := GeoBuilder.new()
 	var n := 0
 	var z := 1800.0

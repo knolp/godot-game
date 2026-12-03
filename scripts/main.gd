@@ -16,6 +16,7 @@ var hud: Hud
 var cam: Camera3D
 var env: Environment
 var grass: GrassField
+var people: People
 var post: CanvasLayer        # the camera look (shaders/post.gdshader), off with the effects setting
 
 var playing := false
@@ -144,6 +145,9 @@ func _ready() -> void:
 	train.toast.connect(hud.show_toast)
 	Signs.finish(self)
 	Props.finish_pools(self)
+	people = People.new()
+	add_child(people)
+	people.setup()
 	var t1 := Time.get_ticks_msec()
 	var map_img := _world_map_image()
 	hud.map.tex = ImageTexture.create_from_image(map_img)
@@ -573,6 +577,7 @@ func _dev_args() -> void:
 			player.x = float(w[1]); player.z = float(w[3]); player.y = City.ground_y(player.x, player.z)
 			grass.fill(free_cam.origin)
 			Flora.set_view(free_cam.origin)
+			people.update(0.5, free_cam.origin)
 			await get_tree().create_timer(2.5).timeout
 			var shot := get_viewport().get_texture().get_image()
 			if shot:
@@ -1015,6 +1020,7 @@ func _process(delta: float) -> void:
 	if free_cam != null: call_deferred("_apply_free_cam")
 	if grass and settings.get("effects", true): grass.update(cam.global_position)
 	Flora.set_view(cam.global_position)
+	if people: people.update(delta, cam.global_position)
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1

@@ -260,6 +260,7 @@ func build(A, col: CityCollision) -> void:
 	_bridges(A, col)
 	_jetties(A, col)
 	_river_mesh(A)
+	_moored_boats(A)
 	if A.has_method("_end"): A._end()
 	for l in D.labels:
 		var t: String = l.t
@@ -346,7 +347,7 @@ static func _flat(B: GeoBuilder, poly: PackedVector2Array, y: float, roof: Color
 
 ## Rows of windows on a wall from a to b (outward normal out), floors from y0 up.
 static func _windows(A, a: Vector2, b: Vector2, out: Vector2, y0: float, floors: int, fh: float, spacing: float,
-		ww: float, wh: float, lit: float, seed: int, shop := false) -> void:
+		ww: float, wh: float, lit: float, seed: int, shop := false, winter := false) -> void:
 	var L := a.distance_to(b)
 	var d := (b - a) / maxf(L, 0.01)
 	var cols := int((L - 1.2) / spacing)
@@ -361,13 +362,35 @@ static func _windows(A, a: Vector2, b: Vector2, out: Vector2, y0: float, floors:
 		for k in cols:
 			var t := (L - cols * spacing) * 0.5 + (k + 0.5) * spacing
 			var m := a + d * t + o
-			var on := 1.0 if absi(hash(seed * 977 + f * 131 + k)) % 100 < int(lit * 100) else 0.0
+			var hw_ := absi(hash(seed * 977 + f * 131 + k))
+			var on := 1.0 if hw_ % 100 < int(lit * 100) else 0.0
 			A.WIN.face([_v(m - d * w2, cy - h2), _v(m + d * w2, cy - h2), _v(m + d * w2, cy + h2), _v(m - d * w2, cy + h2)],
 				Vector3(out.x, 0, out.y), Color(glass, on))
+			if big: continue
+			# a sill (top and front), curtains drawn to the sides in most windows, and in winter a
+			# candle bridge glowing in some of the lit ones
+			var N := Vector3(out.x, 0, out.y)
+			var s0 := m - d * (w2 + 0.07)
+			var s1 := m + d * (w2 + 0.07)
+			var sy := cy - h2 - 0.04
+			A.P.face([_v(s0, sy), _v(s1, sy), _v(s1 + out * 0.16, sy), _v(s0 + out * 0.16, sy)], Vector3.UP, City.col(0xd8d4cc))
+			A.P.face([_v(s0 + out * 0.16, sy - 0.07), _v(s1 + out * 0.16, sy - 0.07), _v(s1 + out * 0.16, sy), _v(s0 + out * 0.16, sy)], N, City.col(0xc8c4bc))
+			if hw_ % 10 < 7:
+				var cur := City.col([0xf2efe6, 0xf2efe6, 0xe8dcc0, 0xc8d8e8, 0xd8b8a8, 0x8a2a2a, 0x3a5a3a][(hw_ / 10) % 7])
+				for e: float in [-1.0, 1.0]:
+					var c0 := m + d * e * w2 + out * 0.005
+					var c1 := m + d * e * w2 * 0.62 + out * 0.005
+					A.P.face([_v(c0, cy - h2), _v(c1, cy - h2), _v(c1, cy + h2), _v(c0, cy + h2)] if e < 0 else [_v(c1, cy - h2), _v(c0, cy - h2), _v(c0, cy + h2), _v(c1, cy + h2)], N, cur)
+			if winter and on > 0.5 and hw_ % 3 == 0:
+				for j in 7:
+					var u := (j - 3) / 3.0
+					var lp := m + d * u * w2 * 0.7 + out * 0.01
+					var ly := cy - h2 + 0.06 + (1.0 - u * u) * 0.2
+					A.WIN.face([_v(lp - d * 0.025, ly), _v(lp + d * 0.025, ly), _v(lp + d * 0.025, ly + 0.07), _v(lp - d * 0.025, ly + 0.07)], N, Color(City.col(0xffd890), 1.0))
 
 ## Windows on every side of a rectangle.
 static func _all_windows(A, poly: PackedVector2Array, y0: float, floors: int, fh: float, spacing: float, ww: float,
-		wh: float, lit: float, seed: int, shop := false, min_side := 5.0) -> void:
+		wh: float, lit: float, seed: int, shop := false, min_side := 5.0, winter := false) -> void:
 	var c := (poly[0] + poly[2]) * 0.5
 	for e in 4:
 		var a := poly[e]; var b := poly[(e + 1) % 4]
@@ -376,7 +399,7 @@ static func _all_windows(A, poly: PackedVector2Array, y0: float, floors: int, fh
 		var d := (b - a).normalized()
 		var out := Vector2(d.y, -d.x)
 		if out.dot(m - c) < 0: out = -out
-		_windows(A, a, b, out, y0, floors, fh, spacing, ww, wh, lit, seed + e * 7, shop)
+		_windows(A, a, b, out, y0, floors, fh, spacing, ww, wh, lit, seed + e * 7, shop, winter)
 
 func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: PackedVector2Array, idx: int) -> void:
 	var f := _frame(poly)
@@ -406,7 +429,7 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 			_walls(B, poly, y0, floor_y, plinth)
 			_walls(B, poly, floor_y, floor_y + wh, wall)
 			_roof(B, f, floor_y + wh, W * (0.95 if k != "cottage" else 0.8), 0.35, 0.0, roof, wall)
-			_all_windows(A, poly, floor_y, 2 if wh > 5 else 1, 2.6, 3.0, 0.8, 1.0, 0.45, idx)
+			_all_windows(A, poly, floor_y, 2 if wh > 5 else 1, 2.6, 3.0, 0.8, 1.0, 0.45, idx, false, 5.0, snow_roofs)
 			top = floor_y + wh + W
 		"villa_old", "villa", "radhus", "wood_old", "rintama":
 			var wh: float = {"villa_old": 5.8, "villa": (3.0 if era >= 1985 else 4.6), "radhus": 5.6, "wood_old": 4.4, "rintama": 3.4}[k]
@@ -415,7 +438,7 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 			_walls(B, poly, floor_y, floor_y + wh, wall)
 			_roof(B, f, floor_y + wh, W * pitch, 0.45, 0.0, roof, wall)
 			var floors := 1 if wh < 4.0 else 2
-			_all_windows(A, poly, floor_y, floors, 2.7, 3.2 if k != "radhus" else 2.9, 1.0, 1.15, 0.5, idx)
+			_all_windows(A, poly, floor_y, floors, 2.7, 3.2 if k != "radhus" else 2.9, 1.0, 1.15, 0.5, idx, false, 5.0, snow_roofs)
 			if k == "radhus":
 				# the terrace's party walls show as thin light strips up the facade
 				var units := maxi(2, int(f[3] / 6.5))
@@ -433,14 +456,14 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 			_walls(B, poly, floor_y, floor_y + wh, wall)
 			# a cornice, then a low hipped tin roof
 			_roof(B, f, floor_y + wh, minf(W * 0.7, 4.0), 0.3, W * 0.7, roof, wall)
-			_all_windows(A, poly, floor_y, floors, 3.2, 3.0, 1.15, 1.6, 0.4, idx, true, 6.0)
+			_all_windows(A, poly, floor_y, floors, 3.2, 3.0, 1.15, 1.6, 0.4, idx, true, 6.0, snow_roofs)
 			top = floor_y + wh + 4.0
 		"flats_low":
 			var wh := 9.6
 			_walls(B, poly, y0, floor_y, plinth)
 			_walls(B, poly, floor_y, floor_y + wh, wall)
 			_roof(B, f, floor_y + wh, 2.6, 0.5, 0.0, roof, wall)
-			_all_windows(A, poly, floor_y, 3, 3.0, 3.2, 1.2, 1.4, 0.4, idx)
+			_all_windows(A, poly, floor_y, 3, 3.0, 3.2, 1.2, 1.4, 0.4, idx, false, 5.0, snow_roofs)
 			top = floor_y + wh + 2.6
 		_:
 			# the flat-roofed modern kinds
@@ -463,7 +486,7 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 					# glass all round the ground floor, a band of glass above
 					_all_windows(A, poly, floor_y, floors, fh, spec[2], spec[2] * 0.85, fh * 0.6, 0.7, idx, true)
 				_:
-					_all_windows(A, poly, floor_y, floors, fh, spec[2], 1.3, 1.45, 0.4, idx, k in ["modern", "flats"])
+					_all_windows(A, poly, floor_y, floors, fh, spec[2], 1.3, 1.45, 0.4, idx, k in ["modern", "flats"], 5.0, snow_roofs)
 			top = floor_y + wh + 0.7
 			if k == "lamell" or k == "punkthus":
 				# balconies: light slabs stacked up one long side
@@ -475,6 +498,7 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 						var bq := PackedVector2Array([bc - f[1] * 2.0 - side * 0.7, bc + f[1] * 2.0 - side * 0.7, bc + f[1] * 2.0 + side * 0.7, bc - f[1] * 2.0 + side * 0.7])
 						_walls(B, bq, by, by + 1.0, wall.lightened(0.15))
 						B.face([_v(bq[0], by + 1.0), _v(bq[1], by + 1.0), _v(bq[2], by + 1.0), _v(bq[3], by + 1.0)], Vector3.UP, wall.lightened(0.15))
+						_balcony_life(A, bc, f[1], side, by + 1.0, absi(hash(Vector3i(idx, fl, t))))
 	_shopfronts(A, k, f, W, floor_y, idx)
 	_solid(col, f, y0, top)
 	# the gardens round the villas and cottages: grill, patio set, trampoline, bikes...
@@ -487,6 +511,59 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 				and S.mask_at(q.x, q.y + rad + 1.5) & S.M_ROAD == 0 and S.mask_at(q.x, q.y - rad - 1.5) & S.M_ROAD == 0 and not keep_ground(q.x, q.y) \
 				and not built_at(q.x + rad + 1.0, q.y) and not built_at(q.x - rad - 1.0, q.y) and not built_at(q.x, q.y + rad + 1.0) and not built_at(q.x, q.y - rad - 1.0) and not built_at(q.x, q.y)
 		Props.yard(A.P, yard.position.x, yard.position.y, yard.end.x, yard.end.y, bb.grow(1.0), f[2], absi(hash(idx * 13 + 5)), Callable(S, "terrain"), col, keep)
+
+## What people keep on their balconies, showing over the parapet (top at y): washing on a
+## drying rack, a parasol, flower boxes on the rail, a satellite dish, a bike, the Christmas star
+## in the window in winter. along runs along the building, out away from it.
+func _balcony_life(A, c: Vector2, along: Vector2, out: Vector2, y: float, hs: int) -> void:
+	var P: GeoBuilder = A.P
+	var o := Vector3(out.x, 0, out.y)
+	var u := Vector3(along.x, 0, along.y)
+	var C := Vector3(c.x, y, c.y)
+	var rr := Props.R.new(hs)
+	match hs % 7:
+		0, 1:
+			if snow_roofs: return
+			# a drying rack with washing hung over it
+			for k in 5:
+				var x := -1.2 + k * 0.6
+				var col: Color = rr.pick([City.col(0xf2f2ee), City.col(0xf2f2ee), City.col(0x6a9ad0), City.col(0xd84a4a), City.col(0xe8d070), City.col(0x404858)])
+				var q := C + u * x - o * 0.1
+				P.face([q - u * 0.22 + Vector3(0, 0.35, 0), q + u * 0.22 + Vector3(0, 0.35, 0), q + u * 0.22 - Vector3(0, 0.25, 0), q - u * 0.22 - Vector3(0, 0.25, 0)], o, col)
+				P.face([q - u * 0.22 + Vector3(0, 0.35, 0), q - u * 0.22 - Vector3(0, 0.25, 0), q + u * 0.22 - Vector3(0, 0.25, 0), q + u * 0.22 + Vector3(0, 0.35, 0)], -o, col)
+			Props.bar(P, C - u * 1.5 - o * 0.1 + Vector3(0, 0.36, 0), C + u * 1.5 - o * 0.1 + Vector3(0, 0.36, 0), 0.01, Props.STEEL)
+		2:
+			# flower boxes hung on the rail
+			for k in 3:
+				var q := C + u * (k - 1) * 1.2 + o * 0.72
+				P.box(q.x - 0.45, y - 0.25, q.z - 0.12, q.x + 0.45, y - 0.02, q.z + 0.12, City.col(0x5a4030) if not snow_roofs else City.col(0x3a3d40))
+				if not snow_roofs:
+					for j in 4:
+						var fq := q + u * (j - 1.5) * 0.22
+						P.box(fq.x - 0.08, y - 0.04, fq.z - 0.08, fq.x + 0.08, y + 0.14, fq.z + 0.08, rr.pick([City.col(0xd84a5a), City.col(0xe8c040), City.col(0xf2f0ea), City.col(0xc85ab8)]))
+		3:
+			if snow_roofs: return
+			# a parasol up over the balcony
+			var pc := C - o * 0.2
+			Props.bar(P, pc - Vector3(0, 0.9, 0), pc + Vector3(0, 1.1, 0), 0.02, City.col(0xd8d4cc))
+			var cloth: Color = rr.pick([City.col(0xe8e2d0), City.col(0x2f5a8a), City.col(0xb83a2e), City.col(0x4a7a4a)])
+			for k in 6:
+				var a0 := TAU * k / 6.0
+				var a1 := TAU * (k + 1) / 6.0
+				var top := pc + Vector3(0, 1.15, 0)
+				P.face([top, pc + Vector3(cos(a1) * 0.9, 0.8, sin(a1) * 0.9), pc + Vector3(cos(a0) * 0.9, 0.8, sin(a0) * 0.9)], Vector3.UP, cloth)
+		4:
+			# a satellite dish clamped to the rail
+			var dq := C + u * 1.3 + o * 0.7 + Vector3(0, 0.25, 0)
+			Props.bar(P, dq - Vector3(0, 0.3, 0), dq, 0.02, Props.STEEL)
+			P.face([dq - u * 0.25 - Vector3(0, 0.2, 0), dq + u * 0.25 - Vector3(0, 0.2, 0), dq + u * 0.25 + Vector3(0, 0.3, 0) + o * 0.1, dq - u * 0.25 + Vector3(0, 0.3, 0) + o * 0.1], o + Vector3(0, 0.4, 0), City.col(0xe4e4e0))
+		5:
+			if snow_roofs:
+				# the Christmas star (julstjärna / joulutähti) glowing in the balcony door
+				var sq := C - o * 0.75 + Vector3(0, 0.9, 0)
+				A.WIN.box(sq.x - 0.22, sq.y - 0.22, sq.z - 0.22, sq.x + 0.22, sq.y + 0.22, sq.z + 0.22, Color(City.col(0xffd890), 1.0))
+			else:
+				Props.bike(P, C - o * 0.3 - Vector3(0, 1.0, 0), atan2(along.x, along.y), rr)
 
 ## Shop signs over the ground floor of town buildings that would have shops: the stone blocks
 ## of the old centre, the 1960s centrum, some of the tall wooden town houses. Now and then a blade
@@ -853,6 +930,34 @@ func _jetties(A, col: CityCollision) -> void:
 
 ## The river's water: a ribbon along the centre line at the water level, a little wider than the plan
 ## so the coarse banks never show a gap.
+## Boats tied up along the river banks in town: rowing boats, little motorboats, cabin boats; in
+## Åbo the big restaurant boats along the Aura too. Spaced from a hash of each spot.
+func _moored_boats(A) -> void:
+	var acc := 0.0
+	var next := 10.0
+	var big := 0
+	for k in range(1, river.size() - 1):
+		acc += river[k].distance_to(river[k - 1])
+		if acc < next: continue
+		next = acc + 11.0
+		var hs := absi(hash(Vector2i(int(river[k].x * 3.0), int(river[k].y * 3.0))))
+		var nrm := _normal_at(river, k)
+		var dir := (river[k + 1] - river[k - 1]).normalized()
+		for e: float in [-1.0, 1.0]:
+			var hk := absi(hash(Vector3i(hs, int(e), 3)))
+			var rr := Props.R.new(hk)
+			var make_big := area == "Åbo" and big < 4 and hk % 9 == 0 and RW > 18.0
+			if not make_big and hk % 10 > 3: continue
+			var off := RW * 0.5 - (3.2 if make_big else 1.6)
+			var q: Vector2 = river[k] + nrm * off * e
+			if not box.has_point(q): continue
+			var wy := water_y(river_s[k])
+			Props.boat(A.P, Vector3(q.x, wy, q.y), Vector3(dir.x, 0, dir.y) * (1.0 if hk % 2 else -1.0), rr, make_big)
+			if make_big:
+				big += 1
+				var sgn := Vector3(nrm.x, 0, nrm.y) * -e
+				Signs.add(Vector3(q.x, wy + 3.6, q.y) + Vector3(dir.x, 0, dir.y) * -0.5 + sgn * 1.4, Vector3.ZERO, sgn, 3.2, 0.8, Signs.pick(sign_set, hk), 0.8)
+
 func _river_mesh(A) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)

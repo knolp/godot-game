@@ -879,6 +879,24 @@ func _window(c: Vector3, n: Vector3, glass: Color, trim: Color) -> void:
 	var m0 := c - t * hw + n * 0.13
 	var m1 := c + t * hw + n * 0.15
 	WALL.box(minf(m0.x, m1.x), c.y - 0.04, minf(m0.z, m1.z), maxf(m0.x, m1.x), c.y + 0.04, maxf(m0.z, m1.z), trim)
+	# December in Finland: a candle bridge (kynttelikkö) on the sill or a paper star hanging in
+	# the window, glowing at night; and snow lying on the sill
+	var hs := absi(hash(Vector3i(int(c.x * 10.0), int(c.y * 10.0), int(c.z * 10.0))))
+	var lit := Color(_c(0xffd890), 1.0)
+	if hs % 3 == 0:
+		for k in 7:
+			var u := (k - 3) / 3.0
+			var lp := c + t * u * 0.4 + n * 0.17 + Vector3(0, -hh + 0.12 + (1.0 - u * u) * 0.22, 0)
+			WIN.box(lp.x - 0.025, lp.y, lp.z - 0.025, lp.x + 0.025, lp.y + 0.07, lp.z + 0.025, lit)
+		var b0 := c - t * 0.45 + n * 0.16
+		var b1 := c + t * 0.45 + n * 0.19
+		P.box(minf(b0.x, b1.x), c.y - hh + 0.02, minf(b0.z, b1.z), maxf(b0.x, b1.x), c.y - hh + 0.1, maxf(b0.z, b1.z), _c(0x2a2a2a))
+	elif hs % 3 == 1:
+		var sq := c + n * 0.18 + Vector3(0, 0.15, 0)
+		WIN.box(sq.x - 0.16, sq.y - 0.16, sq.z - 0.16, sq.x + 0.16, sq.y + 0.16, sq.z + 0.16, lit)
+	var s0 := c - t * (hw + 0.14) + n * 0.02
+	var s1 := c + t * (hw + 0.14) + n * 0.3
+	P.box(minf(s0.x, s1.x), c.y - hh - 0.16, minf(s0.z, s1.z), maxf(s0.x, s1.x), c.y - hh - 0.08, maxf(s0.z, s1.z), _c(0xeef3f6))
 
 func _town() -> void:
 	var palette := [0x8b2b22, 0x8b2b22, 0x9a3324, 0xd6b25c, 0xe6e1d4, 0x9db7c8, 0x7f8f74]

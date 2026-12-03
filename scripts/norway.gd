@@ -577,6 +577,44 @@ func _details() -> void:
 	var G := GeoBuilder.new()
 	_furnish(B, G)
 	Props.commit(B, root, G)
+	_direction_signs()
+
+## Blue direction signs near both ends of the country roads: the place at the other end and how
+## far it is, as you set off down the road.
+func _direction_signs() -> void:
+	var n := 0
+	for r in roads:
+		if r.kind == "street" or r.kind == "track": continue
+		var pts: PackedVector2Array = r.pts
+		var L := 0.0
+		for k in range(1, pts.size()): L += pts[k].distance_to(pts[k - 1])
+		if L < 400.0: continue
+		for end in [0, 1]:
+			var far_pt: Vector2 = pts[pts.size() - 1] if end == 0 else pts[0]
+			var best := ""
+			var bd := 600.0
+			for pl in places:
+				var d := Vector2(pl[1], pl[2]).distance_to(far_pt)
+				if d < bd and not str(pl[0]).begins_with("Fyrisstad ") and str(pl[0]).length() < 16:
+					bd = d; best = pl[0]
+			if best == "": continue
+			# 25 m in from this end, on the right-hand side for traffic heading away
+			var acc := 0.0
+			var k := 0
+			var idxs := range(pts.size()) if end == 0 else range(pts.size() - 1, -1, -1)
+			var prev: Vector2 = pts[idxs[0]]
+			for i in idxs:
+				acc += pts[i].distance_to(prev); prev = pts[i]; k = i
+				if acc > 25.0: break
+			var nxt: int = clampi(k + (1 if end == 0 else -1), 0, pts.size() - 1)
+			var dir := (pts[nxt] - pts[k]).normalized()
+			if dir.length() < 0.5: continue
+			var q: Vector2 = pts[k] + Vector2(-dir.y, dir.x) * (r.w + 2.0)
+			if mask_at(q.x, q.y) & M_ROAD or col.hits(q.x, q.y, terrain(q.x, q.y) + 1.0, 0.5): continue
+			var km := ("%.1f" % maxf(0.1, (L - 25.0) / 1000.0)).replace(".", ",")
+			_sign(q, "%s %s" % [best, km], Color("1d4f9c"), atan2(dir.x, dir.y))
+			n += 1
+	print("  %s: %d direction signs" % [root.name, n])
 
 ## Bins, benches, bike racks, electricity cabinets and bollards along the streets of the villages
 ## and towns (snow heaps and snowmen where it is winter).

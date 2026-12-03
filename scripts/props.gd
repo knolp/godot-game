@@ -793,3 +793,44 @@ static func street_lamp(B: GeoBuilder, G: GeoBuilder, p: Vector3, to_street: Vec
 	var r := 5.5
 	var y := p.y + 0.3
 	POOLS.quad(Vector3(head.x - r, y, head.z + r), Vector3(head.x + r, y, head.z + r), Vector3(head.x + r, y, head.z - r), Vector3(head.x - r, y, head.z - r), Vector3.UP, 0, 0, 1, 1, Color.WHITE)
+
+## A small boat afloat at p (water level), bow toward dir: a rowing boat, a little motorboat with a
+## windscreen, or a cabin boat. Moored, so it sits still.
+static func boat(B: GeoBuilder, p: Vector3, dir: Vector3, r: R, big := false) -> void:
+	var f := dir.normalized()
+	var s := Vector3(f.z, 0, -f.x)
+	var kind := r.i(3) if not big else 3
+	var L: float = [2.1, 2.8, 3.8, 9.0][kind]
+	var Wd: float = [0.7, 0.95, 1.25, 2.6][kind]
+	var hull: Color = r.pick([lin(0xf2f0ea), lin(0xf2f0ea), lin(0x2a4a6a), lin(0x8a2a22), lin(0x3a6a4a), lin(0xd8d0b8)])
+	var top := 0.35 if kind < 3 else 1.1
+	var bot := -0.25
+	var stern := p - f * L * 0.5
+	var bow := p + f * L * 0.5
+	var pts := [stern - s * Wd * 0.85, p - s * Wd, bow - s * Wd * 0.3, bow + f * 0.15, bow + s * Wd * 0.3, p + s * Wd, stern + s * Wd * 0.85]
+	for k in pts.size():
+		var a: Vector3 = pts[k]
+		var b: Vector3 = pts[(k + 1) % pts.size()]
+		var out := ((a + b) * 0.5 - p).normalized()
+		B.face([a + Vector3(0, bot, 0) + (p - a) * 0.25, b + Vector3(0, bot, 0) + (p - b) * 0.25, b + Vector3(0, top, 0), a + Vector3(0, top, 0)], out, hull)
+	# the deck (or the bottom boards in a rowing boat), a stripe along the gunwale
+	var deck := []
+	for q in pts: deck.append(q + Vector3(0, top - (0.25 if kind == 0 else 0.02), 0))
+	B.face(deck, Vector3.UP, lin(0x9a7a50) if kind == 0 else lin(0xe8e4dc))
+	match kind:
+		0:
+			_obox(B, p + Vector3(0, 0.2, 0), s * Wd * 0.85, f * 0.12, 0.02, lin(0x8a6a48))
+		1:
+			_obox(B, p + f * 0.3 + Vector3(0, top + 0.18, 0), s * Wd * 0.7, f * 0.03, 0.18, Color(lin(0x6a8a9a)))
+			_obox(B, stern + f * 0.1 + Vector3(0, top + 0.05, 0), s * 0.15, f * 0.12, 0.3, BLACK)
+		2:
+			_obox(B, p - f * 0.2 + Vector3(0, top + 0.55, 0), s * Wd * 0.7, f * L * 0.22, 0.55, lin(0xf2f0ea))
+			_obox(B, p - f * 0.2 + s * Wd * 0.71 + Vector3(0, top + 0.7, 0), s * 0.02, f * L * 0.18, 0.18, lin(0x2a3a4a))
+			_obox(B, p - f * 0.2 - s * Wd * 0.71 + Vector3(0, top + 0.7, 0), s * 0.02, f * L * 0.18, 0.18, lin(0x2a3a4a))
+		3:
+			# a restaurant boat: a long saloon with windows, a mast with flags
+			_obox(B, p - f * 0.5 + Vector3(0, top + 1.1, 0), s * Wd * 0.8, f * L * 0.32, 1.1, lin(0xf2f0ea))
+			for e: float in [-1.0, 1.0]:
+				_obox(B, p - f * 0.5 + s * e * Wd * 0.81 + Vector3(0, top + 1.3, 0), s * 0.02, f * L * 0.28, 0.4, lin(0x2a3a4a))
+			_obox(B, p - f * 0.5 + Vector3(0, top + 2.25, 0), s * Wd * 0.9, f * L * 0.36, 0.05, lin(0x2a4a6a))
+			bar(B, p + f * L * 0.2 + Vector3(0, top, 0), p + f * L * 0.2 + Vector3(0, top + 5.0, 0), 0.05, lin(0xd8d4cc))

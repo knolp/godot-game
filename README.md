@@ -557,6 +557,18 @@ The landscape aims at a photo look rather than flat colour:
 - **Parks and beaches:** Gränbyparken gets benches, bins, picnic tables and a playground (swings,
   slide, sandpit, a spring rocker); Sunnerstabadet gets beach umbrellas, towels, cool boxes and
   lifebuoys. Fallen mossy logs and old stumps lie in the Norwegian and Småland woods.
+- **People** (`scripts/people.gd`, `shaders/people.gdshader`): pedestrians on the pavements of
+  Midtown, Fyrisstad, Åbo and the villages, across the squares, parks and the beach and along the
+  island paths, and cyclists on the town streets. Up to 240 near the camera, each in their own
+  clothes (hats and gloves in Finland), walking at their own pace; the legs and arms swing in the
+  shader. They are ghosts: no collision.
+- **Windows and balconies:** the town buildings of Fyrisstad and Åbo get sills and curtains, and in
+  Åbo candle bridges glowing in the lit windows. Finnish village windows get candle bridges or a
+  paper star and snow on the sills. Balconies on the blocks of flats have washing on a rack,
+  flower boxes, a parasol, a satellite dish, a bike, or the Christmas star in Åbo.
+- **Rivers:** rowing boats, little motorboats and cabin boats moored along Fyrisån and the Aura,
+  and the big restaurant boats with their signs in Åbo.
+- **Direction signs** near both ends of the country roads: the place at the other end and how far.
 - Everything is placed from hashes of its own spot, never the regions' shared random streams, so
   none of it moved anything that was already in the world.
 
@@ -667,6 +679,8 @@ shaders/post.gdshader   the camera look over the 3D view
 tools/flora/make_textures.py paints assets/flora/foliage.png and bark.png
 scripts/props.gd        garden and roadside props (grills, trampolines, bikes, bales...)
 scripts/signs.gd        shop and road signs from one atlas
+scripts/people.gd       pedestrians and cyclists round the camera
+shaders/people.gdshader their walk and their clothes
 shaders/sign.gdshader   the signs (lit at night)
 tools/signs/make_signs.py paints assets/signs/signs.png and data/signs.json
 shaders/attitude.gdshader    the attitude indicator's moving horizon
