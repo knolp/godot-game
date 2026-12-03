@@ -146,6 +146,10 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 ## The farmland of Skåne gets its silage bales: rows of white-wrapped "tractor eggs" at the edges of
 ## the fields, from a hash of the spot (nothing else moves).
 func _details() -> void:
+	var F := GeoBuilder.new()
+	var G := GeoBuilder.new()
+	_furnish(F, G)
+	Props.commit(F, root, G)
 	var B := GeoBuilder.new()
 	var n := 0
 	var z := 1800.0
@@ -423,6 +427,12 @@ func _shop(p: Vector2) -> void:
 	A._label("LANTHANDEL", Vector3(p.x - 2, y + 3.0, p.y + 4.65), 0.8, Color("1a5a32"), 0.0, 5).outline_modulate = Color("f4f0e0")
 	col.add_box(p.x - 8, p.y - 4.5, p.x + 8, p.y + 4.5, y - 1, y + 6)
 	Props.shop_front(A.P, Vector3(p.x, y, p.y + 4.5), Vector3(1, 0, 0), Vector3(0, 0, 1), hash(p), "sweden", Callable(self, "terrain"))
+	# the village recycling station round the side of the shop
+	var rc := Vector3(p.x + 15.0, 0, p.y + 1.0)
+	rc.y = terrain(rc.x, rc.z)
+	if not col.hits(rc.x, rc.z, rc.y + 1.0, 2.0) and not mask_at(rc.x, rc.z) & M_ROAD:
+		Props.recycling(A.P, rc, 0.0)
+		col.add_box(rc.x - 5.8, rc.z - 1.0, rc.x + 5.8, rc.z + 1.0, rc.y, rc.y + 2.0)
 	places.append(["Lanthandeln", p.x, p.y, 20.0, "Ekeby"])
 
 ## A low dry-stone wall (stenmur) between a and b.

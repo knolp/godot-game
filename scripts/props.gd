@@ -9,6 +9,32 @@ class_name Props
 ## so adding props moves nothing else in the world.
 
 const BLACK := Color(0.02, 0.02, 0.022)
+static var lit_mats: Array = []
+static var lamps_made := 0      # the glowing-glass materials made by commit (lit at night)
+
+static var POOLS := GeoBuilder.new()  # pools of lamplight on the ground under the street lamps
+static var pool_mat: StandardMaterial3D
+
+static func set_night(n: float) -> void:
+	for m in lit_mats: m.set_shader_parameter("night", n)
+	if pool_mat: pool_mat.albedo_color = Color(1, 1, 1, n * 0.9)
+
+## The light pools, as one mesh (call once at the end).
+static func finish_pools(root: Node3D) -> void:
+	if POOLS.p.is_empty(): return
+	pool_mat = StandardMaterial3D.new()
+	pool_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pool_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	pool_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pool_mat.disable_fog = true
+	pool_mat.albedo_texture = CityTextures.pool()
+	pool_mat.albedo_color = Color(1, 1, 1, 0)
+	pool_mat.render_priority = 2
+	var mi := MeshInstance3D.new()
+	mi.mesh = POOLS.to_mesh()
+	mi.material_override = pool_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
 const STEEL := Color(0.42, 0.43, 0.45)
 
 ## A tiny deterministic random stream for one yard.
@@ -467,3 +493,303 @@ static func market(B: GeoBuilder, c: Vector2, u: Vector2, n: Vector2, lu: float,
 			var gy: float = ground.call(q.x, q.y)
 			bar(B, Vector3(q.x, gy, q.y), Vector3(q.x, gy + 4.2, q.y), 0.06, lin(0x2a2c2e))
 			cyl(B, Vector3(q.x, gy + 4.2, q.y), 0.22, 0.45, lin(0x2a2c2e), 6)
+
+# ---------- street furniture ----------
+## A litter bin on a post (the green Swedish park bin), or a round street bin.
+static func bin(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	if r.f() < 0.6:
+		bar(B, p, p + Vector3(0, 1.0, 0), 0.035, lin(0x2a3a30))
+		_obox(B, p + f * 0.2 + Vector3(0, 0.78, 0), s * 0.2, f * 0.16, 0.25, lin(0x2e4a36))
+		_obox(B, p + f * 0.2 + Vector3(0, 1.05, 0), s * 0.21, f * 0.17, 0.02, lin(0x1e2a22))
+	else:
+		cyl(B, p, 0.26, 0.85, lin(0x3a3d40), 10)
+		cyl(B, p + Vector3(0, 0.85, 0), 0.28, 0.06, lin(0x2a2c2e), 10)
+
+## The grey electricity cabinet (elskåp) that stands on every street corner.
+static func utility_box(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var c: Color = r.pick([lin(0x8a8d88), lin(0x9aa098), lin(0x5a6a5a)])
+	_obox(B, p + Vector3(0, 0.6, 0), s * 0.45, f * 0.22, 0.6, c)
+	_obox(B, p + Vector3(0, 1.23, 0), s * 0.48, f * 0.25, 0.03, c.darkened(0.2))
+	# a sticker or two
+	var st := p + f * 0.225 + Vector3(0, 0.8, 0)
+	B.face([st - s * 0.1, st + s * 0.05, st + s * 0.05 + Vector3(0, 0.12, 0), st - s * 0.1 + Vector3(0, 0.12, 0)], f, r.pick([lin(0xe8c030), lin(0xf2f0ea), lin(0xd84a3a)]))
+
+static func bollards(B: GeoBuilder, p: Vector3, along: Vector3) -> void:
+	for k in 3:
+		var q := p + along * (k - 1) * 1.4
+		cyl(B, q, 0.1, 0.8, lin(0x3a3d40), 8)
+		cyl(B, q + Vector3(0, 0.62, 0), 0.105, 0.06, lin(0xe8e4dc), 8)
+
+static func bench(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	_obox(B, p + Vector3(0, 0.45, 0), s * 0.85, f * 0.22, 0.03, lin(0x8a6a48))
+	_obox(B, p + Vector3(0, 0.78, 0) - f * 0.22, s * 0.85, f * 0.03, 0.18, lin(0x8a6a48))
+	for e: float in [-0.7, 0.7]:
+		bar(B, p + s * e, p + s * e + Vector3(0, 0.45, 0), 0.03, BLACK)
+		bar(B, p + s * e - f * 0.22, p + s * e - f * 0.22 + Vector3(0, 0.95, 0), 0.025, BLACK)
+
+static func snow_pile(B: GeoBuilder, p: Vector3, along: Vector3, r: R) -> void:
+	var n := Vector3(-along.z, 0, along.x)
+	var white := lin(0xe8eef2)
+	for k in 3:
+		var c := p + along * (k - 1) * (1.0 + r.f() * 0.6)
+		var hw := 0.7 + r.f() * 0.5
+		var h := 0.5 + r.f() * 0.6
+		B.face([c - along * hw - n * 0.6, c + along * hw - n * 0.6, c + along * hw * 0.6 + Vector3(0, h, 0), c - along * hw * 0.6 + Vector3(0, h, 0)], -n + Vector3(0, 0.7, 0), white)
+		B.face([c + along * hw + n * 0.6, c - along * hw + n * 0.6, c - along * hw * 0.6 + Vector3(0, h, 0), c + along * hw * 0.6 + Vector3(0, h, 0)], n + Vector3(0, 0.7, 0), white)
+
+static func snowman(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var white := lin(0xf2f6f8)
+	cyl(B, p, 0.42, 0.62, white, 10)
+	cyl(B, p + Vector3(0, 0.6, 0), 0.3, 0.46, white, 10)
+	cyl(B, p + Vector3(0, 1.04, 0), 0.2, 0.34, white, 10)
+	B.box(p.x + f.x * 0.2 - 0.03, p.y + 1.18, p.z + f.z * 0.2 - 0.03, p.x + f.x * 0.36 + 0.03, p.y + 1.22, p.z + f.z * 0.36 + 0.03, lin(0xe86a10))
+	cyl(B, p + Vector3(0, 1.36, 0), 0.17, 0.2, lin(0x2a2a2a), 8)
+	bar(B, p + Vector3(0, 0.85, 0) - Vector3(f.z, 0, -f.x) * 0.25, p + Vector3(0, 1.1, 0) - Vector3(f.z, 0, -f.x) * 0.7, 0.015, lin(0x5a4030))
+
+## A bus stop: the shelter with a bench inside, the green-and-yellow stop sign, a bin.
+static func bus_stop(B: GeoBuilder, glass: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))       # toward the road
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var steel := lin(0x4a4e52)
+	for e: Vector2 in [Vector2(-1.4, -0.7), Vector2(1.4, -0.7), Vector2(-1.4, 0.6), Vector2(1.4, 0.6)]:
+		bar(B, p + s * e.x + f * e.y, p + s * e.x + f * e.y + Vector3(0, 2.3, 0), 0.035, steel)
+	_obox(B, p + Vector3(0, 2.33, 0), s * 1.55, f * 0.85, 0.04, steel)
+	# glass back and sides
+	var back := p - f * 0.7
+	glass.face([back - s * 1.4 + Vector3(0, 0.2, 0), back + s * 1.4 + Vector3(0, 0.2, 0), back + s * 1.4 + Vector3(0, 2.2, 0), back - s * 1.4 + Vector3(0, 2.2, 0)], f, Color(lin(0x9ab0b8), 0.0))
+	for e: float in [-1.4, 1.4]:
+		var sd := p + s * e
+		glass.face([sd - f * 0.7 + Vector3(0, 0.2, 0), sd + f * 0.2 + Vector3(0, 0.2, 0), sd + f * 0.2 + Vector3(0, 2.2, 0), sd - f * 0.7 + Vector3(0, 2.2, 0)], s * e, Color(lin(0x9ab0b8), 0.0))
+	bench(B, p - f * 0.45, yaw)
+	# the stop sign on its post, by the kerb
+	var sp := p + f * 1.0 + s * 2.0
+	bar(B, sp, sp + Vector3(0, 2.6, 0), 0.03, lin(0x8a8d90))
+	_obox(B, sp + Vector3(0, 2.3, 0) + f * 0.03, Vector3(f.z, 0, -f.x) * 0.25, f * 0.02, 0.25, lin(0xe8c030))
+	_obox(B, sp + Vector3(0, 2.3, 0) + f * 0.035, Vector3(f.z, 0, -f.x) * 0.2, f * 0.02, 0.2, lin(0x2a7a4a))
+	bin(B, p + s * 2.2 - f * 0.3, yaw, R.new(int(p.x * 7 + p.z)))
+
+## A recycling station (återvinningsstation): a row of big containers, each its own colour.
+static func recycling(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var cols := [0x2a6a3a, 0xe8e4dc, 0x2a5aa8, 0xd8b030, 0x8a5a3a, 0x5a5d61]
+	for k in cols.size():
+		var c := p + s * (k - 2.5) * 1.9
+		_obox(B, c + Vector3(0, 0.9, 0), s * 0.85, f * 0.8, 0.9, lin(cols[k]))
+		_obox(B, c + Vector3(0, 1.85, 0), s * 0.8, f * 0.75, 0.06, lin(cols[k]).darkened(0.25))
+		# the round chute on the front
+		cyl(B, c + f * 0.81 + Vector3(0, 1.25, 0), 0.16, 0.02, BLACK, 8, false)
+		B.face([c + f * 0.805 - s * 0.16 + Vector3(0, 1.1, 0), c + f * 0.805 + s * 0.16 + Vector3(0, 1.1, 0), c + f * 0.805 + s * 0.16 + Vector3(0, 1.42, 0), c - f * 0.0 + f * 0.805 - s * 0.16 + Vector3(0, 1.42, 0)], f, BLACK)
+
+static func picnic_table(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var wood := lin(0x8a6a48)
+	_obox(B, p + Vector3(0, 0.75, 0), s * 0.9, f * 0.38, 0.03, wood)
+	for e: float in [-0.65, 0.65]:
+		_obox(B, p + f * e + Vector3(0, 0.45, 0), s * 0.9, f * 0.13, 0.025, wood)
+	for e: float in [-0.7, 0.7]:
+		bar(B, p + s * e - f * 0.65, p + s * e + f * 0.25 + Vector3(0, 0.75, 0), 0.04, wood)
+		bar(B, p + s * e + f * 0.65, p + s * e - f * 0.25 + Vector3(0, 0.75, 0), 0.04, wood)
+
+## A builder's skip (container) with rubble in it, and traffic cones round a hole in the road.
+static func skip(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var c: Color = r.pick([lin(0xd86a1a), lin(0x2a5aa8), lin(0x3a6a3a)])
+	_obox(B, p + Vector3(0, 0.6, 0), s * 1.9, f * 0.9, 0.6, c)
+	_obox(B, p + Vector3(0, 1.1, 0), s * 1.6, f * 0.7, 0.12, lin(0x7a6e60))
+	for k in 4:
+		var q := p + s * (r.f() - 0.5) * 2.6 + f * (r.f() - 0.5) * 1.0 + Vector3(0, 1.25, 0)
+		B.box(q.x - 0.25, q.y - 0.1, q.z - 0.15, q.x + 0.25, q.y + 0.15, q.z + 0.15, r.pick([lin(0x9a7a50), lin(0xa8a8a0), lin(0x6a4a30)]))
+
+static func cone(B: GeoBuilder, p: Vector3) -> void:
+	B.box(p.x - 0.2, p.y, p.z - 0.2, p.x + 0.2, p.y + 0.04, p.z + 0.2, BLACK)
+	cyl(B, p, 0.14, 0.7, lin(0xe8601a), 6)
+	cyl(B, p + Vector3(0, 0.3, 0), 0.142, 0.12, lin(0xf2f2ee), 6, false)
+
+## Street furniture along streets: bins, benches, bike racks, electricity cabinets, bollards; in
+## winter, ploughed snow heaps and the odd snowman. roads are dicts with pts and w; take(r) picks
+## the ones that are streets; blocked(q) keeps things off buildings and other roads.
+static func street_furniture(B: GeoBuilder, col: CityCollision, roads: Array, take: Callable, ground: Callable, blocked: Callable, winter: bool, G: GeoBuilder = null) -> int:
+	var n := 0
+	for rd in roads:
+		if not take.call(rd): continue
+		var pts: PackedVector2Array = rd.pts
+		var w: float = rd.w
+		var acc := 0.0
+		var next := 15.0
+		# street lamps every 30 m, alternating sides
+		if G:
+			var la := 0.0
+			var ln := 8.0
+			var flip := 1.0
+			for k in range(1, pts.size() - 1):
+				la += pts[k].distance_to(pts[k - 1])
+				if la < ln: continue
+				ln = la + 30.0
+				flip = -flip
+				var dir0 := (pts[k + 1] - pts[k - 1]).normalized()
+				var nr := Vector2(-dir0.y, dir0.x) * flip
+				var q: Vector2 = pts[k] + nr * (w + 1.1)
+				if blocked.call(q): continue
+				var gy: float = ground.call(q.x, q.y)
+				street_lamp(B, G, Vector3(q.x, gy, q.y), Vector3(-nr.x, 0, -nr.y))
+				lamps_made += 1
+				col.add_circle(q.x, q.y, 0.12, gy, gy + 5.0)
+		for k in range(1, pts.size() - 1):
+			acc += pts[k].distance_to(pts[k - 1])
+			if acc < next: continue
+			var hs := absi(hash(Vector2i(int(pts[k].x * 3.0), int(pts[k].y * 3.0))))
+			next = acc + 26.0 + float(hs % 24)
+			var dir := (pts[k + 1] - pts[k - 1]).normalized()
+			var side := 1.0 if hs % 2 == 0 else -1.0
+			var nrm := Vector2(-dir.y, dir.x) * side
+			var q: Vector2 = pts[k] + nrm * (w + 1.3)
+			if blocked.call(q) or blocked.call(q + nrm * 0.8): continue
+			var gy: float = ground.call(q.x, q.y)
+			var p := Vector3(q.x, gy, q.y)
+			var face := atan2(-nrm.x, -nrm.y)            # facing the street
+			var along := Vector3(dir.x, 0, dir.y)
+			var r := R.new(hs)
+			var roll := r.f()
+			if winter and roll < 0.35:
+				snow_pile(B, p + Vector3(nrm.x, 0, nrm.y) * 0.4, along, r)
+				if r.f() < 0.25: snowman(B, p + Vector3(nrm.x, 0, nrm.y) * 2.2 + along * 2.0, face)
+			elif roll < 0.6:
+				bin(B, p, face, r)
+				col.add_circle(q.x, q.y, 0.25, gy, gy + 1.1)
+				if r.f() < 0.4:
+					bench(B, p + along * 1.4, face)
+					col.add_circle(q.x + dir.x * 1.4, q.y + dir.y * 1.4, 0.6, gy, gy + 0.9)
+			elif roll < 0.75:
+				utility_box(B, p, face, r)
+				col.add_circle(q.x, q.y, 0.45, gy, gy + 1.3)
+			elif roll < 0.88 and not winter:
+				for j in 4:
+					ring(B, p + along * (j - 1.5) * 0.65 + Vector3(0, 0.36, 0), Vector3(nrm.x, 0, nrm.y), Vector3.UP, 0.34, 0.016, STEEL, 8)
+				for j in 1 + r.i(3):
+					bike(B, p + along * (r.i(4) - 1.5) * 0.65, face + PI / 2, r)
+			elif roll < 0.95:
+				bollards(B, p, along)
+			else:
+				skip(B, p + Vector3(nrm.x, 0, nrm.y) * 1.2, atan2(dir.x, dir.y) + PI / 2, r)
+				col.add_circle(q.x + nrm.x * 1.2, q.y + nrm.y * 1.2, 1.2, gy, gy + 1.3)
+				for j in 3: cone(B, p - along * (2.6 + j * 0.9) - Vector3(nrm.x, 0, nrm.y) * 0.6)
+			n += 1
+	return n
+
+## Adds the props in B (and the glass in G, if any) to root as meshes with the city material.
+static func commit(B: GeoBuilder, root: Node3D, G: GeoBuilder = null) -> void:
+	if not B.p.is_empty():
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/city.gdshader")
+		mat.set_shader_parameter("grime_mode", 2)
+		var mi := MeshInstance3D.new()
+		mi.mesh = B.to_mesh()
+		mi.material_override = mat
+		root.add_child(mi)
+	if G and not G.p.is_empty():
+		var gm := ShaderMaterial.new()
+		gm.shader = preload("res://shaders/lit_window.gdshader")
+		lit_mats.append(gm)
+		var gi := MeshInstance3D.new()
+		gi.mesh = G.to_mesh()
+		gi.material_override = gm
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(gi)
+
+## A playground: swings, a sandpit, a slide, a springy rocker, a bench for the parents.
+static func playground(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	swing(B, p - s * 3.0, yaw)
+	sandpit(B, p + s * 2.5 + f * 1.5, yaw, r)
+	# the slide: a little tower with a ladder and a chute
+	var t := p + f * -2.5 + s * 1.0
+	for e: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+		bar(B, t + s * e.x + f * e.y, t + s * e.x + f * e.y + Vector3(0, 2.4, 0), 0.04, lin(0x3a6a3a))
+	_obox(B, t + Vector3(0, 1.4, 0), s * 0.55, f * 0.55, 0.04, lin(0x8a6a48))
+	B.pyramid(t.x, t.z, 0.7, t.y + 2.4, 0.7, lin(0xc83a2a))
+	var c0 := t + f * 0.55 + Vector3(0, 1.4, 0)
+	var c1 := t + f * 2.6 + Vector3(0, 0.25, 0)
+	B.face([c0 - s * 0.25, c0 + s * 0.25, c1 + s * 0.25, c1 - s * 0.25], Vector3.UP + f, lin(0xe8c020))
+	bar(B, t - f * 0.55, t - f * 1.2 + Vector3(0, 1.4, 0), 0.03, lin(0x8a6a48))
+	# a spring rocker shaped (roughly) like a horse
+	var h := p + s * 0.5 + f * 2.5
+	cyl(B, h, 0.06, 0.35, lin(0x3a3d40), 6)
+	_obox(B, h + Vector3(0, 0.5, 0), f * 0.4, s * 0.12, 0.12, r.pick([lin(0xe83a2a), lin(0x2a7ad8), lin(0xe8c020)]))
+	_obox(B, h + f * 0.35 + Vector3(0, 0.75, 0), f * 0.12, s * 0.1, 0.18, r.pick([lin(0xe83a2a), lin(0x2a7ad8), lin(0xe8c020)]))
+	bench(B, p - f * 4.5, yaw)
+
+## A beach umbrella with a towel and a cool box under it.
+static func beach_spot(B: GeoBuilder, p: Vector3, r: R) -> void:
+	var cloth: Color = r.pick([lin(0xe8e2d0), lin(0x2f5a8a), lin(0xb83a2e), lin(0xe8a030), lin(0x3a8a8a)])
+	bar(B, p - Vector3(0, 0.3, 0), p + Vector3(0, 2.1, 0), 0.02, lin(0xd8d4cc))
+	var top := p + Vector3(0, 2.2, 0)
+	for k in 8:
+		var a0 := TAU * k / 8.0
+		var a1 := TAU * (k + 1) / 8.0
+		var e0 := p + Vector3(cos(a0) * 1.2, 1.8, sin(a0) * 1.2)
+		var e1 := p + Vector3(cos(a1) * 1.2, 1.8, sin(a1) * 1.2)
+		B.face([top, e1, e0], Vector3.UP, cloth if k % 2 == 0 else lin(0xf2f0ea))
+		B.face([top, e0, e1], Vector3.DOWN, (cloth if k % 2 == 0 else lin(0xf2f0ea)).darkened(0.3))
+	var yaw := r.f() * TAU
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var tw: Color = r.pick([lin(0xd84a6a), lin(0x2a8ad8), lin(0xe8d040), lin(0x5ab86a), lin(0xf2f0ea)])
+	var tp := p + f * 0.9 + Vector3(0, 0.03, 0)
+	B.face([tp - s * 0.45 - f * 0.9, tp + s * 0.45 - f * 0.9, tp + s * 0.45 + f * 0.9, tp - s * 0.45 + f * 0.9], Vector3.UP, tw)
+	if r.f() < 0.6: _obox(B, p - f * 0.6 + s * 0.6 + Vector3(0, 0.2, 0), s * 0.25, f * 0.18, 0.2, r.pick([lin(0x2a6ad8), lin(0xe83a2a)]))
+
+## The lifebuoy on its post (livboj), at every beach and jetty.
+static func lifebuoy(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	bar(B, p - Vector3(0, 0.3, 0), p + Vector3(0, 1.8, 0), 0.05, lin(0xe8e4dc))
+	_obox(B, p + f * 0.06 + Vector3(0, 1.5, 0), s * 0.35, f * 0.03, 0.3, lin(0xe8e4dc))
+	ring(B, p + f * 0.12 + Vector3(0, 1.45, 0), s, Vector3.UP, 0.24, 0.05, lin(0xe8601a), 10)
+
+## Spots for parked cars along streets, at the kerb (returned as [x, z, yaw] for CarFleet).
+static func kerb_parking(roads: Array, take: Callable, blocked: Callable, every := 38.0, chance := 0.45) -> Array:
+	var out := []
+	for rd in roads:
+		if not take.call(rd): continue
+		var pts: PackedVector2Array = rd.pts
+		var w: float = rd.w
+		var acc := 0.0
+		var next := 20.0
+		for k in range(1, pts.size() - 1):
+			acc += pts[k].distance_to(pts[k - 1])
+			if acc < next: continue
+			next = acc + every
+			var hs := absi(hash(Vector2i(int(pts[k].x * 5.0) + 7, int(pts[k].y * 5.0))))
+			if float(hs % 100) / 100.0 > chance: continue
+			var dir := (pts[k + 1] - pts[k - 1]).normalized()
+			var side := -1.0 if hs % 2 == 0 else 1.0
+			var q: Vector2 = pts[k] + Vector2(-dir.y, dir.x) * side * (w + 1.4)
+			if blocked.call(q) or blocked.call(q + dir * 2.4) or blocked.call(q - dir * 2.4): continue
+			out.append([q.x, q.y, atan2(dir.x, dir.y) + (PI if (hs / 3) % 2 == 0 else 0.0)])
+	return out
+
+
+## A town street lamp: a slim grey post curving out over the street, a lamp head that glows at night.
+static func street_lamp(B: GeoBuilder, G: GeoBuilder, p: Vector3, to_street: Vector3) -> void:
+	var grey := lin(0x5a5e62)
+	cyl(B, p - Vector3(0, 0.3, 0), 0.07, 5.6, grey, 6)
+	var top := p + Vector3(0, 5.3, 0)
+	var head := top + to_street * 1.7 + Vector3(0, 0.15, 0)
+	bar(B, top, top + to_street * 0.6 + Vector3(0, 0.25, 0), 0.04, grey)
+	bar(B, top + to_street * 0.6 + Vector3(0, 0.25, 0), head, 0.04, grey)
+	B.box(head.x - 0.28, head.y - 0.05, head.z - 0.28, head.x + 0.28, head.y + 0.08, head.z + 0.28, lin(0x2a2c2e))
+	G.box(head.x - 0.22, head.y - 0.1, head.z - 0.22, head.x + 0.22, head.y - 0.04, head.z + 0.22, Color(lin(0xfff0c8), 1.0))
+	var r := 5.5
+	var y := p.y + 0.3
+	POOLS.quad(Vector3(head.x - r, y, head.z + r), Vector3(head.x + r, y, head.z + r), Vector3(head.x + r, y, head.z - r), Vector3(head.x - r, y, head.z - r), Vector3.UP, 0, 0, 1, 1, Color.WHITE)

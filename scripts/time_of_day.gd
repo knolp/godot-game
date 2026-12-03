@@ -68,6 +68,7 @@ func step(dt: float, snap := false) -> void:
 	city.pool_mat.albedo_color = Color(1, 1, 1, lamp * 0.55)
 	fleet.set_lights(emis)
 	Signs.set_night(emis)
+	Props.set_night(emis)
 	if City.north: City.north.set_night(emis)
 	if City.arch: City.arch.set_night(emis)
 	if City.norway: City.norway.set_night(emis)

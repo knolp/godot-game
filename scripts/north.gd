@@ -181,6 +181,7 @@ func build() -> void:
 		town.build(self, col)
 		for p in town.places: places.append(p)
 	_forest()
+	_furnish()
 	window_mat = ShaderMaterial.new()
 	window_mat.shader = LIT_SHADER
 	_add(P.to_mesh(), _city_mat(0), true)
@@ -812,8 +813,51 @@ func _house_front(x: float, z: float, hx: float, hz: float, y: float, wh: float,
 		P.face([fl, fl + along * 1.6, fl + along * 1.6 - Vector3(0, 1.0, 0), fl - Vector3(0, 1.0, 0)], out, _c(0xf4f4f4))
 		P.face([fl + along * 0.45 + out * 0.005, fl + along * 0.75 + out * 0.005, fl + along * 0.75 - Vector3(0, 1.0, 0) + out * 0.005, fl + along * 0.45 - Vector3(0, 1.0, 0) + out * 0.005], out, _c(0x1d3f8a))
 		P.face([fl - Vector3(0, 0.38, 0) + out * 0.006, fl + along * 1.6 - Vector3(0, 0.38, 0) + out * 0.006, fl + along * 1.6 - Vector3(0, 0.62, 0) + out * 0.006, fl - Vector3(0, 0.62, 0) + out * 0.006], out, _c(0x1d3f8a))
+	# a snowman in the front yard of every fourth house, a sled left beside him
+	if hs % 4 == 1:
+		var sm := Vector3(x, 0, z) + out * (half + 4.0) + along * (side_half * 0.5)
+		sm.y = ground(sm.x, sm.z)
+		Props.snowman(P, sm, atan2(out.x, out.z))
+		P.box(sm.x + 0.8, sm.y, sm.z - 0.3, sm.x + 1.6, sm.y + 0.12, sm.z + 0.3, _c(0xd8302a))
 	# wood smoke from one chimney in three
 	if hs % 3 != 1: _smoke(Vector3(chx, y + wh + minf(hx, hz) * 0.75 + 1.0, z))
+
+## Bins, benches, electricity cabinets, bollards, snow heaps and snowmen along the streets of Åbo
+## and through Kuusijärvi, and a bus stop and a recycling station in the village.
+func _furnish() -> void:
+	var blocked := func(q: Vector2) -> bool:
+		if not contains(q.x, q.y) or mask_at(q.x, q.y) & (M_ROAD | M_PAD): return true
+		if town and (town.built_at(q.x, q.y) or town.keep_ground(q.x, q.y)): return true
+		var gy := ground(q.x, q.y)
+		if gy < 1.0 or absf(ground(q.x + 1.0, q.y) - gy) > 0.6: return true
+		return col.hits(q.x, q.y, gy + 0.6, 0.5)
+	var take := func(r) -> bool:
+		if r.get("street", false): return not r.get("path", false)
+		var pts: PackedVector2Array = r.pts
+		for k in range(0, pts.size(), 6):
+			if pts[k].distance_to(TOWN) < 140.0: return true
+		return false
+	var spots := Props.kerb_parking(roads, func(r): return r.get("street", false) and not r.get("path", false), blocked)
+	parked.append_array(spots)
+	var blocked0 := blocked
+	blocked = func(q: Vector2) -> bool:
+		for c in spots:
+			if Vector2(c[0], c[1]).distance_to(q) < 3.2: return true
+		return blocked0.call(q)
+	var n := Props.street_furniture(P, col, roads, func(r): return r.get("street", false) and not r.get("path", false), Callable(self, "ground"), blocked, true, WIN)
+	n += Props.street_furniture(P, col, roads, func(r): return take.call(r) and not r.get("street", false), Callable(self, "ground"), blocked, true)
+	print("  north: %d bits of street furniture" % n)
+	# the village bus stop on the main road, the recycling containers by the shop corner
+	var bs := Vector3(TOWN.x + 9.0, 0, TOWN.y - 60.0)
+	bs.y = ground(bs.x, bs.z)
+	if not blocked.call(Vector2(bs.x, bs.z)):
+		Props.bus_stop(P, WIN, bs, -PI / 2)
+		col.add_box(bs.x - 0.8, bs.z - 1.5, bs.x + 0.8, bs.z + 1.5, bs.y, bs.y + 2.4)
+	var rc := Vector3(TOWN.x - 14.0, 0, TOWN.y + 40.0)
+	rc.y = ground(rc.x, rc.z)
+	if not blocked.call(Vector2(rc.x, rc.z)):
+		Props.recycling(P, rc, PI / 2)
+		col.add_box(rc.x - 1.0, rc.z - 5.8, rc.x + 1.0, rc.z + 5.8, rc.y, rc.y + 2.0)
 
 ## A strip of ploughed snow (darker, packed) from a to b at height y.
 func DEC_ROAD(a: Vector2, b: Vector2, hw: float, y: float) -> void:

@@ -143,6 +143,7 @@ func _ready() -> void:
 	train.setup(col, rail)
 	train.toast.connect(hud.show_toast)
 	Signs.finish(self)
+	Props.finish_pools(self)
 	var t1 := Time.get_ticks_msec()
 	var map_img := _world_map_image()
 	hud.map.tex = ImageTexture.create_from_image(map_img)

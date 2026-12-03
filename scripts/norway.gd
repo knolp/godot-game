@@ -570,9 +570,36 @@ func _rail() -> void:
 		var c: Vector2 = st.a + st.u * st.len * 0.5
 		if contains(c.x, c.y): places.append([Railway.PLACE_NAMES.get(st.name, st.name), c.x, c.y, 110.0, "Järnvägsstation" if st.area != "Norge" else "Jernbanestasjon"])
 
-## Small things added last, from their own random numbers (a region overrides this).
+## Small things added last, from their own random numbers (a region overrides this and calls
+## _furnish too).
 func _details() -> void:
-	pass
+	var B := GeoBuilder.new()
+	var G := GeoBuilder.new()
+	_furnish(B, G)
+	Props.commit(B, root, G)
+
+## Bins, benches, bike racks, electricity cabinets and bollards along the streets of the villages
+## and towns (snow heaps and snowmen where it is winter).
+func _furnish(B: GeoBuilder, G: GeoBuilder = null) -> void:
+	var town_ref = get("town")
+	var blocked := func(q: Vector2) -> bool:
+		if not contains(q.x, q.y) or mask_at(q.x, q.y) & M_ROAD: return true
+		if not lake_at(q.x, q.y).is_empty(): return true
+		if town_ref and (town_ref.built_at(q.x, q.y) or town_ref.keep_ground(q.x, q.y)): return true
+		var gy := terrain(q.x, q.y)
+		if gy < 1.0 or absf(terrain(q.x + 1.0, q.y) - gy) > 0.6: return true
+		return col.hits(q.x, q.y, gy + 0.6, 0.5)
+	var take := func(r): return r.kind == "street"
+	# cars parked along the kerbs first (so the bins keep clear of them)
+	var spots := Props.kerb_parking(roads, take, blocked)
+	parked.append_array(spots)
+	var blocked0 := blocked
+	blocked = func(q: Vector2) -> bool:
+		for c in spots:
+			if Vector2(c[0], c[1]).distance_to(q) < 3.2: return true
+		return blocked0.call(q)
+	var n := Props.street_furniture(B, col, roads, take, Callable(self, "terrain"), blocked, false, G)
+	print("  %s: %d bits of street furniture, %d lamps so far" % [root.name, n, Props.lamps_made])
 
 ## How thickly the woods grow here, 0..1, as the planter sees it (no random draws). The terrain
 ## shader paints the canopy from it where the trees themselves are too far off to draw, and the
@@ -1059,6 +1086,10 @@ func _thicket(list: Array, px: float, pz: float, kind: String, dens: float) -> i
 		var kk := kind if (hh / 17) % 4 != 0 else ("birch" if kind != "birch" else "spruce")
 		list.append([kk, Vector3(q.x, h, q.y), s])
 		col.add_circle(q.x, q.y, 0.3 * s, h - 1, h + 10 * s)
+		# a fallen log or an old stump now and then, mossy, on the forest floor
+		if (hh / 31) % 7 == 0:
+			var lq := Vector2(q.x - 2.0, q.y + 1.5)
+			list.append(["log" if (hh / 37) % 2 == 0 else "stump", Vector3(lq.x, terrain(lq.x, lq.y), lq.y), 0.8 + float((hh / 41) % 40) / 50.0])
 		# undergrowth between the trunks
 		if (hh / 23) % 3 == 0: list.append(["shrub", Vector3(q.x + 1.5, terrain(q.x + 1.5, q.y - 1.0), q.y - 1.0), 0.6 + float((hh / 29) % 50) / 80.0])
 		n += 1
@@ -1266,6 +1297,8 @@ func _street_lamps(road: String, s0: float, s1: float, spacing: float, side := 1
 		A.P.box(minf(q.x, arm.x) - 0.05, y + 6.1, minf(q.y, arm.y) - 0.05, maxf(q.x, arm.x) + 0.05, y + 6.2, maxf(q.y, arm.y) + 0.05, City.col(0x6a6e72))
 		A.P.box(arm.x - 0.3, y + 5.95, arm.y - 0.18, arm.x + 0.3, y + 6.12, arm.y + 0.18, City.col(0x3a3d40))
 		A.WIN.box(arm.x - 0.24, y + 5.9, arm.y - 0.13, arm.x + 0.24, y + 5.96, arm.y + 0.13, Color(City.col(0xfff0c8), 1.0))
+		var py := terrain(arm.x, arm.y) + 0.3
+		Props.POOLS.quad(Vector3(arm.x - 6, py, arm.y + 6), Vector3(arm.x + 6, py, arm.y + 6), Vector3(arm.x + 6, py, arm.y - 6), Vector3(arm.x - 6, py, arm.y - 6), Vector3.UP, 0, 0, 1, 1, Color.WHITE)
 		col.add_circle(q.x, q.y, 0.12, y - 1, y + 6.2)
 
 ## The place-name sign where a road enters a village (both faces), and the speed limit under it.
@@ -1280,6 +1313,22 @@ func _town_sign(road: String, at: float, name: String, side := 1.0) -> void:
 	var dir := (pts[k + 1] - pts[k - 1]).normalized()
 	var q: Vector2 = pts[k] + dir.orthogonal() * side * (r.w + 2.4)
 	_sign(q, name.to_upper(), Color("1d4f9c"), atan2(dir.x, dir.y))
+	# a bus stop a little way into the village, on the same side
+	var k2 := k
+	var acc2 := 0.0
+	while k2 < pts.size() - 2 and acc2 < 70.0:
+		acc2 += pts[k2 + 1].distance_to(pts[k2]); k2 += 1
+	var d2 := (pts[k2 + 1] - pts[k2 - 1]).normalized()
+	var bq: Vector2 = pts[k2] + d2.orthogonal() * side * (r.w + 3.2)
+	var bad := false
+	for e: float in [-2.5, 0.0, 2.5]:
+		var t: Vector2 = bq + d2 * e
+		if mask_at(t.x, t.y) & M_ROAD or absf(terrain(t.x, t.y) - terrain(bq.x, bq.y)) > 0.8 or col.hits(t.x, t.y, terrain(t.x, t.y) + 0.8, 1.0): bad = true
+	if not bad:
+		var by := terrain(bq.x, bq.y)
+		var to_road := -d2.orthogonal() * side
+		Props.bus_stop(A.P, A.WIN, Vector3(bq.x, by, bq.y), atan2(to_road.x, to_road.y))
+		col.add_circle(bq.x, bq.y, 1.4, by, by + 2.4)
 
 func _settlement_pads() -> void:
 	# Fjordbu: houses round the junction at the head of the fjord, a church, a fuel station

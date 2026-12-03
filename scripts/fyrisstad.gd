@@ -703,6 +703,50 @@ func _squares(A) -> void:
 				else:
 					P.box(c.x - 3, gy, c.y - 3, c.x + 3, gy + 0.6, c.y + 3, City.col(0x8a8680))
 					P.box(c.x - 2.6, gy + 0.3, c.y - 2.6, c.x + 2.6, gy + 0.62, c.y + 2.6, City.col(0x5a8aa8))
+			"park":
+				# a town park: benches and bins along its paths, picnic tables, a playground
+				var r: Rect2 = pk[3]
+				var rr := Props.R.new(absi(hash(pk[1])) + 3)
+				var ok_spot := func(q: Vector2) -> bool:
+					return Geometry2D.is_point_in_polygon(q, poly) and not (S.mask_at(q.x, q.y) & S.M_ROAD) and not built_at(q.x, q.y) and not keep_ground(q.x, q.y)
+				var placed := 0
+				for t in 60:
+					if placed > 18: break
+					var q := Vector2(lerpf(r.position.x, r.end.x, rr.f()), lerpf(r.position.y, r.end.y, rr.f()))
+					if not ok_spot.call(q): continue
+					var gy: float = S.terrain(q.x, q.y)
+					var yaw := rr.f() * TAU
+					var what := rr.f()
+					if what < 0.45:
+						Props.bench(P, Vector3(q.x, gy, q.y), yaw)
+						Props.bin(P, Vector3(q.x, gy, q.y) + Vector3(cos(yaw), 0, -sin(yaw)) * 1.3, yaw, rr)
+					elif what < 0.75 and not snow_roofs:
+						Props.picnic_table(P, Vector3(q.x, gy, q.y), yaw)
+					else:
+						Props.bin(P, Vector3(q.x, gy, q.y), yaw, rr)
+					placed += 1
+				var pc := (r.position + r.end) * 0.5
+				for t in 20:
+					var q := pc + Vector2(rr.f() - 0.5, rr.f() - 0.5) * r.size * 0.6
+					if ok_spot.call(q) and ok_spot.call(q + Vector2(5, 5)) and ok_spot.call(q - Vector2(5, 5)):
+						Props.playground(P, Vector3(q.x, S.terrain(q.x, q.y), q.y), rr.f() * TAU, rr)
+						break
+			"beach":
+				# Sunnersta in summer: umbrellas and towels on the sand, lifebuoys, a bin or two
+				var r: Rect2 = pk[3]
+				var rr := Props.R.new(absi(hash(pk[1])) + 9)
+				var n := 0
+				for t in 80:
+					if n > 14: break
+					var q := Vector2(lerpf(r.position.x, r.end.x, rr.f()), lerpf(r.position.y, r.end.y, rr.f()))
+					if not Geometry2D.is_point_in_polygon(q, poly): continue
+					var gy: float = S.terrain(q.x, q.y)
+					if gy < LAKE_LEVEL + 0.25: continue
+					var p3 := Vector3(q.x, gy, q.y)
+					if n % 6 == 5: Props.lifebuoy(P, p3, rr.f() * TAU)
+					elif n % 7 == 6: Props.bin(P, p3, rr.f() * TAU, rr)
+					else: Props.beach_spot(P, p3, rr)
+					n += 1
 			"garden":
 				# Botaniska trädgården: beds in rows, gravel walks between, a glasshouse
 				var r: Rect2 = pk[3]

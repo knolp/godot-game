@@ -74,6 +74,8 @@ const MODELS := {
 	"apple": [["nature/CommonTree_3.fbx"], 5.5, Color(1.0, 1.05, 0.9)],
 	"shrub": [["nature/Bush_1.fbx", "nature/Bush_2.fbx", "nature/BushBerries_1.fbx"], 1.0, Color(0.85, 0.9, 0.85)],
 	"boulder": [["nature/Rock_1.fbx", "nature/Rock_3.fbx", "nature/Rock_Moss_2.fbx", "nature/Rock_Moss_5.fbx"], 1.3, Color(1, 1, 1)],
+	"log": [["nature/WoodLog_Moss.fbx"], 0.7, Color(0.8, 0.78, 0.72)],     # a fallen trunk on the forest floor
+	"stump": [["nature/TreeStump_Moss.fbx"], 0.8, Color(0.8, 0.78, 0.72)],
 }
 
 func _init(parent: Node3D, collision: CityCollision) -> void:
@@ -1827,6 +1829,27 @@ func _path(a: Vector2, b: Vector2, hw: float, colr: Color) -> void:
 		var pts := []
 		for v in q: pts.append(Vector3(v.x, terrain(v.x, v.y) + 0.06, v.y))
 		DEC.face(pts, Vector3.UP, colr)
+	# along the longer paths (not the garden paths): a bench with a bin, or a bin on its own
+	var L := a.distance_to(b)
+	if L > 14.0 and hw > 0.8:
+		var hs := absi(hash(Vector2i(int(a.x + b.x), int(a.y + b.y))))
+		for t in range(1, int(L / 22.0) + 1):
+			var hk := absi(hash(Vector3i(int(a.x), int(b.y), t)))
+			if hk % 3 == 0: continue
+			var sd := 1.0 if hk % 2 == 0 else -1.0
+			var q := a + dir * minf(t * 22.0 - 8.0, L - 3.0) + nrm * sd * (hw + 0.9)
+			var gy := terrain(q.x, q.y)
+			if gy < 0.4 or col.hits(q.x, q.y, gy + 0.6, 0.8): continue
+			var face := atan2(-nrm.x * sd, -nrm.y * sd)
+			var rr := Props.R.new(hk + hs)
+			if hk % 5 < 3:
+				Props.bench(P, Vector3(q.x, gy, q.y), face)
+				col.add_circle(q.x, q.y, 0.6, gy, gy + 0.9)
+				var bq := q + dir * 1.3
+				Props.bin(P, Vector3(bq.x, terrain(bq.x, bq.y), bq.y), face, rr)
+			else:
+				Props.bin(P, Vector3(q.x, gy, q.y), face, rr)
+				col.add_circle(q.x, q.y, 0.25, gy, gy + 1.1)
 
 func _ferris(p: Vector2, y: float) -> void:
 	var steel := StandardMaterial3D.new()

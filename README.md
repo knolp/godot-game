@@ -547,6 +547,16 @@ The landscape aims at a photo look rather than flat colour:
   meters and post boxes along the kerbs, and card-tree street trees in their autumn colours. The
   country roads have edge posts, speed-limit and moose-warning signs, and a power line on wooden
   poles. Hayfields and the Skåne farmland have rows of wrapped silage bales.
+- **Lived-in streets:** along the streets of Fyrisstad, Åbo and the villages: litter bins (the
+  green park bin on a post, round street bins), benches, bike racks with bikes, grey electricity
+  cabinets, bollards, the odd builder's skip with traffic cones; in Finland, ploughed snow heaps and
+  snowmen. Street lamps every 30 m on the town streets, with pools of lamplight at night. Cars
+  parked along the kerbs. Bus stops (shelter, bench, the green-and-yellow sign) at the village
+  entrances and in Kuusijärvi; recycling stations by the village shops. Benches with bins along
+  the island paths.
+- **Parks and beaches:** Gränbyparken gets benches, bins, picnic tables and a playground (swings,
+  slide, sandpit, a spring rocker); Sunnerstabadet gets beach umbrellas, towels, cool boxes and
+  lifebuoys. Fallen mossy logs and old stumps lie in the Norwegian and Småland woods.
 - Everything is placed from hashes of its own spot, never the regions' shared random streams, so
   none of it moved anything that was already in the world.
 
