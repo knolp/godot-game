@@ -1,0 +1,469 @@
+class_name Props
+## Small things that make a place look lived in: what stands in a Swedish garden in summer (a
+## grill, a table and chairs under a parasol, a trampoline, a swing, a sandpit, washing on the
+## line, bikes, wheelie bins, a rain butt, a wheelbarrow, toys), and what lies about the
+## countryside (wrapped silage bales, upturned boats). Everything is plain boxes and prisms added
+## to the caller's GeoBuilders, so a whole village is still one mesh per material.
+##
+## Randomness comes from a hash of the spot (Props.R), never the regions' shared random streams,
+## so adding props moves nothing else in the world.
+
+const BLACK := Color(0.02, 0.02, 0.022)
+const STEEL := Color(0.42, 0.43, 0.45)
+
+## A tiny deterministic random stream for one yard.
+class R:
+	var s := 1
+	func _init(seed: int) -> void: s = absi(seed) % 2147483646 + 1
+	func f() -> float:
+		s = (s * 48271) % 2147483647
+		return float(s) / 2147483647.0
+	func i(n: int) -> int: return int(f() * n) % n
+	func pick(a: Array): return a[i(a.size())]
+
+static func lin(hex: int) -> Color:
+	return City.col(hex)
+
+## An upright prism (cylinder) with `n` sides: base centre c, radius r, height h.
+static func cyl(B: GeoBuilder, c: Vector3, r: float, h: float, colr: Color, n := 10, cap := true) -> void:
+	for k in n:
+		var a0 := TAU * k / n
+		var a1 := TAU * (k + 1) / n
+		var p0 := c + Vector3(cos(a0) * r, 0, sin(a0) * r)
+		var p1 := c + Vector3(cos(a1) * r, 0, sin(a1) * r)
+		var nm := Vector3(cos((a0 + a1) / 2), 0, sin((a0 + a1) / 2))
+		B.face([p0, p1, p1 + Vector3(0, h, 0), p0 + Vector3(0, h, 0)], nm, colr)
+		if cap: B.face([c + Vector3(0, h, 0), p0 + Vector3(0, h, 0), p1 + Vector3(0, h, 0)], Vector3.UP, colr)
+
+## A lying cylinder (a bale, a log) along direction dir (unit, horizontal), centre c.
+static func lying(B: GeoBuilder, c: Vector3, dir: Vector3, r: float, length: float, colr: Color, ends: Color, n := 10) -> void:
+	var u := dir.cross(Vector3.UP).normalized()
+	var a := c - dir * length / 2
+	var b := c + dir * length / 2
+	for k in n:
+		var a0 := TAU * k / n
+		var a1 := TAU * (k + 1) / n
+		var o0 := u * cos(a0) * r + Vector3.UP * sin(a0) * r
+		var o1 := u * cos(a1) * r + Vector3.UP * sin(a1) * r
+		B.face([a + o0, b + o0, b + o1, a + o1], (o0 + o1).normalized(), colr)
+		B.face([a, a + o1, a + o0], -dir, ends)
+		B.face([b, b + o0, b + o1], dir, ends)
+
+## A thin bar from a to b (square section, half-width t).
+static func bar(B: GeoBuilder, a: Vector3, b: Vector3, t: float, colr: Color) -> void:
+	var d := b - a
+	if d.length() < 0.001: return
+	var ax := d.normalized()
+	var u := ax.cross(Vector3.UP if absf(ax.y) < 0.95 else Vector3.RIGHT).normalized() * t
+	var v := ax.cross(u).normalized() * t
+	for q in [[u, v], [v, -u], [-u, -v], [-v, u]]:
+		var p0: Vector3 = q[0]
+		var p1: Vector3 = q[1]
+		B.face([a + p0, b + p0, b + p1, a + p1], (p0 + p1).normalized(), colr)
+
+## A ring of bars (a wheel, a trampoline frame) round centre c in the plane spanned by e1, e2.
+static func ring(B: GeoBuilder, c: Vector3, e1: Vector3, e2: Vector3, r: float, t: float, colr: Color, n := 12) -> void:
+	for k in n:
+		var a0 := TAU * k / n
+		var a1 := TAU * (k + 1) / n
+		bar(B, c + (e1 * cos(a0) + e2 * sin(a0)) * r, c + (e1 * cos(a1) + e2 * sin(a1)) * r, t, colr)
+
+# ---------- garden things ----------
+static func kettle_grill(B: GeoBuilder, p: Vector3) -> void:
+	for k in 3:
+		var a := TAU * k / 3.0
+		bar(B, p + Vector3(cos(a) * 0.3, 0, sin(a) * 0.3), p + Vector3(cos(a) * 0.18, 0.62, sin(a) * 0.18), 0.015, BLACK)
+	cyl(B, p + Vector3(0, 0.6, 0), 0.29, 0.2, BLACK, 10)
+	cyl(B, p + Vector3(0, 0.8, 0), 0.27, 0.12, BLACK, 10)
+	cyl(B, p + Vector3(0, 0.92, 0), 0.04, 0.04, STEEL, 6)
+	B.box(p.x - 0.2, 0.18 + p.y, p.z - 0.2, p.x + 0.2, 0.2 + p.y, p.z + 0.2, STEEL)
+
+static func gas_grill(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var c := p
+	# the cart, the hood, two side shelves
+	_obox(B, c + Vector3(0, 0.42, 0), s * 0.38, f * 0.25, 0.42, Color(0.08, 0.08, 0.09))
+	_obox(B, c + Vector3(0, 0.98, 0), s * 0.36, f * 0.24, 0.14, STEEL)
+	for e: float in [-1.0, 1.0]:
+		_obox(B, c + s * e * 0.6 + Vector3(0, 0.85, 0), s * 0.2, f * 0.22, 0.02, Color(0.08, 0.08, 0.09))
+	bar(B, c + f * 0.3 + s * -0.25 + Vector3(0, 1.08, 0), c + f * 0.3 + s * 0.25 + Vector3(0, 1.08, 0), 0.012, STEEL)
+	# the gas bottle (gasol) beside it
+	cyl(B, c + s * 0.7 + f * 0.05, 0.13, 0.5, lin(0xd8d4c8), 8)
+
+## An oriented box: centre c (at its middle height h), half-extent vectors hx, hz, half-height hh.
+static func _obox(B: GeoBuilder, c: Vector3, hx: Vector3, hz: Vector3, hh: float, colr: Color) -> void:
+	var up := Vector3(0, hh, 0)
+	var cs := [c - hx - hz, c + hx - hz, c + hx + hz, c - hx + hz]
+	for k in 4:
+		var a: Vector3 = cs[k]
+		var b: Vector3 = cs[(k + 1) % 4]
+		var out := ((a + b) * 0.5 - c).normalized()
+		B.face([a - up, b - up, b + up, a + up], out, colr)
+	B.face([cs[0] + up, cs[1] + up, cs[2] + up, cs[3] + up], Vector3.UP, colr)
+	B.face([cs[0] - up, cs[1] - up, cs[2] - up, cs[3] - up], Vector3.DOWN, colr)
+
+static func garden_set(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var wood: Color = r.pick([lin(0x8a6a48), lin(0x6e5038), lin(0xe8e4dc), lin(0x3a3d40)])
+	_obox(B, p + Vector3(0, 0.73, 0), s * 0.8, f * 0.45, 0.025, wood)
+	for e: Vector2 in [Vector2(-0.7, -0.38), Vector2(0.7, -0.38), Vector2(-0.7, 0.38), Vector2(0.7, 0.38)]:
+		bar(B, p + s * e.x + f * e.y, p + s * e.x + f * e.y + Vector3(0, 0.72, 0), 0.025, wood)
+	# chairs round it, one pushed back
+	for k in 4:
+		var side := 1.0 if k < 2 else -1.0
+		var along := -0.4 if k % 2 == 0 else 0.4
+		var cp := p + f * side * (0.85 + (0.25 if k == 1 else 0.0)) + s * along
+		_obox(B, cp + Vector3(0, 0.45, 0), s * 0.22, f * 0.22, 0.02, wood)
+		for e: Vector2 in [Vector2(-0.18, -0.18), Vector2(0.18, -0.18), Vector2(-0.18, 0.18), Vector2(0.18, 0.18)]:
+			bar(B, cp + s * e.x + f * e.y, cp + s * e.x + f * e.y + Vector3(0, 0.44, 0), 0.018, wood)
+		_obox(B, cp + f * side * 0.2 + Vector3(0, 0.72, 0), s * 0.22, f * 0.02, 0.26, wood)
+	# a parasol, often
+	if r.f() < 0.6:
+		var cloth: Color = r.pick([lin(0xe8e2d0), lin(0x2f5a8a), lin(0xb83a2e), lin(0x4a7a4a), lin(0xd8b040)])
+		bar(B, p, p + Vector3(0, 2.4, 0), 0.025, lin(0xd8d4cc))
+		var top := p + Vector3(0, 2.45, 0)
+		var n := 8
+		for k in n:
+			var a0 := TAU * k / n
+			var a1 := TAU * (k + 1) / n
+			var e0 := p + Vector3(cos(a0) * 1.4, 2.0, sin(a0) * 1.4)
+			var e1 := p + Vector3(cos(a1) * 1.4, 2.0, sin(a1) * 1.4)
+			B.face([top, e1, e0], Vector3.UP, cloth)
+			B.face([top, e0, e1], Vector3.DOWN, cloth.darkened(0.3))
+
+static func trampoline(B: GeoBuilder, p: Vector3, r: R) -> void:
+	var rad := 1.6 + r.f() * 0.6
+	var pad: Color = r.pick([lin(0x2a5aa8), lin(0x3a8a3a), lin(0x2a2a2a), lin(0xc84a3a)])
+	var h := 0.85
+	# the mat, its padded rim, the legs, the safety-net poles
+	var n := 14
+	for k in n:
+		var a0 := TAU * k / n
+		var a1 := TAU * (k + 1) / n
+		var c := p + Vector3(0, h, 0)
+		B.face([c, c + Vector3(cos(a1), 0, sin(a1)) * rad * 0.86, c + Vector3(cos(a0), 0, sin(a0)) * rad * 0.86], Vector3.UP, BLACK)
+		B.face([c + Vector3(cos(a0), 0, sin(a0)) * rad * 0.86, c + Vector3(cos(a1), 0, sin(a1)) * rad * 0.86,
+			c + Vector3(cos(a1), 0.04, sin(a1)) * rad, c + Vector3(cos(a0), 0.04, sin(a0)) * rad], Vector3.UP, pad)
+	for k in 6:
+		var a := TAU * k / 6.0
+		var q := p + Vector3(cos(a), 0, sin(a)) * rad
+		bar(B, q, q + Vector3(0, h, 0), 0.025, STEEL)
+		bar(B, q + Vector3(0, h, 0), q + Vector3(0, h + 1.7, 0), 0.02, BLACK)
+	ring(B, p + Vector3(0, h + 1.7, 0), Vector3.RIGHT, Vector3.BACK, rad, 0.015, BLACK, 12)
+
+static func swing(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var top := 2.1
+	for e: float in [-1.2, 1.2]:
+		var c := p + s * e
+		bar(B, c - f * 0.7, c + Vector3(0, top, 0), 0.04, lin(0x6e7a3a))
+		bar(B, c + f * 0.7, c + Vector3(0, top, 0), 0.04, lin(0x6e7a3a))
+	bar(B, p - s * 1.3 + Vector3(0, top, 0), p + s * 1.3 + Vector3(0, top, 0), 0.05, lin(0x6e7a3a))
+	for e: float in [-0.5, 0.5]:
+		var c := p + s * e
+		bar(B, c - s * 0.2 + Vector3(0, top, 0), c - s * 0.2 + Vector3(0, 0.45, 0), 0.008, STEEL)
+		bar(B, c + s * 0.2 + Vector3(0, top, 0), c + s * 0.2 + Vector3(0, 0.45, 0), 0.008, STEEL)
+		_obox(B, c + Vector3(0, 0.43, 0), s * 0.24, f * 0.12, 0.02, lin(0xc83a2a) if e < 0 else lin(0x2a5aa8))
+
+static func sandpit(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	_obox(B, p + Vector3(0, 0.12, 0), s * 0.95, f * 0.95, 0.12, lin(0x8a6a48))
+	_obox(B, p + Vector3(0, 0.13, 0), s * 0.85, f * 0.85, 0.12, lin(0xd8c89a))
+	# a bucket and spade
+	cyl(B, p + s * 0.3 + Vector3(0, 0.25, 0), 0.08, 0.13, r.pick([lin(0xd83a2a), lin(0xe8c030), lin(0x2a7ac8)]), 6)
+
+static func washing_line(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var len := 4.0
+	for e: float in [-0.5, 0.5]:
+		var c := p + s * e * len
+		bar(B, c, c + Vector3(0, 1.8, 0), 0.035, STEEL)
+		bar(B, c - f * 0.5 + Vector3(0, 1.8, 0), c + f * 0.5 + Vector3(0, 1.8, 0), 0.03, STEEL)
+	for l: float in [-0.35, 0.0, 0.35]:
+		bar(B, p - s * len * 0.5 + f * l + Vector3(0, 1.78, 0), p + s * len * 0.5 + f * l + Vector3(0, 1.78, 0), 0.006, lin(0xdedede))
+	# sheets, shirts, towels hanging from the front line
+	var x := -len * 0.45
+	while x < len * 0.4:
+		var w := 0.35 + r.f() * 0.9
+		var h := 0.4 + r.f() * 0.6
+		var cloth: Color = r.pick([lin(0xf2f2ee), lin(0xf2f2ee), lin(0x6a9ad0), lin(0xd84a4a), lin(0xe8d070), lin(0x5aa070), lin(0x404858)])
+		var a := p + s * x + f * 0.35 + Vector3(0, 1.77, 0)
+		var b := a + s * w
+		B.face([a, b, b - Vector3(0, h, 0), a - Vector3(0, h, 0)], f, cloth)
+		B.face([a, a - Vector3(0, h, 0), b - Vector3(0, h, 0), b], -f, cloth)
+		x += w + 0.15 + r.f() * 0.3
+
+static func bike(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var frame: Color = r.pick([lin(0x2a2a2a), lin(0x2a5a9a), lin(0xb83a2e), lin(0xe8e4dc), lin(0x3a6a4a), lin(0xd8c8a0)])
+	var wr := 0.34
+	var back := p - f * 0.52 + Vector3(0, wr, 0)
+	var front := p + f * 0.52 + Vector3(0, wr, 0)
+	ring(B, back, f, Vector3.UP, wr, 0.012, BLACK, 10)
+	ring(B, front, f, Vector3.UP, wr, 0.012, BLACK, 10)
+	var seat := p - f * 0.2 + Vector3(0, 0.95, 0)
+	var head := p + f * 0.38 + Vector3(0, 1.0, 0)
+	var crank := p + Vector3(0, 0.32, 0)
+	for e in [[back, seat], [seat, crank], [crank, back], [crank, head], [seat, head], [head, front]]:
+		bar(B, e[0], e[1], 0.018, frame)
+	_obox(B, seat + Vector3(0, 0.03, 0), f * 0.12, s * 0.06, 0.025, BLACK)
+	bar(B, head + Vector3(0, 0.08, 0) - s * 0.28, head + Vector3(0, 0.08, 0) + s * 0.28, 0.015, BLACK)
+	# a basket on the front, sometimes
+	if r.f() < 0.35: _obox(B, front + Vector3(0, 0.55, 0) - f * 0.05, f * 0.17, s * 0.2, 0.12, lin(0x9a7a4a))
+
+static func wheelie_bins(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	# Swedish households sort their rubbish: a green bin and a darker one, side by side
+	for k in 2:
+		var c := p + s * (k - 0.5) * 0.72
+		var colr := lin(0x2e5a34) if k == 0 else lin(0x2a2c2e)
+		_obox(B, c + Vector3(0, 0.5, 0), s * 0.3, f * 0.36, 0.5, colr)
+		_obox(B, c + Vector3(0, 1.02, 0) - f * 0.02, s * 0.32, f * 0.4, 0.025, colr.darkened(0.2))
+
+static func rain_butt(B: GeoBuilder, p: Vector3) -> void:
+	cyl(B, p, 0.32, 0.95, lin(0x2a4a2e), 10)
+
+static func wheelbarrow(B: GeoBuilder, p: Vector3, yaw: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	_obox(B, p + Vector3(0, 0.48, 0), f * 0.42, s * 0.3, 0.14, lin(0x2a6a3a))
+	ring(B, p + f * 0.55 + Vector3(0, 0.18, 0), f, Vector3.UP, 0.18, 0.03, BLACK, 8)
+	for e: float in [-0.25, 0.25]:
+		bar(B, p + f * 0.55 + s * e * 0.4 + Vector3(0, 0.2, 0), p - f * 0.85 + s * e + Vector3(0, 0.55, 0), 0.018, STEEL)
+		bar(B, p - f * 0.3 + s * e + Vector3(0, 0.36, 0), p - f * 0.35 + s * e, 0.018, STEEL)
+
+static func toys(B: GeoBuilder, p: Vector3, r: R) -> void:
+	# a ball and a ride-on car left out on the lawn
+	cyl(B, p + Vector3(0.6, 0, 0.2), 0.12, 0.24, r.pick([lin(0xe83a2a), lin(0x2a8ae8), lin(0xe8d030)]), 8)
+	var body: Color = r.pick([lin(0xd8302a), lin(0xe8c020)])
+	B.box(p.x - 0.35, p.y + 0.1, p.z - 0.2, p.x + 0.35, p.y + 0.35, p.z + 0.2, body)
+	B.box(p.x - 0.1, p.y + 0.35, p.z - 0.18, p.x + 0.2, p.y + 0.55, p.z + 0.18, lin(0x2a2a2a))
+	for e: Vector2 in [Vector2(-0.25, -0.21), Vector2(0.25, -0.21), Vector2(-0.25, 0.21), Vector2(0.25, 0.21)]:
+		B.box(p.x + e.x - 0.08, p.y, p.z + e.y - 0.03, p.x + e.x + 0.08, p.y + 0.15, p.z + e.y + 0.03, BLACK)
+
+static func hammock_chair(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	# a deck chair (solstol) with striped canvas
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var cloth: Color = r.pick([lin(0x2a5a9a), lin(0xc83a2e), lin(0x3a7a4a), lin(0xe8c040)])
+	for e: float in [-0.28, 0.28]:
+		bar(B, p + s * e - f * 0.5, p + s * e + f * 0.45 + Vector3(0, 0.85, 0), 0.02, lin(0xb89a70))
+		bar(B, p + s * e + f * 0.4, p + s * e - f * 0.1 + Vector3(0, 0.45, 0), 0.02, lin(0xb89a70))
+	B.face([p - s * 0.27 - f * 0.45 + Vector3(0, 0.15, 0), p + s * 0.27 - f * 0.45 + Vector3(0, 0.15, 0),
+		p + s * 0.27 + f * 0.4 + Vector3(0, 0.8, 0), p - s * 0.27 + f * 0.4 + Vector3(0, 0.8, 0)], Vector3.UP - f, cloth)
+
+## Furnishes a garden: x0..x1, z0..z1 is the fenced plot, (hx0..hx1, hz0..hz1) the house with a
+## margin, `front` the direction toward the road. ground(x, z) gives the lawn height, ok(x, z)
+## says a spot is free (not a path, a tree, a shed). B gets the props.
+static func yard(B: GeoBuilder, x0: float, z0: float, x1: float, z1: float, house: Rect2, front: Vector2, seed: int, ground: Callable, col: CityCollision, ok := Callable(), washing := true) -> void:
+	var r := R.new(seed)
+	var used: Array = []
+	var place := func(rad: float) -> Variant:
+		for t in 14:
+			var q := Vector2(lerpf(x0 + rad + 0.4, x1 - rad - 0.4, r.f()), lerpf(z0 + rad + 0.4, z1 - rad - 0.4, r.f()))
+			if house.grow(rad).has_point(q): continue
+			if ok.is_valid() and not ok.call(q, rad): continue
+			var clash := false
+			for u in used:
+				if q.distance_to(u[0]) < rad + u[1] + 0.4: clash = true
+			if clash: continue
+			var gy: float = ground.call(q.x, q.y)
+			if gy < 0.4: continue
+			if col and col.hits(q.x, q.y, gy + 0.5, rad * 0.8): continue
+			used.append([q, rad])
+			return Vector3(q.x, gy + 0.13, q.y)
+		return null
+	var yaw0 := atan2(front.x, front.y)
+	# the grill and the patio set go together, behind or beside the house
+	if r.f() < 0.8:
+		var p = place.call(1.8)
+		if p != null:
+			garden_set(B, p, yaw0 + PI / 2 * r.i(4), r)
+			var g = place.call(0.5)
+			if g != null:
+				if r.f() < 0.55: kettle_grill(B, g)
+				else: gas_grill(B, g, yaw0 + PI * r.i(2))
+	var menu := ["trampoline", "swing", "sandpit", "bike", "bike", "barrow", "toys", "chair", "chair"]
+	if washing: menu.append("washing")
+	var n := 2 + r.i(4)
+	for k in n:
+		var what: String = r.pick(menu)
+		var yaw := yaw0 + r.f() * TAU
+		match what:
+			"trampoline":
+				var p = place.call(2.3)
+				if p != null:
+					trampoline(B, p, r)
+					if col: col.add_circle(p.x, p.z, 2.0, p.y, p.y + 0.9)
+			"swing":
+				var p = place.call(1.6)
+				if p != null: swing(B, p, yaw)
+			"sandpit":
+				var p = place.call(1.1)
+				if p != null: sandpit(B, p, yaw, r)
+			"washing":
+				var p = place.call(2.2)
+				if p != null: washing_line(B, p, yaw, r)
+			"bike":
+				var p = place.call(0.7)
+				if p != null:
+					bike(B, p, yaw, r)
+			"barrow":
+				var p = place.call(0.8)
+				if p != null: wheelbarrow(B, p, yaw)
+			"toys":
+				var p = place.call(0.8)
+				if p != null: toys(B, p, r)
+			"chair":
+				var p = place.call(0.6)
+				if p != null: hammock_chair(B, p, yaw, r)
+
+## Wrapped silage bales (the white "tractor eggs"), in a row along a field edge from a toward b.
+static func bales(B: GeoBuilder, a: Vector2, b: Vector2, ground: Callable, seed: int) -> void:
+	var r := R.new(seed)
+	var dir := (b - a).normalized()
+	var n := 3 + r.i(6)
+	var white := lin(0xeceeea) if r.f() < 0.8 else lin(0x2a2c2a)
+	for k in n:
+		var q := a + dir * k * 1.6 + Vector2(dir.y, -dir.x) * (r.f() - 0.5) * 0.4
+		var gy: float = ground.call(q.x, q.y)
+		lying(B, Vector3(q.x, gy + 0.62, q.y), Vector3(dir.x, 0, dir.y), 0.62, 1.2, white, white.darkened(0.15), 12)
+
+## An upturned rowing boat drawn up on a shore at p, pointing along yaw.
+static func upturned_boat(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var hull: Color = r.pick([lin(0xe8e4dc), lin(0x8a2a22), lin(0x2a4a6a), lin(0x3a6a4a)])
+	var L := 1.9
+	var top := p + Vector3(0, 0.55, 0)
+	B.face([top - f * L, top + f * L * 0.8, p + f * L + s * 0.0 + Vector3(0, 0.3, 0)], s, hull)
+	for e: float in [-1.0, 1.0]:
+		B.face([top - f * L * 0.9, top + f * L * 0.8, p + f * L * 0.75 + s * e * 0.5, p - f * L * 0.9 + s * e * 0.6], s * e + Vector3(0, 0.5, 0), hull)
+	B.face([top - f * L * 0.9, p - f * L * 0.9 + s * 0.6, p - f * L * 0.9 - s * 0.6], -f, hull.darkened(0.2))
+
+# ---------- in front of shops ----------
+## What stands outside a small shop: a bike rack (with bikes), a pavement sign, flower tubs, a
+## bench, the yellow post box on the wall, an ice-cream flag. c is the middle of the shop front on
+## the ground, right runs along the front, out away from it; set picks the sign language.
+static func shop_front(B: GeoBuilder, c: Vector3, right: Vector3, out: Vector3, seed: int, set_name: String, ground: Callable) -> void:
+	var r := R.new(seed)
+	var at := func(along: float, off: float) -> Vector3:
+		var q := c + right * along + out * off
+		return Vector3(q.x, ground.call(q.x, q.z), q.z)
+	# bike rack with a few bikes
+	var rk: Vector3 = at.call(-4.0, 2.2)
+	for k in 5:
+		var q := rk + right * (k - 2) * 0.6
+		ring(B, q + Vector3(0, 0.35, 0), out, Vector3.UP, 0.33, 0.015, STEEL, 8)
+	var yaw := atan2(out.x, out.z)
+	for k in 1 + r.i(3):
+		bike(B, rk + right * (r.i(5) - 2) * 0.6 + out * 0.15, yaw, r)
+	# a pavement sign (A-frame) with a sign face both sides
+	var ap: Vector3 = at.call(2.5 + r.f(), 1.6)
+	var fr := Vector3(0, 0, 0)
+	for e: float in [-1.0, 1.0]:
+		var base := ap + out * e * 0.3
+		var top := ap + Vector3(0, 1.0, 0)
+		B.face([base - right * 0.32, base + right * 0.32, top + right * 0.32, top - right * 0.32], out * e + Vector3(0, 0.3, 0), lin(0x1e1f20))
+		Signs.add(ap + out * e * 0.16 + Vector3(0, 0.55, 0), right * e, (out * e + Vector3(0, 0.3, 0)).normalized(), 0.58, 0.145, Signs.pick(set_name, seed / 3 + 1), 0.0)
+	# flower tubs either side of the door
+	for e: float in [-1.0, 1.0]:
+		var fp: Vector3 = at.call(e * 1.4, 0.6)
+		cyl(B, fp, 0.3, 0.45, lin(0x5a5d61), 8)
+		cyl(B, fp + Vector3(0, 0.45, 0), 0.26, 0.18, r.pick([lin(0xd84a5a), lin(0xe8c040), lin(0xf2f0ea), lin(0x9a5ac8)]), 8)
+	# a bench, sometimes an ice-cream flag
+	if r.f() < 0.6:
+		var bp: Vector3 = at.call(5.0, 1.0)
+		_obox(B, bp + Vector3(0, 0.45, 0), right * 0.8, out * 0.22, 0.03, lin(0x8a6a48))
+		_obox(B, bp + Vector3(0, 0.75, 0) - out * 0.22, right * 0.8, out * 0.03, 0.2, lin(0x8a6a48))
+		for e: float in [-0.7, 0.7]:
+			bar(B, bp + right * e, bp + right * e + Vector3(0, 0.45, 0), 0.03, BLACK)
+	if r.f() < 0.5:
+		var gp: Vector3 = at.call(-1.0, 2.6)
+		bar(B, gp, gp + Vector3(0, 2.6, 0), 0.025, STEEL)
+		var fl := gp + Vector3(0, 2.55, 0)
+		B.face([fl, fl + right * 0.5, fl + right * 0.5 - Vector3(0, 1.7, 0), fl - Vector3(0, 1.7, 0)], out, lin(0xf2f0ea))
+		B.face([fl, fl - Vector3(0, 1.7, 0), fl + right * 0.5 - Vector3(0, 1.7, 0), fl + right * 0.5], -out, lin(0xf2f0ea))
+		cyl(B, fl + right * 0.25 - Vector3(0, 0.6, 0) + out * 0.01, 0.15, 0.02, lin(0xd84a5a), 8, false)
+	# the post box on the wall
+	if r.f() < 0.5:
+		var pb := c + right * (3.0 + r.f()) + Vector3(0, 1.1, 0) + out * 0.15
+		var gy: float = ground.call(pb.x, pb.z)
+		B.box(pb.x - 0.2, gy + 1.0, pb.z - 0.2, pb.x + 0.2, gy + 1.6, pb.z + 0.2, lin(0xe8b818))
+
+# ---------- squares ----------
+## A market stall: a table of produce under a pitched canvas on four poles, crates stacked by it.
+static func stall(B: GeoBuilder, p: Vector3, yaw: float, r: R, canvas: Color) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var hw := 1.4
+	var hd := 1.1
+	for e: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var q := p + s * e.x * hw + f * e.y * hd
+		bar(B, q, q + Vector3(0, 2.2, 0), 0.025, lin(0xd8d4cc))
+	# the canvas: two slopes and a valance round the front
+	var r0 := p + Vector3(0, 2.75, 0)
+	var e0 := p + Vector3(0, 2.2, 0)
+	for e: float in [-1.0, 1.0]:
+		var ridge_a := r0 - s * (hw + 0.1)
+		var ridge_b := r0 + s * (hw + 0.1)
+		var eave_a := e0 - s * (hw + 0.1) + f * e * (hd + 0.25)
+		var eave_b := e0 + s * (hw + 0.1) + f * e * (hd + 0.25)
+		B.face([ridge_a, ridge_b, eave_b, eave_a], f * e + Vector3(0, 1.5, 0), canvas)
+		B.face([ridge_a, eave_a, eave_b, ridge_b], -(f * e + Vector3(0, 1.5, 0)), canvas.darkened(0.25))
+		B.face([eave_a, eave_b, eave_b - Vector3(0, 0.25, 0), eave_a - Vector3(0, 0.25, 0)], f * e, canvas.darkened(0.1))
+	# the table and what is for sale on it: crates of fruit, vegetables, flowers, or fish on ice
+	_obox(B, p + f * 0.55 + Vector3(0, 0.8, 0), s * hw * 0.95, f * 0.5, 0.03, lin(0x8a6a48))
+	var goods: Array = [[0xc83a2a, 0xe8b030, 0x5a9a3a], [0xe86a2a, 0xd8c040, 0x7a3a8a], [0xd84a6a, 0xf2f0ea, 0xe8d040], [0xc8d0d8, 0x9aa8b0, 0xe8e8e8], [0x5a8a2a, 0x8a6a3a, 0xd8a050]][r.i(5)]
+	for k in 5:
+		var cp := p + f * 0.55 + s * (k - 2) * 0.52 + Vector3(0, 0.83, 0)
+		_obox(B, cp + Vector3(0, 0.08, 0), s * 0.23, f * 0.3, 0.08, lin(0x9a7a50))
+		_obox(B, cp + Vector3(0, 0.17, 0), s * 0.21, f * 0.28, 0.02, lin(goods[k % 3]))
+	for k in 2 + r.i(3):
+		var cp := p - f * 0.6 + s * (r.f() - 0.5) * 2.0
+		_obox(B, cp + Vector3(0, 0.15 + 0.3 * (k % 2), 0), s * 0.25, f * 0.2, 0.15, lin(0x9a7a50) if k % 3 else lin(0x2a6aa8))
+
+## Fills a square with market stalls in rows (leaving the middle for its statue or fountain), and
+## puts benches and lamp posts round the edge. c is the centre, u and n the square's axes,
+## lu x ln its size.
+static func market(B: GeoBuilder, c: Vector2, u: Vector2, n: Vector2, lu: float, ln: float, seed: int, ground: Callable, canvas_hex := -1) -> void:
+	var r := R.new(seed)
+	var U := Vector3(u.x, 0, u.y)
+	var N := Vector3(n.x, 0, n.y)
+	var yaw := atan2(n.x, n.y)
+	var canvases := [0xe8782a, 0xe8782a, 0xd8d4c8, 0x2a5a8a, 0xb83a2e, 0x3a7a4a]
+	var rows := maxi(1, int((ln - 10.0) / 9.0))
+	var cols := maxi(1, int((lu - 6.0) / 4.0))
+	for j in rows:
+		var t := -0.5 + (j + 0.5) / rows
+		for i in cols:
+			var s := -0.5 + (i + 0.5) / cols
+			var q := c + u * s * (lu - 6.0) + n * t * (ln - 10.0)
+			if q.distance_to(c) < 7.0: continue
+			if r.f() < 0.25: continue
+			var gy: float = ground.call(q.x, q.y)
+			var cv: int = canvas_hex if canvas_hex >= 0 and r.f() < 0.8 else canvases[r.i(canvases.size())]
+			stall(B, Vector3(q.x, gy + 0.08, q.y), yaw + (PI if j % 2 else 0.0), r, lin(cv))
+	# benches facing in, lamp posts at the corners and midpoints
+	for e: float in [-1.0, 1.0]:
+		for k in 3:
+			var q := c + n * e * (ln * 0.5 - 1.2) + u * (k - 1) * lu * 0.3
+			var gy: float = ground.call(q.x, q.y)
+			var bp := Vector3(q.x, gy + 0.08, q.y)
+			_obox(B, bp + Vector3(0, 0.45, 0), U * 0.8, N * 0.22, 0.03, lin(0x8a6a48))
+			_obox(B, bp + Vector3(0, 0.75, 0) + N * e * 0.22, U * 0.8, N * 0.03, 0.2, lin(0x8a6a48))
+			for s2: float in [-0.7, 0.7]:
+				bar(B, bp + U * s2, bp + U * s2 + Vector3(0, 0.45, 0), 0.03, BLACK)
+	for cx: float in [-0.5, 0.0, 0.5]:
+		for cz: float in [-0.5, 0.5]:
+			var q := c + u * cx * lu + n * cz * ln
+			var gy: float = ground.call(q.x, q.y)
+			bar(B, Vector3(q.x, gy, q.y), Vector3(q.x, gy + 4.2, q.y), 0.06, lin(0x2a2c2e))
+			cyl(B, Vector3(q.x, gy + 4.2, q.y), 0.22, 0.45, lin(0x2a2c2e), 6)

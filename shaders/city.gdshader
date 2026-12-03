@@ -42,8 +42,92 @@ void fragment() {
 		float bg = gvn(vec2(h * 0.025, wpos.y * 0.04 + 7.0));
 		c *= (0.86 + 0.14 * gb) * (1.0 - 0.16 * st) * (0.93 + 0.14 * bg);
 	}
+	// surface finishes, picked by the vertex colour's alpha (City.finish): the geometry stays plain
+	// boxes, the shader draws the boards, tiles, seams, bricks and render on them
+	float tag = COLOR.a;
+	float rough = roughness;
+	if (tag < 0.97) {
+		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		vec3 hor = normalize(vec3(wn.x, 0.0, wn.z) + vec3(1e-4));
+		vec3 tng = vec3(-hor.z, 0.0, hor.x);          // along the wall / across the slope
+		float s = dot(wpos, tng);
+		float dist = length(wpos - CAMERA_POSITION_WORLD);
+		float fine = 1.0 - smoothstep(25.0, 120.0, dist);
+		float hgt = 0.0;                              // relief, for the bump below
+		bool wall = abs(wn.y) < 0.35;
+		if (tag < 0.53 && wall) {
+			// vertical boards (lockpanel / stående panel): a board every 19 cm with a shadow gap,
+			// each board a slightly different shade, weathered darker low down and in streaks
+			float b = s / 0.19;
+			float id = floor(b);
+			float f = fract(b);
+			float gap = smoothstep(0.0, 0.07, f) * smoothstep(1.0, 0.86, f);
+			hgt = gap;
+			c *= mix(1.0, 0.72 + 0.28 * gap, fine) * (0.95 + 0.1 * gh(vec2(id, 3.0)));
+			c *= 1.0 - 0.12 * gvn(vec2(s * 1.7, wpos.y * 0.15)) * gvn(vec2(s * 0.3, wpos.y * 0.6 + 4.0));
+		} else if (tag < 0.58 && wall) {
+			// horizontal clapboard (liggande panel): 15 cm boards, a shadow under each lap
+			float f = fract(wpos.y / 0.15);
+			float lap = smoothstep(0.0, 0.18, f);
+			hgt = f;
+			c *= mix(1.0, 0.7 + 0.3 * lap, fine) * (0.96 + 0.08 * gh(vec2(floor(wpos.y / 0.15), floor(s / 3.6))));
+			c *= 1.0 - 0.1 * gvn(vec2(s * 0.9, wpos.y * 0.3)) * gvn(vec2(s * 0.2, wpos.y + 2.0));
+		} else if (tag < 0.75 && !wall) {
+			// roofs: red-brown ones are clay/concrete tiles in staggered rows, the rest sheet metal
+			// with standing seams running down the slope
+			float red = smoothstep(0.02, 0.08, c.r - max(c.g, c.b));
+			float ty = wpos.y / 0.24;
+			float row = floor(ty);
+			float tx = s / 0.3 + row * 0.5;
+			float tf = fract(ty);
+			float tile = (0.62 + 0.38 * smoothstep(0.0, 0.85, tf)) * (0.85 + 0.3 * smoothstep(0.0, 0.5, abs(fract(tx) - 0.5) * 2.0) * 0.5);
+			tile *= 0.92 + 0.16 * gh(vec2(floor(tx), row));
+			float sf = abs(fract(s / 0.52) - 0.5);
+			float metal = mix(1.0, 0.8, smoothstep(0.47, 0.5, sf)) * mix(1.0, 1.12, smoothstep(0.44, 0.47, sf) * (1.0 - smoothstep(0.47, 0.5, sf)));
+			c *= mix(1.0, mix(metal, tile, red), fine * 0.9 + 0.1);
+			hgt = mix(sf, tf, red);
+			// moss and lichen creep over old roofs, dirt runs down from the ridge
+			float moss = smoothstep(0.62, 0.8, gvn(wpos.xz * 0.6 + wpos.y)) * 0.35;
+			c = mix(c, vec3(0.08, 0.1, 0.04), moss * red);
+			c *= 1.0 - 0.15 * gvn(vec2(s * 2.0, wpos.y * 0.4));
+			rough = mix(0.45, 0.85, red);
+		} else if (tag < 0.83 && wall) {
+			// render / plaster: trowel marks, damp staining near the ground and under sills
+			float tr = gvn(wpos.xz * 2.3 + wpos.y * 1.7) * 0.5 + gvn(vec2(s, wpos.y) * 7.0) * 0.5;
+			c *= 0.93 + 0.1 * tr;
+			c *= 1.0 - 0.14 * gvn(vec2(s * 0.8, wpos.y * 0.25)) * smoothstep(0.4, 0.8, gvn(vec2(s * 0.15, 2.0)));
+		} else if (tag < 0.88 && wall) {
+			// brick: 25 x 6.5 cm bricks in stretcher bond, mortar joints
+			float by = wpos.y / 0.075;
+			float br = floor(by);
+			float bx = s / 0.26 + br * 0.5;
+			float mj = smoothstep(0.0, 0.1, fract(by)) * smoothstep(0.0, 0.05, fract(bx)) * smoothstep(1.0, 0.95, fract(bx));
+			vec3 brick = c * (0.82 + 0.36 * gh(vec2(floor(bx), br)));
+			c = mix(c, mix(vec3(0.5, 0.48, 0.44), brick, mj), fine * 0.85 + 0.15);
+			hgt = mj;
+		} else if (tag < 0.93 && wall) {
+			// rough stone: random blocks, dark joints
+			float by = wpos.y / 0.32;
+			float br = floor(by);
+			float bx = s / (0.45 + 0.3 * gh(vec2(br, 1.0))) + br * 0.37;
+			float mj = smoothstep(0.0, 0.08, fract(by)) * smoothstep(0.0, 0.06, fract(bx)) * smoothstep(1.0, 0.94, fract(bx));
+			c *= (0.75 + 0.4 * gh(vec2(floor(bx), br))) * mix(0.6, 1.0, mj);
+			hgt = mj;
+		}
+		if (fine > 0.01 && hgt != 0.0) {
+			// bump from the screen-space change of the relief, as in the terrain shader
+			vec3 dpdx = dFdx(wpos), dpdy = dFdy(wpos);
+			float dhx = dFdx(hgt) * 0.012 * fine, dhy = dFdy(hgt) * 0.012 * fine;
+			vec3 r1 = cross(dpdy, wn), r2 = cross(wn, dpdx);
+			float det = dot(dpdx, r1);
+			if (abs(det) > 1e-9) {
+				vec3 nb = normalize(abs(det) * wn - sign(det) * (dhx * r1 + dhy * r2));
+				NORMAL = normalize((VIEW_MATRIX * vec4(nb, 0.0)).xyz);
+			}
+		}
+	}
 	ALBEDO = c;
-	ROUGHNESS = roughness;
+	ROUGHNESS = rough;
 	SPECULAR = 0.25;
 	if (grime_mode == 0) {
 		// dry tarmac and stone hardly mirror the sky (it made the roads look blue)

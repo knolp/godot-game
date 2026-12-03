@@ -704,7 +704,8 @@ func _house(x: float, z: float, w: float, d: float, storeys: float, wall: Color,
 	var y := ground(x, z) - 0.3
 	var wh := 3.0 * storeys
 	var trim := _c(0xf2efe8)
-	WALL.box(x - hx, y, z - hz, x + hx, y + 0.6, z + hz, _c(0x6f6f6c))           # plinth
+	wall = City.finish(wall, "boards")
+	WALL.box(x - hx, y, z - hz, x + hx, y + 0.6, z + hz, City.finish(_c(0x6f6f6c), "stone"))           # plinth
 	WALL.box(x - hx + 0.05, y + 0.6, z - hz + 0.05, x + hx - 0.05, y + wh, z + hz - 0.05, wall)
 	for cx in [-1.0, 1.0]:
 		for cz in [-1.0, 1.0]:
@@ -734,6 +735,90 @@ func _house(x: float, z: float, w: float, d: float, storeys: float, wall: Color,
 					2: _window(Vector3(x + hx, wy, z + t * along), Vector3(1, 0, 0), gc, trim)
 					3: _window(Vector3(x - hx, wy, z + t * along), Vector3(-1, 0, 0), gc, trim)
 	col.add_box(x - hx - 0.2, z - hz - 0.2, x + hx + 0.2, z + hz + 0.2, y - 1, y + wh + minf(hx, hz) * 0.75)
+	_house_front(x, z, hx, hz, y, wh, trim, chx, face_x)
+
+## The lived-in bits of a Finnish village house in winter: the door with its steps and lamp, a
+## kicksled (potkukelkka) and a snow shovel by the door, logs under the eaves, a flag pole, a
+## ploughed path to the street, smoke from the chimney. From a hash of the spot (the shared
+## random stream is left alone, so nothing else moves).
+func _house_front(x: float, z: float, hx: float, hz: float, y: float, wh: float, trim: Color, chx: float, face_x: bool) -> void:
+	var hs := absi(hash(Vector2i(int(x * 10.0), int(z * 10.0))))
+	# the street is to the east or west of the village houses (TOWN.x is the main road)
+	var out := Vector3(1, 0, 0) if x < TOWN.x else Vector3(-1, 0, 0)
+	var along := Vector3(0, 0, 1)
+	var half := hx
+	var side_half := hz
+	if not face_x:
+		out = Vector3(0, 0, 1) if z < TOWN.y else Vector3(0, 0, -1)
+		along = Vector3(1, 0, 0)
+		half = hz
+		side_half = hx
+	var dc := Vector3(x, y + 0.6, z) + out * half + along * (side_half * 0.4 * (1.0 if hs % 2 else -1.0))
+	var doorc: Color = [_c(0x6a4a30), _c(0x2f4a3a), _c(0x24456e), trim][hs % 4]
+	var d0 := dc - along * 0.5 + out * 0.02
+	var d1 := dc + along * 0.5 + out * 0.1
+	WALL.box(minf(d0.x, d1.x), dc.y, minf(d0.z, d1.z), maxf(d0.x, d1.x), dc.y + 2.05, maxf(d0.z, d1.z), doorc)
+	var f0 := dc - along * 0.62 + out * 0.01
+	var f1 := dc + along * 0.62 + out * 0.08
+	WALL.box(minf(f0.x, f1.x), dc.y + 2.05, minf(f0.z, f1.z), maxf(f0.x, f1.x), dc.y + 2.2, maxf(f0.z, f1.z), trim)
+	# steps with a little roof (lippa) over them
+	for k in 3:
+		var s0 := dc - along * 0.75 + out * (0.0)
+		var s1 := dc + along * 0.75 + out * (1.2 - k * 0.35)
+		WALL.box(minf(s0.x, s1.x), y + k * 0.2, minf(s0.z, s1.z), maxf(s0.x, s1.x), y + (k + 1) * 0.2, maxf(s0.z, s1.z), _c(0x8a8580))
+	var r0 := dc - along * 0.9 + Vector3(0, 2.4, 0)
+	var r1 := dc + along * 0.9 + out * 1.1 + Vector3(0, 2.5, 0)
+	WALL.box(minf(r0.x, r1.x), r0.y, minf(r0.z, r1.z), maxf(r0.x, r1.x), r1.y, maxf(r0.z, r1.z), _c(0xe9eff3))
+	var lp := dc + along * 0.85 + out * 0.12
+	P.box(lp.x - 0.09, dc.y + 1.75, lp.z - 0.09, lp.x + 0.09, dc.y + 2.05, lp.z + 0.09, _c(0x2b2b2b))
+	WIN.box(lp.x - 0.06, dc.y + 1.79, lp.z - 0.06, lp.x + 0.06, dc.y + 1.98, lp.z + 0.06, Color(_c(0xffe2a8), 1.0))
+	# a kicksled parked by the steps
+	var ks := dc + out * 1.9 - along * 1.4
+	var gy := ground(ks.x, ks.z)
+	var sl := Vector3(ks.x, gy, ks.z)
+	for e in [-0.22, 0.22]:
+		Props.bar(P, sl + along * e - out * 0.7 + Vector3(0, 0.03, 0), sl + along * e + out * 0.5 + Vector3(0, 0.03, 0), 0.012, Props.STEEL)
+		Props.bar(P, sl + along * e + out * 0.15, sl + along * e + out * 0.25 + Vector3(0, 1.0, 0), 0.015, _c(0x2a2a2a))
+	Props.bar(P, sl - along * 0.25 + out * 0.25 + Vector3(0, 1.0, 0), sl + along * 0.25 + out * 0.25 + Vector3(0, 1.0, 0), 0.015, _c(0x2a2a2a))
+	P.box(sl.x - 0.2 + out.x * -0.1, gy + 0.45, sl.z - 0.2, sl.x + 0.2 + out.x * -0.1, gy + 0.5, sl.z + 0.2, _c(0x8a3a2a))
+	# the snow shovel leaning on the wall, logs stacked under the eaves on the gable
+	var sh := dc + along * 1.3 + out * 0.15
+	Props.bar(P, Vector3(sh.x, y, sh.z) + out * 0.3, Vector3(sh.x, y + 1.3, sh.z), 0.015, _c(0x6a4a30))
+	P.box(sh.x - 0.2 + out.x * 0.25, y, sh.z - 0.2, sh.x + 0.2 + out.x * 0.35, y + 0.35, sh.z + 0.2, _c(0x2a5aa8) if hs % 3 else _c(0xd8302a))
+	# (along the gable: a long stack half the house's depth)
+	var lg := Vector3(x, y, z) + along * (side_half + 0.5)
+	var lh := out * half * 0.6 + along * 0.4
+	var la := lg - lh
+	var lb := lg + lh
+	P.box(minf(la.x, lb.x), y, minf(la.z, lb.z), maxf(la.x, lb.x), y + 1.1, maxf(la.z, lb.z), _c(0x9a7650))
+	var le := lg + along * 0.41
+	var lq := out * half * 0.6
+	P.box(minf(le.x - lq.x, le.x + lq.x) - 0.01, y + 0.05, minf(le.z - lq.z, le.z + lq.z) - 0.01, maxf(le.x - lq.x, le.x + lq.x) + 0.01, y + 1.05, maxf(le.z - lq.z, le.z + lq.z) + 0.01, _c(0xc8a878))
+	P.box(minf(la.x, lb.x) - 0.05, y + 1.1, minf(la.z, lb.z) - 0.05, maxf(la.x, lb.x) + 0.05, y + 1.25, maxf(la.z, lb.z) + 0.05, _c(0xeef2f4))
+	# a ploughed path from the steps to the street
+	var pa := Vector2(dc.x, dc.z) + Vector2(out.x, out.z) * 1.4
+	var pb := pa + Vector2(out.x, out.z) * 9.0
+	for k in 5:
+		var q0 := pa.lerp(pb, k / 5.0)
+		var q1 := pa.lerp(pb, (k + 1) / 5.0)
+		var qy := ground(q0.x, q0.y) + 0.03
+		DEC_ROAD(q0, q1, 0.6, qy)
+	# the flag pole in the yard, the Finnish flag up on a third of the houses
+	if hs % 3 == 0:
+		var fp := Vector3(x, y, z) + out * (half + 4.5) - along * (side_half + 1.5)
+		var fy := ground(fp.x, fp.z)
+		Props.cyl(P, Vector3(fp.x, fy, fp.z), 0.05, 8.0, _c(0xf2f2ee), 6)
+		var fl := Vector3(fp.x, fy + 7.9, fp.z)
+		P.face([fl, fl + along * 1.6, fl + along * 1.6 - Vector3(0, 1.0, 0), fl - Vector3(0, 1.0, 0)], out, _c(0xf4f4f4))
+		P.face([fl + along * 0.45 + out * 0.005, fl + along * 0.75 + out * 0.005, fl + along * 0.75 - Vector3(0, 1.0, 0) + out * 0.005, fl + along * 0.45 - Vector3(0, 1.0, 0) + out * 0.005], out, _c(0x1d3f8a))
+		P.face([fl - Vector3(0, 0.38, 0) + out * 0.006, fl + along * 1.6 - Vector3(0, 0.38, 0) + out * 0.006, fl + along * 1.6 - Vector3(0, 0.62, 0) + out * 0.006, fl - Vector3(0, 0.62, 0) + out * 0.006], out, _c(0x1d3f8a))
+	# wood smoke from one chimney in three
+	if hs % 3 != 1: _smoke(Vector3(chx, y + wh + minf(hx, hz) * 0.75 + 1.0, z))
+
+## A strip of ploughed snow (darker, packed) from a to b at height y.
+func DEC_ROAD(a: Vector2, b: Vector2, hw: float, y: float) -> void:
+	var n := (b - a).normalized().orthogonal() * hw
+	ROAD.face([Vector3(a.x + n.x, y, a.y + n.y), Vector3(b.x + n.x, y, b.y + n.y), Vector3(b.x - n.x, y, b.y - n.y), Vector3(a.x - n.x, y, a.y - n.y)], Vector3.UP, _c(0xc8ccd0))
 
 func _window(c: Vector3, n: Vector3, glass: Color, trim: Color) -> void:
 	var t := Vector3(n.z, 0, -n.x) if absf(n.x) > 0.5 else Vector3(1, 0, 0)

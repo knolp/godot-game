@@ -5,7 +5,7 @@ extends RefCounted
 
 const ORDER := ["Dusk", "Night", "Day"]
 var ENV := {
-	"Day": {"top": 0x2560bd, "hor": 0xc9def0, "sun_col": 0xfff3e0, "sun_i": 1.25, "glow": 0.9, "amb": 0xc8d8f0, "amb_i": 0.55,
+	"Day": {"top": 0x2560bd, "hor": 0xc9def0, "sun_col": 0xfff3e0, "sun_i": 1.25, "glow": 0.9, "amb": 0xc8d8f0, "amb_i": 0.7,
 		"emis": 0.0, "lamp": 0.0, "water": 0x163f5c, "star": 0.0, "fog_far": 9000.0, "sun_dir": Vector3(0.45, 0.62, 0.35)},
 	"Dusk": {"top": 0x5d82b8, "hor": 0xf2d2b6, "sun_col": 0xffd0a0, "sun_i": 1.05, "glow": 1.0, "amb": 0xb8c0dc, "amb_i": 0.62,
 		"emis": 0.6, "lamp": 0.5, "water": 0x4a5a72, "star": 0.0, "fog_far": 5000.0, "sun_dir": Vector3(-0.9, 0.1, 0.3)},
@@ -67,6 +67,7 @@ func step(dt: float, snap := false) -> void:
 	city.lamp_mat.albedo_color = City.hexc(0x777777).lerp(City.hexc(0xffe2a8), lamp)
 	city.pool_mat.albedo_color = Color(1, 1, 1, lamp * 0.55)
 	fleet.set_lights(emis)
+	Signs.set_night(emis)
 	if City.north: City.north.set_night(emis)
 	if City.arch: City.arch.set_night(emis)
 	if City.norway: City.norway.set_night(emis)

@@ -553,6 +553,7 @@ func build() -> void:
 	_places()
 	var t3 := Time.get_ticks_msec()
 	_forests()
+	_details()
 	print("  %s: land %d ms, mesh %d ms, roads+places %d ms, forest %d ms" % [root.name, t1 - t0, t2 - t1, t3 - t2, Time.get_ticks_msec() - t3])
 
 ## Cut the railway's bed into this land, pin it to the roads at level crossings, keep it clear.
@@ -568,6 +569,10 @@ func _rail() -> void:
 	for st in City.rail.stations:
 		var c: Vector2 = st.a + st.u * st.len * 0.5
 		if contains(c.x, c.y): places.append([Railway.PLACE_NAMES.get(st.name, st.name), c.x, c.y, 110.0, "Järnvägsstation" if st.area != "Norge" else "Jernbanestasjon"])
+
+## Small things added last, from their own random numbers (a region overrides this).
+func _details() -> void:
+	pass
 
 ## How thickly the woods grow here, 0..1, as the planter sees it (no random draws). The terrain
 ## shader paints the canopy from it where the trees themselves are too far off to draw, and the
@@ -742,6 +747,8 @@ func _road_meshes() -> void:
 		var dist := 0.0
 		var last_rail := [-99.0, -99.0]
 		var last_pole := -99.0
+		var last_power := -99.0
+		var prev_power := Vector3.INF
 		for k in pts.size() - 1:
 			var a := pts[k]
 			var b := pts[k + 1]
@@ -787,6 +794,50 @@ func _road_meshes() -> void:
 					var q2b: Vector2 = b + nb * (w + 0.6) * sd
 					_rail_seg(B, Vector3(q2.x, ya, q2.y), Vector3(q2b.x, yb, q2b.y), rail, dist - last_rail[si] > 3.8)
 					if dist - last_rail[si] > 3.8: last_rail[si] = dist
+			# edge posts (kantstolpar) along the country roads in summer: white with a black band and
+			# a reflector, every 50 m, both sides
+			if winter <= 0.5 and r.kind != "street" and r.kind != "track" and dist - last_pole > 50.0 and not _at_junction(a, r):
+				last_pole = dist
+				for sd in [1.0, -1.0]:
+					var q: Vector2 = a + na * (w + 0.9) * sd
+					if mask_at(q.x, q.y) & M_CLEAR and absf(terrain(q.x, q.y) - ya) > 1.5: continue
+					var gy := terrain(q.x, q.y)
+					B.box(q.x - 0.05, gy - 0.3, q.y - 0.05, q.x + 0.05, gy + 1.1, q.y + 0.05, white)
+					B.box(q.x - 0.052, gy + 0.78, q.y - 0.052, q.x + 0.052, gy + 0.98, q.y + 0.052, pole)
+					var rf: Vector2 = q - dir * 0.053 * sd
+					B.box(rf.x - 0.03, gy + 0.84, rf.y - 0.03, rf.x + 0.03, gy + 0.92, rf.y + 0.03, orange if sd > 0 else white)
+			# the power line that follows the country road: wooden poles every 45 m with a crossarm and
+			# three sagging wires, a little way off on the left
+			if winter <= 0.5 and (r.kind == "main" or r.kind == "road") and dist - last_power > 45.0:
+				last_power = dist
+				var q: Vector2 = a - na * (w + 7.0)
+				var gy := terrain(q.x, q.y)
+				var ok_spot: bool = not (mask_at(q.x, q.y) & M_ROAD) and lake_at(q.x, q.y).is_empty() and gy > 1.0 and not _at_junction(a, r)
+				if ok_spot:
+					var top := Vector3(q.x, gy + 8.5, q.y)
+					Props.cyl(B, Vector3(q.x, gy - 0.5, q.y), 0.13, 9.2, City.col(0x5a4632), 6)
+					var arm := Vector3(dir.y, 0, -dir.x) * 0.0 + Vector3(na.x, 0, na.y)
+					Props.bar(B, top - arm * 1.1, top + arm * 1.1, 0.06, City.col(0x5a4632))
+					if prev_power != Vector3.INF and prev_power.distance_to(top) < 70.0:
+						for e: float in [-1.0, 0.0, 1.0]:
+							var p0 := prev_power + arm * e + Vector3(0, 0.12, 0)
+							var p1 := top + arm * e + Vector3(0, 0.12, 0)
+							var mid := (p0 + p1) * 0.5 - Vector3(0, 0.9, 0)
+							Props.bar(B, p0, mid, 0.012, City.col(0x2a2a2a))
+							Props.bar(B, mid, p1, 0.012, City.col(0x2a2a2a))
+					prev_power = top
+				else:
+					prev_power = Vector3.INF
+			# road signs now and then on the country roads: the speed limit, moose warnings in the woods
+			if winter <= 0.5 and r.kind != "street" and r.kind != "track" and k % 40 == 20 and not _at_junction(a, r):
+				var hs := absi(hash(Vector2i(int(a.x), int(a.y))))
+				var sd := 1.0 if hs % 2 == 0 else -1.0
+				var q: Vector2 = a + na * (w + 1.6) * sd
+				if not mask_at(q.x, q.y) & M_ROAD:
+					var facing := Vector3(dir.x, 0, dir.y) * (-1.0 if sd > 0 else 1.0)
+					var kind := "speed_70" if hs % 5 < 2 else ("speed_90" if hs % 5 == 2 else "warn_moose")
+					if r.kind == "pass" and hs % 5 < 3: kind = "speed_50"
+					Signs.road_sign(Vector3(q.x, terrain(q.x, q.y), q.y), facing, kind, B)
 			# snow poles along the winter roads, orange tips so the plough finds the road
 			if winter > 0.5 and dist - last_pole > 28.0:
 				last_pole = dist
@@ -1517,6 +1568,8 @@ func _field(p: Vector2, w: float, d: float) -> void:
 	var corners := [Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1)]
 	for k in 4:
 		A._fence_line(corners[k], corners[(k + 1) % 4], "gards", corners[k].lerp(corners[(k + 1) % 4], 0.5) if k == 2 else null)
+	# a row of wrapped silage bales inside one corner of the hayfield
+	Props.bales(A.P, Vector2(x0 + 2.5, z0 + 2.5), Vector2(x1, z0 + 2.5), Callable(self, "terrain"), hash(p))
 	var wool := City.col(0xeeeae0)
 	var dark := City.col(0x2a2826)
 	for k in 6 + int(R.next() * 6):

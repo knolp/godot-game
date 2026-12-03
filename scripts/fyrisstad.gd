@@ -24,6 +24,7 @@ var area := "Fyrisstad"          # the place name and the prefix of the town's r
 var river_top := RIVER_TOP
 var river_end := LAKE_LEVEL - 0.05
 var snow_roofs := false
+var sign_set := "sweden"       # which shop signs (Signs): Swedish here, Finnish/Swedish in Åbo
 var span_margin := 4.0           # a bridge reaches this far past the water's edge
 var era_col: Dictionary = ERA_COL
 var ok := false
@@ -200,6 +201,13 @@ func _raster_buildings() -> void:
 			for i in range(maxi(0, int((r.position.x - box.position.x) / 2.0)), mini(bld_w, int((r.end.x - box.position.x) / 2.0) + 1)):
 				var c := box.position + Vector2(i + 0.5, j + 0.5) * 2.0
 				if Geometry2D.is_point_in_polygon(c, poly): bld_g[j * bld_w + i] = ei
+
+## Is there a building on the 2 m cell at (x, z)?
+func built_at(x: float, z: float) -> bool:
+	var i := int((x - box.position.x) / 2.0)
+	var j := int((z - box.position.y) / 2.0)
+	if i < 0 or j < 0 or i >= bld_w or j * bld_w + i >= bld_g.size(): return false
+	return bld_g[j * bld_w + i] != 0
 
 static func _poly(a: Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -380,7 +388,16 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 	var roof := _pick(pal[1], idx, 7)
 	if snow_roofs and k not in ["lamell", "punkthus", "centrum", "school", "industry", "modern", "flats", "station", "terminal"]:
 		roof = roof.lerp(City.col(0xeef2f4), 0.72)
-	var plinth := City.col(0x6f6c68)
+	var plinth := City.finish(City.col(0x6f6c68), "stone")
+	# the surface the city shader draws on the walls: timber panel, render or brick
+	var fin := "render"
+	match k:
+		"wood", "farm", "mill", "cottage", "wood_old", "villa_old", "rintama": fin = "boards" if absi(hash(idx)) % 4 else "clapboard"
+		"villa": fin = "brick" if era >= 1960 and era < 1985 and absi(hash(idx * 3)) % 3 == 0 else ("boards" if absi(hash(idx)) % 3 else "clapboard")
+		"radhus", "lamell", "flats": fin = "brick" if absi(hash(idx * 7)) % 5 < 2 else "render"
+		"industry", "modern", "terminal": fin = ""
+	if fin != "": wall = City.finish(wall, fin)
+	if roof.a > 0.97: roof = City.finish(roof, "roof")
 	var W: float = f[4] * 0.5
 	var top := floor_y
 	match k:
@@ -458,7 +475,46 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 						var bq := PackedVector2Array([bc - f[1] * 2.0 - side * 0.7, bc + f[1] * 2.0 - side * 0.7, bc + f[1] * 2.0 + side * 0.7, bc - f[1] * 2.0 + side * 0.7])
 						_walls(B, bq, by, by + 1.0, wall.lightened(0.15))
 						B.face([_v(bq[0], by + 1.0), _v(bq[1], by + 1.0), _v(bq[2], by + 1.0), _v(bq[3], by + 1.0)], Vector3.UP, wall.lightened(0.15))
+	_shopfronts(A, k, f, W, floor_y, idx)
 	_solid(col, f, y0, top)
+	# the gardens round the villas and cottages: grill, patio set, trampoline, bikes...
+	if k in ["villa", "villa_old", "cottage", "wood_old", "rintama", "radhus"] and not snow_roofs:
+		var bb := Rect2(poly[0], Vector2.ZERO)
+		for q in poly: bb = bb.expand(q)
+		var yard := bb.grow(7.0)
+		var keep := func(q: Vector2, rad: float) -> bool:
+			return not (S.mask_at(q.x, q.y) & S.M_ROAD) and S.mask_at(q.x + rad + 1.5, q.y) & S.M_ROAD == 0 and S.mask_at(q.x - rad - 1.5, q.y) & S.M_ROAD == 0 \
+				and S.mask_at(q.x, q.y + rad + 1.5) & S.M_ROAD == 0 and S.mask_at(q.x, q.y - rad - 1.5) & S.M_ROAD == 0 and not keep_ground(q.x, q.y) \
+				and not built_at(q.x + rad + 1.0, q.y) and not built_at(q.x - rad - 1.0, q.y) and not built_at(q.x, q.y + rad + 1.0) and not built_at(q.x, q.y - rad - 1.0) and not built_at(q.x, q.y)
+		Props.yard(A.P, yard.position.x, yard.position.y, yard.end.x, yard.end.y, bb.grow(1.0), f[2], absi(hash(idx * 13 + 5)), Callable(S, "terrain"), col, keep)
+
+## Shop signs over the ground floor of town buildings that would have shops: the stone blocks
+## of the old centre, the 1960s centrum, some of the tall wooden town houses. Now and then a blade
+## sign sticks out over the pavement.
+func _shopfronts(A, k: String, f: Array, W: float, floor_y: float, idx: int) -> void:
+	var hs := absi(hash(idx * 31 + 7))
+	var at := 0.0
+	match k:
+		"stone": at = 2.9
+		"centrum": at = 3.7
+		"wood": at = 2.7 if hs % 3 == 0 else 0.0
+		"flats_low", "lamell": at = 2.6 if hs % 5 == 0 else 0.0
+	if at == 0.0: return
+	for e: float in [-1.0, 1.0]:
+		var out2: Vector2 = f[2] * e
+		var out := Vector3(out2.x, 0, out2.y)
+		var right := Vector3(-out.z, 0, out.x)
+		var L: float = f[3]
+		var n := maxi(1, int(L / 9.0))
+		for u in n:
+			var h2 := absi(hash(Vector3i(idx, u, int(e))))
+			if h2 % 3 == 0: continue
+			var t := -L * 0.5 + (u + 0.5) * L / n
+			var p: Vector2 = f[0] + f[1] * t + out2 * (W + 0.06)
+			var w := 2.6 + float(h2 % 15) / 10.0
+			Signs.add(Vector3(p.x, floor_y + at, p.y), right, out, w, w / 4.0, Signs.pick(sign_set, h2 / 3), 0.6)
+			if (h2 / 5) % 4 == 0:
+				Signs.blade(Vector3(p.x, floor_y + at - 0.6, p.y) + right * (w * 0.5 + 0.5), right, out, Signs.pick(sign_set, h2 / 11), A.P)
 
 ## Collision for a building: a box when it is square to the axes, otherwise circles along it.
 static func _solid(col: CityCollision, f: Array, y0: float, y1: float) -> void:
@@ -488,7 +544,7 @@ static func _solid(col: CityCollision, f: Array, y0: float, y1: float) -> void:
 ## Domkyrkan: red brick gothic, a long nave and a transept under steep copper roofs, an apse to the
 ## east, two west towers with tall green spires: the town's mark on the skyline.
 func _domkyrkan(A, B: GeoBuilder, col: CityCollision) -> void:
-	var brick := City.col(0x9a3b2b)
+	var brick := City.finish(City.col(0x9a3b2b), "brick")
 	var trim := City.col(0xd8cdb8)
 	var copper := City.col(0x4f7a68)
 	var dark := City.col(0x3a3236)
@@ -636,6 +692,8 @@ func _squares(A) -> void:
 						var nrm := Vector3.UP
 						P.face([_v(cs[0], S.terrain(cs[0].x, cs[0].y) + 0.08), _v(cs[1], S.terrain(cs[1].x, cs[1].y) + 0.08),
 							_v(cs[2], S.terrain(cs[2].x, cs[2].y) + 0.08), _v(cs[3], S.terrain(cs[3].x, cs[3].y) + 0.08)], nrm, tone)
+				# market day: stalls in rows, benches and lamps round the edge (Kauppatori's canvas is orange)
+				Props.market(P, fc, fu, fn, f[3], f[4], absi(hash(pk[1])), Callable(S, "terrain"), 0xe8782a if area == "Åbo" else -1)
 				# a statue on a plinth in the middle of Stora torget, a fountain in Gränby torg
 				var c := (r.position + r.end) * 0.5
 				var gy: float = S.terrain(c.x, c.y)

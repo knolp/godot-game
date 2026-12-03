@@ -520,6 +520,36 @@ The landscape aims at a photo look rather than flat colour:
   grass, the camera look) for weaker graphics cards, and a shorter view distance also brings the
   detailed trees closer in. **Optimise for integrated graphics** does both.
 
+## Details: houses, shops, gardens, roadsides
+
+- **Surfaces** (`shaders/city.gdshader`): a building's walls and roofs stay plain boxes, and the
+  shader draws the finish, picked by the vertex colour's alpha (`City.finish`): vertical board
+  panelling, horizontal clapboard, roof tiles (red roofs) or standing-seam sheet metal, render,
+  brick or rough stone, each with a little relief and weathering. Every gable roof in the game
+  gets tiles or metal on its own.
+- **Houses** (`Archipelago._cabin`, used by the islands, Norway and Småland): each house is its
+  own from a hash of its spot: one or one-and-a-half storeys, the roof pitch, the trim and door
+  colours, an entrance porch (farstukvist), a glazed veranda, gutters and downpipes, a lantern by
+  the door, a roof ladder, a TV aerial or a satellite dish, a brick or white chimney. Norwegian
+  houses get clapboard. Finnish village houses get a door with steps and a little roof, a kicksled,
+  a snow shovel, logs under the eaves, a ploughed path, the flag and chimney smoke.
+- **Gardens** (`scripts/props.gd`): a grill (kettle or gas, with the gas bottle) and a patio set
+  under a parasol, trampolines, swings, sandpits, washing lines, bikes, wheelie bins, wheelbarrows,
+  deck chairs, toys. In the island gardens, the Norwegian and Småland plots and round Fyrisstad's
+  villas.
+- **Shop signs** (`scripts/signs.gd`, atlas painted by `tools/signs/make_signs.py`): made-up shop
+  names in English (Midtown), Swedish (Fyrisstad, Stadsholmen, Ekeby), Norwegian and
+  Finnish/Swedish (Åbo), over shop windows, as blade signs and mounted letters, lit at night.
+  Midtown gets awnings too; the village shops get bike racks, a pavement sign, flower tubs, a
+  bench, the post box and an ice-cream flag. Market stalls fill the squares (orange on
+  Kauppatori).
+- **Streets and roads:** Midtown has hydrants, litter bins, newspaper boxes, bike racks, parking
+  meters and post boxes along the kerbs, and card-tree street trees in their autumn colours. The
+  country roads have edge posts, speed-limit and moose-warning signs, and a power line on wooden
+  poles. Hayfields and the Skåne farmland have rows of wrapped silage bales.
+- Everything is placed from hashes of its own spot, never the regions' shared random streams, so
+  none of it moved anything that was already in the world.
+
 ## Models (Quaternius, CC0)
 
 Low-poly models by Quaternius (CC0; see `assets/CREDITS.md`) now stand in for the hand-built
@@ -625,6 +655,10 @@ shaders/grass.gdshader  grass tufts
 shaders/water.gdshader  waves and reflections
 shaders/post.gdshader   the camera look over the 3D view
 tools/flora/make_textures.py paints assets/flora/foliage.png and bark.png
+scripts/props.gd        garden and roadside props (grills, trampolines, bikes, bales...)
+scripts/signs.gd        shop and road signs from one atlas
+shaders/sign.gdshader   the signs (lit at night)
+tools/signs/make_signs.py paints assets/signs/signs.png and data/signs.json
 shaders/attitude.gdshader    the attitude indicator's moving horizon
 shaders/lit_window.gdshader  village windows and lamps that glow at night
 ```

@@ -25,6 +25,7 @@ func _init(north) -> void:
 	river_top = 4.2
 	river_end = City.WATER_Y + 0.05
 	snow_roofs = true
+	sign_set = "finland"
 	shore_w = int(D.shore_w)
 	for row in D.shore:
 		for v in String(row).split(","): shore.append(int(v))
@@ -270,7 +271,7 @@ func _landmarks(A, B: GeoBuilder, col: CityCollision) -> void:
 ## Turku Cathedral: a long brick hall church on Unikankare, steep dark roofs, and at its west end the
 ## square brick tower with a tall green spire, seen from all over the town and from the sea.
 func _tuomiokirkko(A, B: GeoBuilder, col: CityCollision) -> void:
-	var brick := City.col(0x8a3a2c)
+	var brick := City.finish(City.col(0x8a3a2c), "brick")
 	var roof := City.col(0x34383a)
 	var copper := City.col(0x4f7a68)
 	var y := float(pad_y.get(cath_c, S.terrain(cath_c.x, cath_c.y))) - 0.3

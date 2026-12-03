@@ -332,6 +332,17 @@ func terrain(x: float, z: float) -> float:
 			h = maxf(h, _island_h(islands[i], x, z))
 	return h
 
+## The roads and paths (as [a, b, half-width]) that come within the rectangle, for keeping
+## grass and props off them.
+func roads_near(r: Rect2) -> Array:
+	var out := []
+	for rd in _roads + _paths:
+		var a: Vector2 = rd[0]
+		var b: Vector2 = rd[1]
+		var bb := Rect2(a, Vector2.ZERO).expand(b).grow(rd[2] + 1.0)
+		if bb.intersects(r): out.append(rd)
+	return out
+
 func island_at(x: float, z: float) -> Dictionary:
 	var k := int(floor(z / CELL)) * 10000 + int(floor(x / CELL))
 	var best := {}
@@ -699,8 +710,8 @@ func _garden(x: float, z: float, w: float, d: float, along_x: bool, style: Strin
 		# a gravel path from the door to the gate
 		_path(door + front * 0.9, gate, 0.6, _c(0xc9bb96))
 	# mown lawn inside the fence
-	var lawn := _c(0x527e34)
-	var lawn2 := _c(0x5e8c3a)
+	var lawn := _c(0x456a2c)
+	var lawn2 := _c(0x527633)
 	var t := 2.5
 	var zz := z0
 	while zz < z1 - 0.1:
@@ -804,6 +815,12 @@ func _garden(x: float, z: float, w: float, d: float, along_x: bool, style: Strin
 			var hp := dpos + front * 0.02
 			P.box(hp.x - dw.x * 0.2, oy + 1.45, hp.y - dw.y * 0.2 - 0.001, hp.x + dw.x * 0.2, oy + 1.6, hp.y + dw.y * 0.2 + 0.001, _c(0x2a1a14))
 			col.add_box(op.x - 0.7, op.y - 0.7, op.x + 0.7, op.y + 0.7, oy - 1, oy + 2.6)
+	# and what a family leaves about the garden: grill, patio set, trampoline, bikes, toys...
+	var gate_pt: Vector2 = door + front * absf((fz - door.y) if along_x else (fx - door.x))
+	var keep_path := func(q: Vector2, rad: float) -> bool:
+		return Geometry2D.get_closest_point_to_segment(q, door, gate_pt).distance_to(q) > rad + 1.0
+	Props.yard(P, x0, z0, x1, z1, Rect2(x - hx - 1.2, z - hz - 1.2, hx * 2 + 2.4, hz * 2 + 2.4), front,
+		hash(Vector2i(int(x * 10.0), int(z * 10.0))), Callable(self, "terrain"), col, keep_path, false)
 	return maxf(x1 - x0, z1 - z0) * 0.6 + 2.0
 
 ## Boulders on land and in the shallows, reeds in sheltered water, wild flowers in the grass
@@ -1120,28 +1137,54 @@ func _cabin(x: float, z: float, w: float, d: float, along_x: bool, wall: Color, 
 		var h := terrain(x + c.x, z + c.y)
 		lo = minf(lo, h); hi = maxf(hi, h)
 	var y := hi + 0.35
+	# each house its own: storeys, roof pitch, porch, veranda, door and trim colours, roof clutter.
+	# Picked from a hash of the spot, not the shared random stream, so nothing else moves.
+	var hs := absi(hash(Vector2i(int(x * 10.0), int(z * 10.0))))
+	var pick := func(k: int, n: int) -> int: return (hs / [1, 7, 53, 397, 2851, 19937, 139663, 977087][k % 8]) % n
+	var norwegian: bool = City.norway != null and City.norway.contains(x, z) and not (City.south != null and City.south.contains(x, z))
+	var wallf := City.finish(wall, "clapboard" if norwegian or pick.call(0, 6) == 0 else "boards")
+	var rooff := City.finish(roof, "roof")
 	var white := _c(0xf4f2ec)
-	WALL.box(x - hx, lo - 1.0, z - hz, x + hx, y, z + hz, _c(0x6f6c68))            # stone plinth
-	var wh := 2.6
-	WALL.box(x - hx + 0.03, y, z - hz + 0.03, x + hx - 0.03, y + wh, z + hz - 0.03, wall)
+	var trim: Color = [white, white, white, white, _c(0x2f4a3a), _c(0xe8dcc0)][pick.call(1, 6)]
+	if wall.get_luminance() > 0.6: trim = [white, _c(0x3a5a78), _c(0x8b2a1f), _c(0x4a6a4a)][pick.call(1, 4)]
+	var doorc: Color = [white, _c(0x2f4a3a), _c(0x24456e), _c(0x7a2a22), _c(0x8a6a48), _c(0x3a3d40)][pick.call(2, 6)]
+	WALL.box(x - hx, lo - 1.0, z - hz, x + hx, y, z + hz, City.finish(_c(0x6f6c68), "stone"))     # stone plinth
+	var tall: bool = w >= 7.0 and pick.call(3, 10) < 3          # 1½ storeys: knee wall, windows up in the gables
+	var wh := 3.4 if tall else 2.6
+	WALL.box(x - hx + 0.03, y, z - hz + 0.03, x + hx - 0.03, y + wh, z + hz - 0.03, wallf)
 	for cx in [-1.0, 1.0]:
 		for cz in [-1.0, 1.0]:
 			var px: float = x + cx * hx
 			var pz: float = z + cz * hz
-			WALL.box(px - 0.1, y, pz - 0.1, px + 0.1, y + wh, pz + 0.1, white)       # the white corners (knutar)
-	WALL.box(x - hx - 0.06, y + wh - 0.18, z - hz - 0.06, x + hx + 0.06, y + wh, z + hz + 0.06, white)
-	var rh := minf(hx, hz) * 0.9
-	WALL.gable(x - hx, z - hz, x + hx, z + hz, y + wh, rh, 0.4, roof, wall, along_x)
-	# white barge boards on both gable ends
+			WALL.box(px - 0.1, y, pz - 0.1, px + 0.1, y + wh, pz + 0.1, trim)       # the corner boards (knutar)
+	WALL.box(x - hx - 0.06, y + wh - 0.18, z - hz - 0.06, x + hx + 0.06, y + wh, z + hz + 0.06, trim)
+	var rh: float = minf(hx, hz) * (0.75 + 0.1 * pick.call(4, 5))
+	WALL.gable(x - hx, z - hz, x + hx, z + hz, y + wh, rh, 0.4, rooff, wallf, along_x)
+	# barge boards on both gable ends
 	if along_x:
 		for e in [-1.0, 1.0]:
 			var xg: float = x + e * (hx + 0.4)
-			_barge(Vector3(xg, y + wh - 0.2, z - hz - 0.4), Vector3(xg, y + wh + rh, z), Vector3(xg, y + wh - 0.2, z + hz + 0.4), Vector3(e, 0, 0), white)
+			_barge(Vector3(xg, y + wh - 0.2, z - hz - 0.4), Vector3(xg, y + wh + rh, z), Vector3(xg, y + wh - 0.2, z + hz + 0.4), Vector3(e, 0, 0), trim)
 	else:
 		for e in [-1.0, 1.0]:
 			var zg: float = z + e * (hz + 0.4)
-			_barge(Vector3(x - hx - 0.4, y + wh - 0.2, zg), Vector3(x, y + wh + rh, zg), Vector3(x + hx + 0.4, y + wh - 0.2, zg), Vector3(0, 0, e), white)
-	# windows on the long sides, one on each gable, a white door
+			_barge(Vector3(x - hx - 0.4, y + wh - 0.2, zg), Vector3(x, y + wh + rh, zg), Vector3(x + hx + 0.4, y + wh - 0.2, zg), Vector3(0, 0, e), trim)
+	# gutters along both eaves, downpipes at the corners
+	var gut := _c(0x3a3d40) if pick.call(5, 3) > 0 else _c(0x8a8d90)
+	for e in [-1.0, 1.0]:
+		if along_x:
+			var gz: float = z + e * (hz + 0.42)
+			P.box(x - hx - 0.4, y + wh - 0.32, gz - 0.07, x + hx + 0.4, y + wh - 0.2, gz + 0.07, gut)
+			for ex in [-1.0, 1.0]:
+				var dx: float = x + ex * (hx - 0.25)
+				P.box(dx - 0.04, y - 0.2, gz - 0.04 - e * 0.32, dx + 0.04, y + wh - 0.25, gz + 0.04 - e * 0.32, gut)
+		else:
+			var gx: float = x + e * (hx + 0.42)
+			P.box(gx - 0.07, y + wh - 0.32, z - hz - 0.4, gx + 0.07, y + wh - 0.2, z + hz + 0.4, gut)
+			for ez in [-1.0, 1.0]:
+				var dz: float = z + ez * (hz - 0.25)
+				P.box(gx - 0.04 - e * 0.32, y - 0.2, dz - 0.04, gx + 0.04 - e * 0.32, y + wh - 0.25, dz + 0.04, gut)
+	# windows on the long sides, one on each gable (two, upstairs and down, in a taller house), the door
 	var long_n := [Vector3(0, 0, 1), Vector3(0, 0, -1)] if along_x else [Vector3(1, 0, 0), Vector3(-1, 0, 0)]
 	if flip: long_n.reverse()      # the door on the other long side (towards a street there)
 	var L := w
@@ -1151,25 +1194,105 @@ func _cabin(x: float, z: float, w: float, d: float, along_x: bool, wall: Color, 
 			var t := (k + 0.5) / cnt - 0.5
 			var c: Vector3 = Vector3(x, y + 1.45, z) + nrm * (hz if along_x else hx) + (Vector3(t * L, 0, 0) if along_x else Vector3(0, 0, t * L))
 			if nrm == long_n[0] and k == cnt - 1: continue
-			_window(c, nrm, 0.85, 1.05, 1.0 if R.next() < lit_chance else 0.0, white)
+			_window(c, nrm, 0.85, 1.05, 1.0 if R.next() < lit_chance else 0.0, trim)
 	var dn: Vector3 = long_n[0]
 	var dc := Vector3(x, y, z) + dn * (hz if along_x else hx) + (Vector3(L * 0.33, 0, 0) if along_x else Vector3(0, 0, L * 0.33))
 	var dt := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
 	var d0 := dc - dt * 0.5 + dn * 0.02
 	var d1 := dc + dt * 0.5 + dn * 0.1
-	WALL.box(minf(d0.x, d1.x), y, minf(d0.z, d1.z), maxf(d0.x, d1.x), y + 2.05, maxf(d0.z, d1.z), white)
+	WALL.box(minf(d0.x, d1.x), y, minf(d0.z, d1.z), maxf(d0.x, d1.x), y + 2.05, maxf(d0.z, d1.z), doorc)
+	var f0 := dc - dt * 0.6 + dn * 0.01
+	var f1 := dc + dt * 0.6 + dn * 0.08
+	WALL.box(minf(f0.x, f1.x), y + 2.05, minf(f0.z, f1.z), maxf(f0.x, f1.x), y + 2.18, maxf(f0.z, f1.z), trim)
+	# handle, and a lantern beside the door (lit at night)
+	var hp := dc + dt * 0.32 + dn * 0.13
+	P.box(hp.x - 0.04, y + 0.95, hp.z - 0.04, hp.x + 0.04, y + 1.05, hp.z + 0.04, _c(0xb8a060))
+	var lp := dc - dt * 0.8 + dn * 0.12
+	P.box(lp.x - 0.09, y + 1.75, lp.z - 0.09, lp.x + 0.09, y + 2.05, lp.z + 0.09, _c(0x2b2b2b))
+	WIN.box(lp.x - 0.06, y + 1.79, lp.z - 0.06, lp.x + 0.06, y + 1.98, lp.z + 0.06, Color(_c(0xffe2a8), 1.0))
 	# front step
 	var s0 := dc - dt * 0.7 + dn * 0.0
 	var s1 := dc + dt * 0.7 + dn * 0.9
-	WALL.box(minf(s0.x, s1.x), lo - 0.5, minf(s0.z, s1.z), maxf(s0.x, s1.x), y - 0.02, maxf(s0.z, s1.z), _c(0x8a8580))
+	WALL.box(minf(s0.x, s1.x), lo - 0.5, minf(s0.z, s1.z), maxf(s0.x, s1.x), y - 0.02, maxf(s0.z, s1.z), City.finish(_c(0x8a8580), "stone"))
+	# an entrance porch (farstukvist): a little gabled roof on two posts over the step
+	if pick.call(6, 10) < 4:
+		var pr0 := dc - dt * 0.95
+		var pr1 := dc + dt * 0.95 + dn * 1.3
+		var px0 := minf(pr0.x, pr1.x); var px1 := maxf(pr0.x, pr1.x)
+		var pz0 := minf(pr0.z, pr1.z); var pz1 := maxf(pr0.z, pr1.z)
+		for e in [-0.85, 0.85]:
+			var pp: Vector3 = dc + dt * e + dn * 1.2
+			WALL.box(pp.x - 0.06, y, pp.z - 0.06, pp.x + 0.06, y + 2.35, pp.z + 0.06, trim)
+		WALL.gable(px0, pz0, px1, pz1, y + 2.35, 0.7, 0.12, rooff, wallf, not along_x)
+		# railings either side of the step
+		for e in [-0.85, 0.85]:
+			var r0: Vector3 = dc + dt * e + dn * 0.1
+			var r1: Vector3 = dc + dt * e + dn * 1.2
+			P.box(minf(r0.x, r1.x) - 0.03, y + 0.85, minf(r0.z, r1.z) - 0.03, maxf(r0.x, r1.x) + 0.03, y + 0.92, maxf(r0.z, r1.z) + 0.03, trim)
+	var gable_win := 1 if not tall else 2
 	for e in [-1.0, 1.0]:
-		var gc := Vector3(x, y + 1.5, z) + (Vector3(e * hx, 0, 0) if along_x else Vector3(0, 0, e * hz))
-		_window(gc, Vector3(e, 0, 0) if along_x else Vector3(0, 0, e), 0.7, 0.9, 1.0 if R.next() < lit_chance else 0.0, white)
+		for g in gable_win:
+			var gc := Vector3(x, y + 1.5 + g * 1.9, z) + (Vector3(e * hx, 0, 0) if along_x else Vector3(0, 0, e * hz))
+			var lit := (R.next() < lit_chance) if g == 0 else (float((hs / 11) % 100) / 100.0 < lit_chance * 0.6)
+			_window(gc, Vector3(e, 0, 0) if along_x else Vector3(0, 0, e), 0.7, 0.9, 1.0 if lit else 0.0, trim)
+	# a glazed veranda on one gable end (glasveranda), white-framed
+	if w >= 6.5 and pick.call(7, 10) < 2:
+		var e := 1.0 if hs % 2 == 0 else -1.0
+		var vd := 2.2
+		var v0: Vector3
+		var v1: Vector3
+		if along_x:
+			v0 = Vector3(x + e * hx, y, z - hz * 0.7); v1 = Vector3(x + e * (hx + vd), y + 2.5, z + hz * 0.3)
+		else:
+			v0 = Vector3(x - hx * 0.7, y, z + e * hz); v1 = Vector3(x + hx * 0.3, y + 2.5, z + e * (hz + vd))
+		var vx0 := minf(v0.x, v1.x); var vx1 := maxf(v0.x, v1.x); var vz0 := minf(v0.z, v1.z); var vz1 := maxf(v0.z, v1.z)
+		WALL.box(vx0, lo - 0.5, vz0, vx1, y + 0.6, vz1, wallf)
+		WIN.box(vx0 + 0.05, y + 0.6, vz0 + 0.05, vx1 - 0.05, y + 2.4, vz1 - 0.05, Color(_c(0x2e3a46), 1.0 if (hs / 13) % 3 == 0 else 0.0))
+		for k in 5:
+			var t := k / 4.0
+			if along_x:
+				var zz := lerpf(vz0, vz1, t)
+				WALL.box(vx0 + (vd - 0.05 if e > 0 else 0.0), y + 0.6, zz - 0.04, vx0 + (vd if e > 0 else 0.05), y + 2.5, zz + 0.04, white)
+			else:
+				var xx := lerpf(vx0, vx1, t)
+				WALL.box(xx - 0.04, y + 0.6, vz0 + (vd - 0.05 if e > 0 else 0.0), xx + 0.04, y + 2.5, vz0 + (vd if e > 0 else 0.05), white)
+		WALL.box(vx0 - 0.1, y + 2.5, vz0 - 0.1, vx1 + 0.1, y + 2.65, vz1 + 0.1, white)
+		col.add_box(vx0, vz0, vx1, vz1, lo - 0.5, y + 2.65)
 	# chimney
 	var chx := x + (hx * 0.3 if along_x else 0.0)
 	var chz := z + (0.0 if along_x else hz * 0.3)
-	WALL.box(chx - 0.3, y + wh + rh * 0.5, chz - 0.3, chx + 0.3, y + wh + rh + 0.8, chz + 0.3, white)
+	var chc := white if pick.call(0, 3) > 0 else City.finish(_c(0x8a3a2a), "brick")
+	WALL.box(chx - 0.3, y + wh + rh * 0.5, chz - 0.3, chx + 0.3, y + wh + rh + 0.8, chz + 0.3, chc)
 	WALL.box(chx - 0.36, y + wh + rh + 0.8, chz - 0.36, chx + 0.36, y + wh + rh + 0.95, chz + 0.36, _c(0x2b2b2b))
+	# roof clutter: a roof ladder up to the chimney (takstege), a TV aerial or a satellite dish
+	var slope_n := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
+	if pick.call(2, 10) < 5:
+		var lad := Vector3(chx, 0, chz)
+		for k in 9:
+			var t := k / 8.0
+			var off := (hz if along_x else hx) * (1.0 - t) + 0.05
+			var py := y + wh + rh * t + 0.12
+			var a := lad + slope_n * off - (Vector3(0.22, 0, 0) if along_x else Vector3(0, 0, 0.22))
+			var b := lad + slope_n * off + (Vector3(0.22, 0, 0) if along_x else Vector3(0, 0, 0.22))
+			P.box(minf(a.x, b.x) - 0.02, py, minf(a.z, b.z) - 0.02, maxf(a.x, b.x) + 0.02, py + 0.04, maxf(a.z, b.z) + 0.02, _c(0x1e1f20))
+	var ant: int = pick.call(3, 10)
+	if ant < 2:
+		var ap := Vector3(chx, y + wh + rh + 0.95, chz)
+		P.box(ap.x - 0.025, ap.y, ap.z - 0.025, ap.x + 0.025, ap.y + 1.6, ap.z + 0.025, _c(0x9a9da0))
+		for k in 4:
+			var ay := ap.y + 1.0 + k * 0.18
+			var hl := 0.5 - k * 0.08
+			if along_x: P.box(ap.x - 0.015, ay, ap.z - hl, ap.x + 0.015, ay + 0.03, ap.z + hl, _c(0x9a9da0))
+			else: P.box(ap.x - hl, ay, ap.z - 0.015, ap.x + hl, ay + 0.03, ap.z + 0.015, _c(0x9a9da0))
+	elif ant < 4:
+		# the dish on a wall bracket at the back, tilted up toward the southern sky
+		var sp := Vector3(x, y + wh - 0.6, z) + (-dn) * ((hz if along_x else hx) + 0.35) + dt * (L * 0.25)
+		var bk := Vector3(x, y + wh - 0.6, z) + (-dn) * ((hz if along_x else hx)) + dt * (L * 0.25)
+		P.box(minf(sp.x, bk.x) - 0.03, sp.y - 0.03, minf(sp.z, bk.z) - 0.03, maxf(sp.x, bk.x) + 0.03, sp.y + 0.03, maxf(sp.z, bk.z) + 0.03, _c(0x8a8d90))
+		var up := Vector3(0, 0.3, 0)
+		var sd := dt * 0.3
+		var o := -dn * 0.08
+		P.face([sp - sd - up + o * 0.0, sp + sd - up, sp + sd + up + o, sp - sd + up + o], -dn + Vector3(0, 0.5, 0), _c(0xe4e4e0))
 	col.add_box(x - hx - 0.15, z - hz - 0.15, x + hx + 0.15, z + hz + 0.15, lo - 1.0, y + wh + rh)
 	return y
 
@@ -1440,6 +1563,7 @@ func _old_park(isl: Dictionary, y: float, built: Array[Rect2]) -> void:
 
 ## A road strip laid on the terrain in short pieces, so it follows slopes instead of floating.
 var _roads := []   # [a, b, hw] of every draped road, so trees can keep off them
+var _paths := []   # [a, b, hw] of the footpaths (only grass and props look at these)
 
 func _drape_road(a: Vector2, b: Vector2, hw: float, colr: Color) -> void:
 	_roads.append([a, b, hw])
@@ -1492,7 +1616,7 @@ func _block(bc: Vector2, w: float, d: float, y: float, palette: Array, white: Co
 				x0 = bc.x - w / 2 if side == 2 else bc.x + w / 2 - depth
 				x1 = x0 + depth
 				nrm = Vector3(-1, 0, 0) if side == 2 else Vector3(1, 0, 0)
-			WALL.box(x0, y - 0.5, z0, x1, y + hh, z1, colr)
+			WALL.box(x0, y - 0.5, z0, x1, y + hh, z1, City.finish(colr, "render"))
 			var roofc := _c(0x3a3b3d) if R.next() < 0.7 else _c(0x5f8f7a)
 			WALL.gable(x0, z0, x1, z1, y + hh, depth * 0.35, 0.25, roofc, colr, not along_x)
 			WALL.box(x0 - 0.05, y + hh - 0.3, z0 - 0.05, x1 + 0.05, y + hh, z1 + 0.05, white)  # cornice
@@ -1507,6 +1631,16 @@ func _block(bc: Vector2, w: float, d: float, y: float, palette: Array, white: Co
 			var s0 := fc - t * (hw * 0.35) + nrm * 0.02
 			var s1 := fc + t * (hw * 0.35) + nrm * 0.1
 			WIN.box(minf(s0.x, s1.x), y + 0.4, minf(s0.z, s1.z), maxf(s0.x, s1.x), y + 2.6, maxf(s0.z, s1.z), Color(_c(0x3a3020), 1.0))
+			# the shop's sign over its window, a blade sign now and then, a tub of flowers by the door
+			var hs := absi(hash(Vector2i(int(fc.x * 4.0), int(fc.z * 4.0))))
+			if hs % 4 != 0:
+				var sw := minf(hw * 0.7, 3.6)
+				Signs.add(fc + nrm * 0.06 + Vector3(0, y + 3.05, 0), t, nrm, sw, sw / 4.0, Signs.pick("sweden", hs / 4), 0.7)
+				if hs % 5 == 0: Signs.blade(fc + t * (hw * 0.45) + Vector3(0, y + 3.6, 0), t, nrm, Signs.pick("sweden", hs / 9), P)
+				if hs % 3 == 0:
+					var tp := fc - t * (hw * 0.42) + nrm * 0.45
+					Props.cyl(P, Vector3(tp.x, y, tp.z), 0.28, 0.42, _c(0x5a5d61), 8)
+					Props.cyl(P, Vector3(tp.x, y + 0.42, tp.z), 0.25, 0.2, _c([0xd84a5a, 0xe8c040, 0xf2f0ea, 0x9a5ac8][hs % 4]), 8)
 			col.add_box(x0, z0, x1, z1, y - 1, y + hh)
 			x += hw
 
@@ -1623,6 +1757,7 @@ func _park(isl: Dictionary) -> void:
 	parked.append([c.x - 113, c.y - 30, 0.0])
 
 func _path(a: Vector2, b: Vector2, hw: float, colr: Color) -> void:
+	_paths.append([a, b, hw])
 	var n := maxi(1, int(a.distance_to(b) / 4.0))
 	var dir := (b - a).normalized()
 	var nrm := Vector2(-dir.y, dir.x)

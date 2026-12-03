@@ -18,3 +18,8 @@ Used from these packs (FBX versions), in `assets/quaternius/`:
 The models are baked at load time (`scripts/model_lib.gd`): each model's parts and flat-colour
 materials are merged into one vertex-coloured mesh so a whole forest of one kind is one draw call.
 If the folder is missing the game falls back to its own procedural shapes.
+
+
+## Fonts in the sign atlas
+
+assets/signs/signs.png is painted with DejaVu Sans/Serif (Bitstream Vera licence), Liberation Sans (SIL OFL), Poppins and Lora (SIL OFL). All shop names are made up.

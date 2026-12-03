@@ -41,7 +41,7 @@ var SHOPT := [0xffffff, 0xe8e0d8, 0xd8d8e0]
 var ROOFS := [0x3a3b3f, 0x4a4744, 0x33363b, 0x55504a]
 var FALL := [0x4f7d3a, 0x5c8a3e, 0x6f8f35, 0xc98a2b, 0xb5562a, 0xd9a834, 0x3f6b35]
 
-var cAsphalt := City.col(0x2b2d31)
+var cAsphalt := City.col(0x7c7c7e)
 var cWalk := City.col(0x8d8a84)
 var cProm := City.col(0x9a8f80)
 var cConc := City.col(0x77746e)
@@ -71,6 +71,7 @@ func build() -> void:
 	_promenade()
 	_portals()
 	_paint()
+	_clutter()
 	# merged meshes
 	for s in 3:
 		var m := _shader_mat(fac[s]["map"], fac[s]["emis"], 1)
@@ -129,6 +130,7 @@ func _add_building(x0: float, z0: float, x1: float, z1: float, tall: bool) -> vo
 	var B: GeoBuilder = BF[style]
 	var y0 := City.CURB + 4.5
 	BS.sides(x0, City.CURB, z0, x1, y0, z1, _pick_c(SHOPT), 32, 4.5, int(R.next() * 8) / 8.0, 0)
+	_shop_signs(x0, z0, x1, z1)
 	var tiers := [[0, floors]]
 	if h > 55 and (style != 2 or R.next() < 0.4) and x1 - x0 >= 20 and z1 - z0 >= 20:
 		var f1 := roundi(floors * 0.55)
@@ -166,6 +168,88 @@ func _add_building(x0: float, z0: float, x1: float, z1: float, tall: bool) -> vo
 		towers.append([tx, top_y, tz])
 		P.box(tx - 1.2, top_y, tz - 1.2, tx + 1.2, top_y + 2.2, tz + 1.2, cDark)
 		col.add_box(tx - 1.4, tz - 1.4, tx + 1.4, tz + 1.4, top_y, top_y + 5.6)
+
+## Signs over the shop windows round a building's ground floor, now and then an awning or a blade
+## sign sticking out over the pavement. From a hash of the spot (the shared random stream is
+## left alone, so the city keeps its layout).
+func _shop_signs(x0: float, z0: float, x1: float, z1: float) -> void:
+	var y := City.CURB
+	var sides := [
+		[Vector3(x0, 0, z0), Vector3(1, 0, 0), Vector3(0, 0, -1), x1 - x0],
+		[Vector3(x1, 0, z1), Vector3(-1, 0, 0), Vector3(0, 0, 1), x1 - x0],
+		[Vector3(x0, 0, z1), Vector3(0, 0, -1), Vector3(-1, 0, 0), z1 - z0],
+		[Vector3(x1, 0, z0), Vector3(0, 0, 1), Vector3(1, 0, 0), z1 - z0]]
+	for sd in sides:
+		var start: Vector3 = sd[0]
+		var right: Vector3 = sd[1]
+		var out: Vector3 = sd[2]
+		var L: float = sd[3]
+		var n := maxi(1, int(L / 9.0))
+		for k in n:
+			var hs := absi(hash(Vector3i(int(start.x * 3.0), int(start.z * 3.0), k)))
+			if hs % 7 == 0: continue                      # an empty unit, a door to the flats
+			var t := (k + 0.5) * L / n
+			var c := start + right * t + Vector3(0, y + 3.75, 0) + out * 0.04
+			var w := 3.2 + float(hs % 17) / 10.0
+			var idx := Signs.pick("midtown", hs / 7)
+			Signs.add(c, right, out, w, w / 4.0, idx, 0.4 + float((hs / 3) % 7) / 10.0)
+			if (hs / 11) % 3 == 0:
+				# an awning over the window: a sloping canvas and a short valance
+				var cloth: Color = City.col([0x2a4a3a, 0x7a2a26, 0x22344e, 0x3a3a3c, 0xc8a050, 0x6a2a4a][(hs / 13) % 6])
+				var a0 := start + right * (t - w * 0.55) + Vector3(0, y + 3.05, 0)
+				var a1 := start + right * (t + w * 0.55) + Vector3(0, y + 3.05, 0)
+				var dn := out * 1.3 - Vector3(0, 0.7, 0)
+				P.face([a0, a1, a1 + dn, a0 + dn], out + Vector3(0, 1.8, 0), cloth)
+				P.face([a0 + dn, a1 + dn, a1 + dn - Vector3(0, 0.25, 0), a0 + dn - Vector3(0, 0.25, 0)], out, cloth.darkened(0.15))
+			elif (hs / 11) % 3 == 1 and (hs / 17) % 2 == 0:
+				Signs.blade(start + right * (t + w * 0.5 + 0.4) + Vector3(0, y + 2.9, 0), right, out, Signs.pick("midtown", hs / 19), P, 0.6)
+
+## Street clutter by the lamp posts along the kerbs: fire hydrants, litter bins, newspaper boxes,
+## bike racks with bikes, parking meters, post boxes. From a hash of each spot.
+func _clutter() -> void:
+	var y := City.CURB
+	for l in lamps:
+		var hs := absi(hash(Vector2i(int(l[0] * 4.0), int(l[1] * 4.0))))
+		var out := Vector3(l[2], 0, l[3])            # toward the road
+		var along := Vector3(-out.z, 0, out.x)
+		var p := Vector3(l[0], y, l[1])
+		match hs % 6:
+			0:
+				var q := p + along * 2.2 - out * 0.1
+				Props.cyl(P, q, 0.14, 0.55, City.col(0xb8281e), 8)
+				Props.cyl(P, q + Vector3(0, 0.55, 0), 0.17, 0.08, City.col(0xb8281e), 8)
+				Props.cyl(P, q + Vector3(0, 0.63, 0), 0.08, 0.1, City.col(0xb8281e), 6)
+				Props.bar(P, q + Vector3(0, 0.38, 0) - along * 0.22, q + Vector3(0, 0.38, 0) + along * 0.22, 0.05, City.col(0xb8281e))
+				col.add_circle(q.x, q.z, 0.2, 0, 0.9)
+			1:
+				var q := p + along * 1.6 - out * 0.3
+				Props.cyl(P, q, 0.3, 0.95, City.col(0x2a3a30), 10)
+				Props.cyl(P, q + Vector3(0, 0.95, 0), 0.32, 0.06, City.col(0x1e2420), 10)
+				col.add_circle(q.x, q.z, 0.32, 0, 1.1)
+			2:
+				for k in 3:
+					var q := p - along * (1.4 + k * 0.62) - out * 0.4
+					var c: Color = City.col([0x2a5aa8, 0xc8302a, 0xe8c030, 0x3a8a4a][(hs / 7 + k) % 4])
+					P.box(q.x - 0.24, y, q.z - 0.24, q.x + 0.24, y + 1.15, q.z + 0.24, c)
+					P.box(q.x - 0.2, y + 0.75, q.z - 0.2, q.x + 0.2, y + 1.05, q.z + 0.2, City.col(0x2a3038))
+			3:
+				var yaw := atan2(out.x, out.z)
+				for k in 4:
+					var q := p + along * (1.5 + k * 0.7) - out * 0.6
+					Props.ring(P, q + Vector3(0, 0.38, 0), out, Vector3.UP, 0.35, 0.02, Props.STEEL, 8)
+				var rr := Props.R.new(hs)
+				for k in 1 + hs % 3:
+					Props.bike(P, p + along * (1.5 + k * 1.4) - out * 0.45, yaw, rr)
+			4:
+				for k in 2:
+					var q := p + along * (3.0 + k * 6.0) - out * 0.2
+					Props.cyl(P, q, 0.04, 1.15, City.col(0x5a5e62), 6)
+					P.box(q.x - 0.12, y + 1.15, q.z - 0.08, q.x + 0.12, y + 1.45, q.z + 0.08, City.col(0x3a3e42))
+			5:
+				var q := p - along * 1.8 - out * 0.35
+				P.box(q.x - 0.3, y, q.z - 0.3, q.x + 0.3, y + 1.2, q.z + 0.3, City.col(0x24456e))
+				col.add_circle(q.x, q.z, 0.35, 0, 1.4)
+				Props.cyl(P, q + Vector3(0, 1.2, 0) - along * 0.0, 0.3, 0.12, City.col(0x24456e), 8)
 
 func _bench(x: float, z: float, back: float) -> void:
 	var y := City.CURB
@@ -427,25 +511,31 @@ static func foliage_mesh(nb: int, sd: int, segs := 12, rings := 7) -> ArrayMesh:
 
 func _props() -> void:
 	# trees
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.16; trunk.bottom_radius = 0.3; trunk.height = 1.0; trunk.radial_segments = 8; trunk.rings = 1
-	var trunk_m := ArrayMesh.new()
-	var ta := trunk.get_mesh_arrays()
-	var tv: PackedVector3Array = ta[Mesh.ARRAY_VERTEX]
-	for i in tv.size(): tv[i].y += 0.5
-	ta[Mesh.ARRAY_VERTEX] = tv
-	trunk_m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ta)
-	var trunks := _multi(trunk_m, _lambert(City.hexc(0x4a3a2c)), trees.size())
-	var leaf := _lambert(Color.WHITE, true)
-	var crowns := _multi(foliage_mesh(4, 7, 8, 5), leaf, trees.size(), true)
+	# street trees: the card trees (Flora), three variants of a broad street tree, each tinted with
+	# its autumn colour (the same two draws per tree as the old blob crowns, so the city is unchanged)
+	var lists := [[], [], []]
 	for i in trees.size():
 		var t: Array = trees[i]
 		var s: float = t[2]
-		var th := 3.2 * s
-		var r := 2.6 * s
-		trunks.set_instance_transform(i, _trs(t[0], City.CURB, t[1], 0, Vector3(s, th, s)))
-		crowns.set_instance_transform(i, _trs(t[0], City.CURB + th + r * 0.6, t[1], R.next() * 6, Vector3(r, r * (0.9 + R.next() * 0.3), r)))
-		crowns.set_instance_color(i, t[3])
+		var yaw := R.next() * 6
+		var k := 0.62 * s * (0.9 + R.next() * 0.3)
+		var tint: Color = (t[3] as Color).lerp(Color.WHITE, 0.35)
+		lists[i % 3].append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(k, k, k)), Vector3(t[0], City.CURB, t[1])), tint])
+	lists.append(lists[0] + lists[1] + lists[2])     # every tree again, as the few-card far version
+	for v in 4:
+		if lists[v].is_empty(): continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = Flora.mesh("oak", v) if v < 3 else Flora.far("oak")
+		mm.instance_count = lists[v].size()
+		for q in lists[v].size():
+			mm.set_instance_transform(q, lists[v][q][0])
+			mm.set_instance_color(q, lists[v][q][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		if v == 3: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
 
 	# street lamps
 	var dark := _lambert(City.hexc(0x26282c))

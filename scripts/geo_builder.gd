@@ -40,6 +40,8 @@ func face(pts: Array, out: Vector3, colr: Color) -> void:
 
 ## A pitched roof over the rectangle, ridge along x (or z), with gable ends in the wall colour.
 func gable(x0: float, z0: float, x1: float, z1: float, y: float, h: float, ov: float, roof: Color, wall: Color, along_x: bool) -> void:
+	# roofs get the tiles / sheet-metal finish of the city shader unless the caller chose another
+	if roof.a > 0.97: roof.a = City.FINISH["roof"]
 	if along_x:
 		var zm := (z0 + z1) / 2
 		var A := Vector3(x0 - ov, y - ov * 0.5, z0 - ov); var B := Vector3(x1 + ov, y - ov * 0.5, z0 - ov)
@@ -70,6 +72,7 @@ func _under(q: Array, roof: Color) -> void:
 
 ## A four-sided spire.
 func pyramid(cx: float, cz: float, hw: float, y: float, h: float, colr: Color) -> void:
+	if colr.a > 0.97: colr.a = City.FINISH["roof"]
 	var t := Vector3(cx, y + h, cz)
 	var q := [Vector3(cx - hw, y, cz - hw), Vector3(cx + hw, y, cz - hw), Vector3(cx + hw, y, cz + hw), Vector3(cx - hw, y, cz + hw)]
 	for i in 4:

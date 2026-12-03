@@ -144,6 +144,14 @@ static func ordinal(n: int) -> String:
 static func col(hex: int) -> Color:
 	return Color.hex((hex << 8) | 0xff).srgb_to_linear()
 
+## A surface finish for the city shader, carried in the colour's alpha: the geometry stays a plain
+## box and the shader draws the boards, tiles or bricks. Kinds: "boards" (vertical panel),
+## "clapboard" (horizontal panel), "roof" (tiles if red, else standing-seam metal), "render",
+## "brick", "stone". The alpha is otherwise unused by the city shader.
+const FINISH := {"boards": 0.5, "clapboard": 0.55, "roof": 0.7, "render": 0.8, "brick": 0.85, "stone": 0.9}
+static func finish(c: Color, kind: String) -> Color:
+	return Color(c.r, c.g, c.b, FINISH[kind])
+
 ## sRGB hex colour, for material and light properties (Godot converts those itself).
 static func hexc(hex: int) -> Color:
 	return Color.hex((hex << 8) | 0xff)

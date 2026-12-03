@@ -15,6 +15,7 @@ var cells := {}          # Vector2i -> Node3D of tufts (or null where there was 
 var mat: ShaderMaterial
 var meshes: Array = []   # [grass, meadow]
 var col: CityCollision
+var arch_roads: Array = []
 
 func setup(map_img: Image, collision: CityCollision) -> void:
 	map = map_img
@@ -80,7 +81,8 @@ func _build(key: Vector2i) -> Node3D:
 	var isl := {}
 	if City.arch and City.arch.contains(cx, cz):
 		isl = City.arch.island_at(cx, cz)
-		if isl.is_empty() or not isl.kind in ["cabins", "forest"]: return null
+		if isl.is_empty() or not isl.kind in ["cabins", "forest", "village", "park"]: return null
+		arch_roads = City.arch.roads_near(Rect2(key.x * CELL, key.y * CELL, CELL, CELL))
 	for j in n:
 		for i in n:
 			var hh := absi(hash(Vector3i(key.x * 64 + i, key.y * 64 + j, 5)))
@@ -91,6 +93,12 @@ func _build(key: Vector2i) -> Node3D:
 				var ih := City.arch.terrain(x, z)
 				if ih < 1.2 or absf(City.arch.terrain(x + 1.5, z) - ih) > 0.5: continue
 				mc = Color(0.42, 0.54, 0.26)
+				var on_path := false
+				for rd in arch_roads:
+					if Geometry2D.get_closest_point_to_segment(Vector2(x, z), rd[0], rd[1]).distance_to(Vector2(x, z)) < rd[2] + 0.5:
+						on_path = true
+						break
+				if on_path: continue
 			# green enough to be grass (not rock, sand, snow, fields, tarmac or water)
 			if isl.is_empty() and not _green(mc): continue
 			# keep a margin off roads, sand and rock: the map pixels round about must be green too

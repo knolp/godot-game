@@ -143,6 +143,38 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 	if m & M_CLEAR and not (m & M_ROAD) and h > 1.4 and sl < 0.4: c = c.lerp(City.col(0x6a9a3e), 0.3)
 	return c
 
+## The farmland of Skåne gets its silage bales: rows of white-wrapped "tractor eggs" at the edges of
+## the fields, from a hash of the spot (nothing else moves).
+func _details() -> void:
+	var B := GeoBuilder.new()
+	var n := 0
+	var z := 1800.0
+	while z < Z0 + NZC * CS - 20.0:
+		var x := X0 + 20.0
+		while x < X0 + NXC * CS - 20.0:
+			var hs := absi(hash(Vector2i(int(x), int(z))))
+			var q := Vector2(x + float(hs % 60) - 30.0, z + float((hs / 60) % 60) - 30.0)
+			if hs % 5 < 2 and contains(q.x, q.y) and World.farm(q.x, q.y) > 0.8 and not (town and town.inside(q.x, q.y)):
+				var a := q
+				var b := q + Vector2.from_angle(float(hs % 4) * PI / 2) * 10.0
+				var clear := true
+				for t in 5:
+					var p := a.lerp(b, t / 4.0)
+					if mask_at(p.x, p.y) & (M_ROAD | M_CLEAR) or terrain(p.x, p.y) < 1.0 or not lake_at(p.x, p.y).is_empty(): clear = false
+				if clear:
+					Props.bales(B, a, b, Callable(self, "terrain"), hs)
+					n += 1
+			x += 140.0
+		z += 140.0
+	if n == 0: return
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/city.gdshader")
+	mat.set_shader_parameter("grime_mode", 2)
+	var mi := MeshInstance3D.new()
+	mi.mesh = B.to_mesh()
+	mi.material_override = mat
+	root.add_child(mi)
+
 func forest_cover(x: float, z: float, h: float, sl: float) -> float:
 	if h < 1.8 or (town and town.inside(x, z)): return 0.0
 	if mask_at(x, z) & (M_CLEAR | M_ROAD): return 0.0
@@ -291,6 +323,7 @@ func _fuel_station(fp: Vector2, name: String, accent: int) -> void:
 	A.WALL.box(shop.x - 8.1, sy + 3.6, shop.y - 4.1, shop.x + 8.1, sy + 4.0, shop.y + 4.1, red)
 	A.WIN.box(shop.x - 6, sy + 0.4, shop.y - 4.06, shop.x + 3, sy + 2.8, shop.y - 4.0, Color(City.col(0xffe8b0), 1.0))
 	col.add_box(shop.x - 8, shop.y - 4, shop.x + 8, shop.y + 4, sy - 1, sy + 4)
+	Props.shop_front(A.P, Vector3(shop.x, sy, shop.y - 4.0), Vector3(-1, 0, 0), Vector3(0, 0, -1), hash(shop), "sweden", Callable(self, "terrain"))
 	var lb := A._label(name, Vector3(shop.x, sy + 4.6, shop.y - 4.2), 0.9, Color.WHITE, PI, 6)
 	lb.outline_modulate = Color(red, 1.0)
 	_clear_rect(fp.x - 10, fp.y - 5, fp.x + 10, shop.y + 5)
@@ -368,7 +401,7 @@ func _lake_cottage(s: Array) -> void:
 ## Glasbruket: a long brick hall with a tall chimney and the glow of the furnace in its doors.
 func _glassworks(p: Vector2) -> void:
 	var y := terrain(p.x, p.y) + 0.3
-	var brick := City.col(0x9a4a32)
+	var brick := City.finish(City.col(0x9a4a32), "brick")
 	A.WALL.box(p.x - 13, y - 1.5, p.y - 7, p.x + 13, y + 7, p.y + 7, brick)
 	A.WALL.gable(p.x - 13, p.y - 7, p.x + 13, p.y + 7, y + 7, 4.0, 0.4, City.col(0x3a3b3d), brick, true)
 	A.WALL.box(p.x + 8, y, p.y - 2, p.x + 11, y + 22, p.y + 1, brick)
@@ -389,6 +422,7 @@ func _shop(p: Vector2) -> void:
 	A.P.box(p.x + 3, y, p.y + 4.52, p.x + 4.4, y + 2.2, p.y + 4.6, City.col(0x2a5a3a))
 	A._label("LANTHANDEL", Vector3(p.x - 2, y + 3.0, p.y + 4.65), 0.8, Color("1a5a32"), 0.0, 5).outline_modulate = Color("f4f0e0")
 	col.add_box(p.x - 8, p.y - 4.5, p.x + 8, p.y + 4.5, y - 1, y + 6)
+	Props.shop_front(A.P, Vector3(p.x, y, p.y + 4.5), Vector3(1, 0, 0), Vector3(0, 0, 1), hash(p), "sweden", Callable(self, "terrain"))
 	places.append(["Lanthandeln", p.x, p.y, 20.0, "Ekeby"])
 
 ## A low dry-stone wall (stenmur) between a and b.
@@ -594,7 +628,7 @@ func _turbine(p: Vector2) -> void:
 ## A red-brick castle with four corner towers under copper caps and a stepped-gable hall.
 func _castle(p: Vector2) -> void:
 	var y := terrain(p.x, p.y) + 0.3
-	var brick := City.col(0x9a3a28)
+	var brick := City.finish(City.col(0x9a3a28), "brick")
 	var copper := City.col(0x5f9a84)
 	A.WALL.box(p.x - 18, y - 2, p.y - 12, p.x + 18, y + 16, p.y + 12, brick)
 	A.WALL.gable(p.x - 18, p.y - 12, p.x + 18, p.y + 12, y + 16, 8.0, 0.3, City.col(0x3a3b3d), brick, true)
