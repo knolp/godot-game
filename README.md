@@ -561,7 +561,19 @@ The landscape aims at a photo look rather than flat colour:
   Midtown, Fyrisstad, Åbo and the villages, across the squares, parks and the beach and along the
   island paths, and cyclists on the town streets. Up to 240 near the camera, each in their own
   clothes (hats and gloves in Finland), walking at their own pace; the legs and arms swing in the
-  shader. They are ghosts: no collision.
+  shader. They are ghosts: no collision. One in twelve is out jogging, one in nine walks a dog on
+  a lead (`shaders/dog.gdshader`: a trot and a wagging tail). Others sit on the benches, at the
+  café and garden tables and picnic tables, or stand waiting at bus stops and behind the market
+  stalls: every seat registers itself (`Props.SEATS`) and a share of those near the camera is
+  taken, chosen by a hash of the seat, so the same people are there when you come back (far fewer
+  in the Finnish cold). Skiers kick and glide round the ski track on Kuusijärvi's ice.
+- **Cafés:** one in three small shops in the towns, and the awninged shops in Midtown, put little
+  round tables and chairs out on the pavement.
+- **Christmas in Åbo:** strings of coloured and warm-white lights over the market stalls and from
+  lamp post to lamp post across Kauppatori, and a tall lit Christmas tree with a star in the
+  middle. The bulbs glow their own colour (lit_window shader, vertex alpha 0.5).
+- **Kuusijärvi ski track:** a latu round the frozen lake: two pairs of grooves and a skating lane.
+- **Boats out on Fyrisån:** a few small boats go up and down the river in summer, keeping right.
 - **Windows and balconies:** the town buildings of Fyrisstad and Åbo get sills and curtains, and in
   Åbo candle bridges glowing in the lit windows. Finnish village windows get candle bridges or a
   paper star and snow on the sills. Balconies on the blocks of flats have washing on a rack,

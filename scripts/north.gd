@@ -58,6 +58,7 @@ var heli_spawn := Transform3D()
 var cessna_spot := Transform3D()
 var jet_spawn := Transform3D()
 var places: Array = []    # [name, x, z, radius]
+var ski_loop := PackedVector2Array()   # the ski track (latu) round the lake ice, for the skiers
 
 var P := GeoBuilder.new()      # plain surfaces (city shader, wear pattern)
 var WALL := GeoBuilder.new()   # house walls (no wear)
@@ -652,6 +653,23 @@ func _lake_props() -> void:
 		var p1 := Vector2(LAKE.x + cos(a1) * LA * ra, LAKE.y + sin(a1) * LB * ra)
 		var nn := (p1 - p0).normalized()
 		_strip_to(P, p0, p1, Vector2(-nn.y, nn.x), 4.0, ICE_Y + 0.02, dark)
+	# a ski track (latu) further out: two pairs of grooves pressed into the snow, and a skating lane
+	var groove := _c(0xb4c4d0)
+	var lane := _c(0xd4dee6)
+	for k in 120:
+		var a0 := TAU * k / 120
+		var a1 := TAU * (k + 1) / 120
+		var ra := 0.8 + 0.04 * sin(a0 * 4.0)
+		var rb := 0.8 + 0.04 * sin(a1 * 4.0)
+		var p0 := Vector2(LAKE.x + cos(a0) * LA * ra, LAKE.y + sin(a0) * LB * ra)
+		var p1 := Vector2(LAKE.x + cos(a1) * LA * rb, LAKE.y + sin(a1) * LB * rb)
+		ski_loop.append(p0)
+		var nn := (p1 - p0).normalized()
+		var side := Vector2(-nn.y, nn.x)
+		_strip_to(P, p0 + side * 2.6, p1 + side * 2.6, side, 1.1, ICE_Y + 0.04, lane)
+		for e: float in [-1.6, -1.2, -0.2, 0.2]:
+			_strip_to(P, p0 + side * e, p1 + side * e, side, 0.05, ICE_Y + 0.05, groove)
+	ski_loop.append(ski_loop[0])
 	# ice-fishing hut with holes around it
 	var hx := LAKE.x - 30
 	var hz := LAKE.y - 20

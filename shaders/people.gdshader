@@ -4,7 +4,10 @@
 //   x  phase of the stride (0..1)
 //   y  shirt colour + 16 * trousers colour (/ 256)
 //   z  skin + 8 * hair colour (/ 64); in winter the hair is a knitted hat
-//   w  stride speed (walking), or 9 for riding a bike
+//   w  stride speed when walking (above 9.5 they are jogging), or a pose:
+//      -1 riding a bike, -2 sitting, -3 standing about, -4 sitting at a table (forearms on it),
+//      -5 skiing (classic: kick and glide, poling with both arms)
+// Parts: 0 torso, 1 head and neck, 2 hair, 3/4 thighs, 11/12 shins, 7/8 shoes, 5/6 arms, 9/10 hands
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
@@ -35,22 +38,76 @@ vec3 rot_x(vec3 v, vec3 pivot, float a) {
 void vertex() {
 	part = floor(COLOR.r * 16.0 + 0.5);
 	look = INSTANCE_CUSTOM;
-	bool bike = look.w > 8.0;
-	float t = TIME * (bike ? 6.0 : look.w) + look.x * 6.2832;
-	float sw = sin(t);
+	float mode = look.w;
 	vec3 hip = vec3(0.0, 0.9, 0.0);
+	vec3 knee = vec3(0.0, 0.5, 0.0);
 	vec3 sho = vec3(0.0, 1.42, 0.0);
-	if (bike) {
-		// sitting: thighs forward, shins pedalling; arms reaching for the handlebars
-		if (part == 3.0 || part == 7.0) VERTEX = rot_x(VERTEX, hip, -1.25 + 0.45 * sw);
-		if (part == 4.0 || part == 8.0) VERTEX = rot_x(VERTEX, hip, -1.25 - 0.45 * sw);
-		if (part == 5.0 || part == 6.0 || part == 9.0 || part == 10.0) VERTEX = rot_x(VERTEX, sho, -0.9);
+	bool left_leg = part == 3.0 || part == 11.0 || part == 7.0;
+	bool right_leg = part == 4.0 || part == 12.0 || part == 8.0;
+	bool shin = part == 11.0 || part == 12.0 || part == 7.0 || part == 8.0;
+	bool left_arm = part == 5.0 || part == 9.0;
+	bool right_arm = part == 6.0 || part == 10.0;
+	if (mode < -0.5) {
+		float t = TIME + look.x * 6.2832;
+		int pose = int(round(-mode));
+		if (pose == 5) {
+			float k = sin(TIME * 3.2 + look.x * 6.2832);
+			float th = left_leg ? 0.35 * k : -0.35 * k;
+			if (shin) VERTEX = rot_x(VERTEX, knee, 0.25);
+			if (left_leg || right_leg) VERTEX = rot_x(VERTEX, hip, th - 0.12);
+			float pole = -0.5 + 0.7 * sin(TIME * 3.2 + look.x * 6.2832 + 1.2);
+			if (left_arm || right_arm) VERTEX = rot_x(VERTEX, sho, pole);
+			VERTEX = rot_x(VERTEX, vec3(0.0), -0.15);
+			VERTEX.y += 0.03;
+		} else if (pose == 1) {
+			// riding: thighs forward, shins pedalling round; arms reaching for the handlebars
+			float sw = sin(TIME * 6.0 + look.x * 6.2832);
+			float th = left_leg ? -1.25 + 0.45 * sw : -1.25 - 0.45 * sw;
+			float kn = left_leg ? 1.1 - 0.5 * sw : 1.1 + 0.5 * sw;
+			if (shin) VERTEX = rot_x(VERTEX, knee, kn);
+			if (left_leg || right_leg) VERTEX = rot_x(VERTEX, hip, th);
+			if (left_arm || right_arm) VERTEX = rot_x(VERTEX, sho, -0.9);
+		} else if (pose == 2 || pose == 4) {
+			// sitting: knees bent square, the body lowered onto the seat
+			bool table = pose == 4;
+			float swing = shin ? 0.12 * sin(t * 1.3 + (left_leg ? 0.0 : 2.0)) * step(0.5, fract(look.x * 7.0)) : 0.0;
+			if (shin) VERTEX = rot_x(VERTEX, knee, 1.5 + swing);
+			if (left_leg || right_leg) VERTEX = rot_x(VERTEX, hip, -1.5);
+			// hands in the lap, or forearms on the table; a little gesture now and then
+			float talk = 0.15 * max(0.0, sin(t * 0.7)) * step(0.5, fract(look.x * 3.0));
+			if (left_arm) VERTEX = rot_x(VERTEX, sho, table ? -1.1 - talk : -0.45);
+			if (right_arm) VERTEX = rot_x(VERTEX, sho, table ? -1.0 : -0.45 - talk);
+			if (part == 1.0 || part == 2.0) VERTEX = rot_x(VERTEX, vec3(0.0, 1.48, 0.0), 0.08 * sin(t * 0.4));
+			VERTEX.y -= 0.42;
+		} else {
+			// standing about: weight on one foot, a slow sway, looking round
+			float sway = sin(t * 0.5);
+			if (left_arm) VERTEX = rot_x(VERTEX, sho, -0.05 + 0.04 * sway);
+			if (right_arm) VERTEX = rot_x(VERTEX, sho, -0.05 - 0.04 * sway);
+			if (part == 1.0 || part == 2.0) {
+				vec3 q = VERTEX - vec3(0.0, 1.48, 0.0);
+				float a = 0.35 * sin(t * 0.23);
+				VERTEX = vec3(0.0, 1.48, 0.0) + vec3(q.x * cos(a) + q.z * sin(a), q.y, -q.x * sin(a) + q.z * cos(a));
+			}
+			VERTEX.x += 0.015 * sway * VERTEX.y;
+		}
 	} else {
-		if (part == 3.0 || part == 7.0) VERTEX = rot_x(VERTEX, hip, 0.45 * sw);
-		if (part == 4.0 || part == 8.0) VERTEX = rot_x(VERTEX, hip, -0.45 * sw);
-		if (part == 5.0 || part == 9.0) VERTEX = rot_x(VERTEX, sho, -0.38 * sw);
-		if (part == 6.0 || part == 10.0) VERTEX = rot_x(VERTEX, sho, 0.38 * sw);
-		VERTEX.y += abs(cos(t)) * 0.035;
+		bool jog = mode > 9.5;
+		float t = TIME * (jog ? mode * 0.75 : mode) + look.x * 6.2832;
+		float sw = sin(t);
+		float amp = jog ? 0.75 : 0.45;
+		float th = left_leg ? amp * sw : -amp * sw;
+		// the knee bends as the leg swings through
+		float ph = left_leg ? cos(t) : -cos(t);
+		float kn = (jog ? 0.9 : 0.35) * max(0.0, ph);
+		if (shin) VERTEX = rot_x(VERTEX, knee, kn);
+		if (left_leg || right_leg) VERTEX = rot_x(VERTEX, hip, th);
+		float ab = jog ? -0.7 : 0.0;
+		float aa = jog ? 0.55 : 0.38;
+		if (left_arm) VERTEX = rot_x(VERTEX, sho, ab - aa * sw);
+		if (right_arm) VERTEX = rot_x(VERTEX, sho, ab + aa * sw);
+		if (jog) VERTEX = rot_x(VERTEX, vec3(0.0), -0.08);
+		VERTEX.y += abs(cos(t)) * (jog ? 0.08 : 0.035);
 	}
 }
 
@@ -62,7 +119,7 @@ void fragment() {
 	vec3 c = SHIRTS[shirt];
 	if (part == 1.0 || part == 9.0 || part == 10.0) c = SKIN[skin];
 	if (part == 2.0) c = winter > 0.5 ? HATS[hair] : HAIR[hair];
-	if (part == 3.0 || part == 4.0) c = TROUSERS[trou];
+	if (part == 3.0 || part == 4.0 || part == 11.0 || part == 12.0) c = TROUSERS[trou];
 	if (part == 7.0 || part == 8.0) c = vec3(0.06, 0.05, 0.05);
 	if (part == 9.0 || part == 10.0) c = winter > 0.5 ? vec3(0.08, 0.08, 0.09) : c;     // gloves
 	ALBEDO = c;

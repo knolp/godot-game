@@ -216,6 +216,12 @@ func _shop_signs(x0: float, z0: float, x1: float, z1: float) -> void:
 				var dn := out * 1.3 - Vector3(0, 0.7, 0)
 				P.face([a0, a1, a1 + dn, a0 + dn], out + Vector3(0, 1.8, 0), cloth)
 				P.face([a0 + dn, a1 + dn, a1 + dn - Vector3(0, 0.25, 0), a0 + dn - Vector3(0, 0.25, 0)], out, cloth.darkened(0.15))
+				if (hs / 23) % 2 == 0:
+					# a café: little tables out on the pavement under the awning
+					for e: float in [-1.0, 1.0]:
+						var tp := start + right * (t + e * w * 0.3) + out * 1.0 + Vector3(0, y, 0)
+						Props.bistro(P, tp, right, City.col([0x1e1f20, 0x2a4a3a, 0xd8d4cc][(hs / 29) % 3]))
+						col.add_circle(tp.x, tp.z, 0.8, 0, 1.0)
 			elif (hs / 11) % 3 == 1 and (hs / 17) % 2 == 0:
 				Signs.blade(start + right * (t + w * 0.5 + 0.4) + Vector3(0, y + 2.9, 0), right, out, Signs.pick("midtown", hs / 19), P, 0.6)
 
@@ -273,6 +279,7 @@ func _bench(x: float, z: float, back: float) -> void:
 	P.box(x - 0.85, y, z - 0.2, x - 0.75, y + 0.4, z + 0.2, cDark)
 	P.box(x + 0.75, y, z - 0.2, x + 0.85, y + 0.4, z + 0.2, cDark)
 	col.add_box(x - 0.9, z - 0.3, x + 0.9, z + 0.3, 0, 1.15)
+	for e: float in [-0.42, 0.42]: Props.seat(Vector3(x + e, y, z - back * 0.03), 0.0 if back < 0 else PI)
 
 func _tree(x: float, z: float, s: float) -> void:
 	trees.append([x, z, s, City.hexc(R.pick(FALL))])

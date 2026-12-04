@@ -770,16 +770,21 @@ func _squares(A) -> void:
 						P.face([_v(cs[0], S.terrain(cs[0].x, cs[0].y) + 0.08), _v(cs[1], S.terrain(cs[1].x, cs[1].y) + 0.08),
 							_v(cs[2], S.terrain(cs[2].x, cs[2].y) + 0.08), _v(cs[3], S.terrain(cs[3].x, cs[3].y) + 0.08)], nrm, tone)
 				# market day: stalls in rows, benches and lamps round the edge (Kauppatori's canvas is orange)
-				Props.market(P, fc, fu, fn, f[3], f[4], absi(hash(pk[1])), Callable(S, "terrain"), 0xe8782a if area == "Åbo" else -1)
+				# in the snow it is Christmas: lights strung over the stalls and a tree in the middle
+				var xmas: GeoBuilder = GeoBuilder.new() if snow_roofs else null
+				Props.market(P, fc, fu, fn, f[3], f[4], absi(hash(pk[1])), Callable(S, "terrain"), 0xe8782a if area == "Åbo" else -1, xmas)
 				# a statue on a plinth in the middle of Stora torget, a fountain in Gränby torg
 				var c := (r.position + r.end) * 0.5
 				var gy: float = S.terrain(c.x, c.y)
 				if pk[1] == "Stora torget":
 					P.box(c.x - 1.6, gy, c.y - 1.6, c.x + 1.6, gy + 2.4, c.y + 1.6, City.col(0x8a8680))
 					P.box(c.x - 0.5, gy + 2.4, c.y - 0.5, c.x + 0.5, gy + 4.8, c.y + 0.5, City.col(0x3f5a4e))
+				elif xmas:
+					Props.christmas_tree(P, xmas, Vector3(c.x, gy, c.y), 11.0)
 				else:
 					P.box(c.x - 3, gy, c.y - 3, c.x + 3, gy + 0.6, c.y + 3, City.col(0x8a8680))
 					P.box(c.x - 2.6, gy + 0.3, c.y - 2.6, c.x + 2.6, gy + 0.62, c.y + 2.6, City.col(0x5a8aa8))
+				if xmas: Props.commit(GeoBuilder.new(), A.cur, xmas)
 			"park":
 				# a town park: benches and bins along its paths, picnic tables, a playground
 				var r: Rect2 = pk[3]

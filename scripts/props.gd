@@ -12,6 +12,12 @@ const BLACK := Color(0.02, 0.02, 0.022)
 static var lit_mats: Array = []
 static var lamps_made := 0      # the glowing-glass materials made by commit (lit at night)
 
+## Where people can sit (or stand about), for People to fill near the camera:
+## [Vector3 on the ground under the seat, yaw they face, kind (0 sitting, 1 standing, 2 sitting at a table)]
+static var SEATS: Array = []
+static func seat(p: Vector3, face_yaw: float, kind := 0) -> void:
+	SEATS.append([p, face_yaw, kind])
+
 static var POOLS := GeoBuilder.new()  # pools of lamplight on the ground under the street lamps
 static var pool_mat: StandardMaterial3D
 
@@ -145,6 +151,7 @@ static func garden_set(B: GeoBuilder, p: Vector3, yaw: float, r: R) -> void:
 		for e: Vector2 in [Vector2(-0.18, -0.18), Vector2(0.18, -0.18), Vector2(-0.18, 0.18), Vector2(0.18, 0.18)]:
 			bar(B, cp + s * e.x + f * e.y, cp + s * e.x + f * e.y + Vector3(0, 0.44, 0), 0.018, wood)
 		_obox(B, cp + f * side * 0.2 + Vector3(0, 0.72, 0), s * 0.22, f * 0.02, 0.26, wood)
+		if k != 1: seat(cp + f * side * 0.04, atan2(-f.x * side, -f.z * side), 2)
 	# a parasol, often
 	if r.f() < 0.6:
 		var cloth: Color = r.pick([lin(0xe8e2d0), lin(0x2f5a8a), lin(0xb83a2e), lin(0x4a7a4a), lin(0xd8b040)])
@@ -405,12 +412,20 @@ static func shop_front(B: GeoBuilder, c: Vector3, right: Vector3, out: Vector3, 
 		cyl(B, fp, 0.3, 0.45, lin(0x5a5d61), 8)
 		cyl(B, fp + Vector3(0, 0.45, 0), 0.26, 0.18, r.pick([lin(0xd84a5a), lin(0xe8c040), lin(0xf2f0ea), lin(0x9a5ac8)]), 8)
 	# a bench, sometimes an ice-cream flag
-	if r.f() < 0.6:
+	# (one in three is a café: two little tables with chairs where the bench would be)
+	var cafe := absi(hash(seed * 31 + 7)) % 3 == 0
+	if r.f() < 0.6 and not cafe:
 		var bp: Vector3 = at.call(5.0, 1.0)
 		_obox(B, bp + Vector3(0, 0.45, 0), right * 0.8, out * 0.22, 0.03, lin(0x8a6a48))
 		_obox(B, bp + Vector3(0, 0.75, 0) - out * 0.22, right * 0.8, out * 0.03, 0.2, lin(0x8a6a48))
 		for e: float in [-0.7, 0.7]:
 			bar(B, bp + right * e, bp + right * e + Vector3(0, 0.45, 0), 0.03, BLACK)
+		for e: float in [-0.4, 0.4]: seat(bp + right * e + out * 0.03, yaw)
+	if cafe:
+		var cr := R.new(seed * 13 + 5)
+		var tone: Color = cr.pick([BLACK, lin(0x2a4a3a), lin(0xd8d4cc), lin(0x8a5a3a)])
+		for k in 2:
+			bistro(B, at.call(4.4 + k * 1.9, 1.1), right, tone)
 	if r.f() < 0.5:
 		var gp: Vector3 = at.call(-1.0, 2.6)
 		bar(B, gp, gp + Vector3(0, 2.6, 0), 0.025, STEEL)
@@ -424,9 +439,26 @@ static func shop_front(B: GeoBuilder, c: Vector3, right: Vector3, out: Vector3, 
 		var gy: float = ground.call(pb.x, pb.z)
 		B.box(pb.x - 0.2, gy + 1.0, pb.z - 0.2, pb.x + 0.2, gy + 1.6, pb.z + 0.2, lin(0xe8b818))
 
+## A little round café table with a chair either side (along `right`), both registered as seats.
+static func bistro(B: GeoBuilder, p: Vector3, right: Vector3, tone: Color) -> void:
+	cyl(B, p, 0.04, 0.72, tone, 6)
+	cyl(B, p, 0.22, 0.03, tone, 8)
+	cyl(B, p + Vector3(0, 0.72, 0), 0.34, 0.03, lin(0xe8e4dc), 12)
+	for e: float in [-1.0, 1.0]:
+		var cp := p + right * e * 0.62
+		var f := -right * e                       # the way the sitter faces
+		var s := Vector3(f.z, 0, -f.x)
+		_obox(B, cp + Vector3(0, 0.45, 0), s * 0.2, f * 0.2, 0.02, tone)
+		for q: Vector2 in [Vector2(-0.16, -0.16), Vector2(0.16, -0.16), Vector2(-0.16, 0.16), Vector2(0.16, 0.16)]:
+			bar(B, cp + s * q.x + f * q.y, cp + s * q.x + f * q.y + Vector3(0, 0.44, 0), 0.015, tone)
+		_obox(B, cp - f * 0.19 + Vector3(0, 0.72, 0), s * 0.2, f * 0.015, 0.25, tone)
+		seat(cp + f * 0.02, atan2(f.x, f.z), 2)
+	# a cup or two on the table
+	B.box(p.x - 0.1, p.y + 0.75, p.z - 0.04, p.x - 0.03, p.y + 0.82, p.z + 0.03, lin(0xf2f0ea))
+
 # ---------- squares ----------
 ## A market stall: a table of produce under a pitched canvas on four poles, crates stacked by it.
-static func stall(B: GeoBuilder, p: Vector3, yaw: float, r: R, canvas: Color) -> void:
+static func stall(B: GeoBuilder, p: Vector3, yaw: float, r: R, canvas: Color, G: GeoBuilder = null) -> void:
 	var f := Vector3(sin(yaw), 0, cos(yaw))
 	var s := Vector3(cos(yaw), 0, -sin(yaw))
 	var hw := 1.4
@@ -445,8 +477,10 @@ static func stall(B: GeoBuilder, p: Vector3, yaw: float, r: R, canvas: Color) ->
 		B.face([ridge_a, ridge_b, eave_b, eave_a], f * e + Vector3(0, 1.5, 0), canvas)
 		B.face([ridge_a, eave_a, eave_b, ridge_b], -(f * e + Vector3(0, 1.5, 0)), canvas.darkened(0.25))
 		B.face([eave_a, eave_b, eave_b - Vector3(0, 0.25, 0), eave_a - Vector3(0, 0.25, 0)], f * e, canvas.darkened(0.1))
+		if G: string_lights(B, G, eave_a - Vector3(0, 0.26, 0) + f * e * 0.03, eave_b - Vector3(0, 0.26, 0) + f * e * 0.03, 0.12, int(p.x * 13.0 + p.z * 7.0) + int(e), 0.2)
 	# the table and what is for sale on it: crates of fruit, vegetables, flowers, or fish on ice
 	_obox(B, p + f * 0.55 + Vector3(0, 0.8, 0), s * hw * 0.95, f * 0.5, 0.03, lin(0x8a6a48))
+	seat(p - f * 0.15 + s * 0.4, yaw, 1)      # the stallholder
 	var goods: Array = [[0xc83a2a, 0xe8b030, 0x5a9a3a], [0xe86a2a, 0xd8c040, 0x7a3a8a], [0xd84a6a, 0xf2f0ea, 0xe8d040], [0xc8d0d8, 0x9aa8b0, 0xe8e8e8], [0x5a8a2a, 0x8a6a3a, 0xd8a050]][r.i(5)]
 	for k in 5:
 		var cp := p + f * 0.55 + s * (k - 2) * 0.52 + Vector3(0, 0.83, 0)
@@ -459,7 +493,7 @@ static func stall(B: GeoBuilder, p: Vector3, yaw: float, r: R, canvas: Color) ->
 ## Fills a square with market stalls in rows (leaving the middle for its statue or fountain), and
 ## puts benches and lamp posts round the edge. c is the centre, u and n the square's axes,
 ## lu x ln its size.
-static func market(B: GeoBuilder, c: Vector2, u: Vector2, n: Vector2, lu: float, ln: float, seed: int, ground: Callable, canvas_hex := -1) -> void:
+static func market(B: GeoBuilder, c: Vector2, u: Vector2, n: Vector2, lu: float, ln: float, seed: int, ground: Callable, canvas_hex := -1, G: GeoBuilder = null) -> void:
 	var r := R.new(seed)
 	var U := Vector3(u.x, 0, u.y)
 	var N := Vector3(n.x, 0, n.y)
@@ -476,7 +510,7 @@ static func market(B: GeoBuilder, c: Vector2, u: Vector2, n: Vector2, lu: float,
 			if r.f() < 0.25: continue
 			var gy: float = ground.call(q.x, q.y)
 			var cv: int = canvas_hex if canvas_hex >= 0 and r.f() < 0.8 else canvases[r.i(canvases.size())]
-			stall(B, Vector3(q.x, gy + 0.08, q.y), yaw + (PI if j % 2 else 0.0), r, lin(cv))
+			stall(B, Vector3(q.x, gy + 0.08, q.y), yaw + (PI if j % 2 else 0.0), r, lin(cv), G)
 	# benches facing in, lamp posts at the corners and midpoints
 	for e: float in [-1.0, 1.0]:
 		for k in 3:
@@ -487,12 +521,75 @@ static func market(B: GeoBuilder, c: Vector2, u: Vector2, n: Vector2, lu: float,
 			_obox(B, bp + Vector3(0, 0.75, 0) + N * e * 0.22, U * 0.8, N * 0.03, 0.2, lin(0x8a6a48))
 			for s2: float in [-0.7, 0.7]:
 				bar(B, bp + U * s2, bp + U * s2 + Vector3(0, 0.45, 0), 0.03, BLACK)
+			for s2: float in [-0.4, 0.4]: seat(bp + U * s2 + N * e * 0.03, atan2(-N.x * e, -N.z * e))
 	for cx: float in [-0.5, 0.0, 0.5]:
 		for cz: float in [-0.5, 0.5]:
 			var q := c + u * cx * lu + n * cz * ln
 			var gy: float = ground.call(q.x, q.y)
 			bar(B, Vector3(q.x, gy, q.y), Vector3(q.x, gy + 4.2, q.y), 0.06, lin(0x2a2c2e))
 			cyl(B, Vector3(q.x, gy + 4.2, q.y), 0.22, 0.45, lin(0x2a2c2e), 6)
+			if G: G.box(q.x - 0.16, gy + 4.3, q.y - 0.16, q.x + 0.16, gy + 4.6, q.y + 0.16, Color(lin(0xfff0c8), 1.0))
+	# at Christmas, strings of lights from lamp post to lamp post, across the square and corner to corner
+	if G:
+		var tops := {}
+		for cx: float in [-0.5, 0.0, 0.5]:
+			for cz: float in [-0.5, 0.5]:
+				var q := c + u * cx * lu + n * cz * ln
+				tops[Vector2(cx, cz)] = Vector3(q.x, ground.call(q.x, q.y) + 4.1, q.y)
+		var k := 0
+		for pair: Array in [[Vector2(-0.5, -0.5), Vector2(-0.5, 0.5)], [Vector2(0, -0.5), Vector2(0, 0.5)], [Vector2(0.5, -0.5), Vector2(0.5, 0.5)],
+				[Vector2(-0.5, -0.5), Vector2(0, 0.5)], [Vector2(0, -0.5), Vector2(0.5, 0.5)], [Vector2(-0.5, 0.5), Vector2(0, -0.5)], [Vector2(0, 0.5), Vector2(0.5, -0.5)]]:
+			string_lights(B, G, tops[pair[0]], tops[pair[1]], 1.2, seed + k, 0.5)
+			k += 1
+
+## A string of lights hung from a to b, sagging `sag` metres in the middle, a bulb every `step`
+## metres: warm white or many-coloured (by seed). The bulbs glow their own colour (lit_window, alpha 0.5).
+static func string_lights(B: GeoBuilder, G: GeoBuilder, a: Vector3, b: Vector3, sag: float, seed: int, step := 0.5) -> void:
+	var L := a.distance_to(b)
+	var n := maxi(2, int(L / step))
+	var colourful := absi(hash(seed)) % 2 == 0
+	var cols := [lin(0xff3020), lin(0x30ff40), lin(0x4060ff), lin(0xffc020), lin(0xff40c0)]
+	var prev := a
+	for k in n + 1:
+		var t := float(k) / n
+		var q := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
+		if k > 0: bar(B, prev, q, 0.006, BLACK)
+		prev = q
+		if k == 0 or k == n: continue
+		var c: Color = cols[(k + absi(seed)) % 5] if colourful else lin(0xffd890)
+		var h := 0.03 if step < 0.4 else 0.04
+		G.box(q.x - h, q.y - h * 2.0, q.z - h, q.x + h, q.y, q.z + h, Color(c, 0.5))
+
+## A Christmas tree (julgran) on a square: a tall spruce of stacked cones, strung with lights, a star on top.
+static func christmas_tree(B: GeoBuilder, G: GeoBuilder, p: Vector3, h: float) -> void:
+	var green := lin(0x1e3a24)
+	cyl(B, p, 0.25, h * 0.15, lin(0x4a3424), 6)
+	var tiers := 6
+	for k in tiers:
+		var y0 := p.y + h * (0.1 + 0.14 * k)
+		var rad := h * 0.3 * (1.0 - float(k) / tiers) + 0.25
+		var top := Vector3(p.x, y0 + h * 0.28, p.z)
+		for j in 10:
+			var a0 := TAU * j / 10.0
+			var a1 := TAU * (j + 1) / 10.0
+			var e0 := Vector3(p.x + cos(a0) * rad, y0, p.z + sin(a0) * rad)
+			var e1 := Vector3(p.x + cos(a1) * rad, y0, p.z + sin(a1) * rad)
+			var nrm := ((e0 + e1) * 0.5 - Vector3(p.x, y0 - rad * 0.6, p.z)).normalized()
+			B.face([e0, top, e1], nrm, green.lightened(0.04 * (j % 3)))
+			B.face([e0, e1, Vector3(p.x, y0 + 0.2, p.z)], Vector3.DOWN, green.darkened(0.3))
+	# a spiral of warm lights round it, and the star
+	var turns := 5.0
+	var m := 90
+	for k in m:
+		var t := float(k) / m
+		var y := p.y + h * (0.12 + 0.82 * t)
+		var rad := (h * 0.3 * (1.0 - (t * 0.86)) + 0.2) * 0.92
+		var a := t * turns * TAU
+		var q := Vector3(p.x + cos(a) * rad, y, p.z + sin(a) * rad)
+		G.box(q.x - 0.06, q.y - 0.06, q.z - 0.06, q.x + 0.06, q.y + 0.06, q.z + 0.06, Color(lin(0xffd890), 0.5))
+	var st := p + Vector3(0, h * 1.05, 0)
+	G.box(st.x - 0.25, st.y - 0.25, st.z - 0.06, st.x + 0.25, st.y + 0.25, st.z + 0.06, Color(lin(0xffe070), 0.5))
+	G.box(st.x - 0.06, st.y - 0.25, st.z - 0.25, st.x + 0.06, st.y + 0.25, st.z + 0.25, Color(lin(0xffe070), 0.5))
 
 # ---------- street furniture ----------
 ## A litter bin on a post (the green Swedish park bin), or a round street bin.
@@ -532,6 +629,7 @@ static func bench(B: GeoBuilder, p: Vector3, yaw: float) -> void:
 	for e: float in [-0.7, 0.7]:
 		bar(B, p + s * e, p + s * e + Vector3(0, 0.45, 0), 0.03, BLACK)
 		bar(B, p + s * e - f * 0.22, p + s * e - f * 0.22 + Vector3(0, 0.95, 0), 0.025, BLACK)
+	for e: float in [-0.42, 0.42]: seat(p + s * e - f * 0.03, yaw)
 
 static func snow_pile(B: GeoBuilder, p: Vector3, along: Vector3, r: R) -> void:
 	var n := Vector3(-along.z, 0, along.x)
@@ -568,6 +666,7 @@ static func bus_stop(B: GeoBuilder, glass: GeoBuilder, p: Vector3, yaw: float) -
 		var sd := p + s * e
 		glass.face([sd - f * 0.7 + Vector3(0, 0.2, 0), sd + f * 0.2 + Vector3(0, 0.2, 0), sd + f * 0.2 + Vector3(0, 2.2, 0), sd - f * 0.7 + Vector3(0, 2.2, 0)], s * e, Color(lin(0x9ab0b8), 0.0))
 	bench(B, p - f * 0.45, yaw)
+	seat(p + f * 0.5 + s * 1.0, yaw + 0.4, 1)
 	# the stop sign on its post, by the kerb
 	var sp := p + f * 1.0 + s * 2.0
 	bar(B, sp, sp + Vector3(0, 2.6, 0), 0.03, lin(0x8a8d90))
@@ -595,6 +694,7 @@ static func picnic_table(B: GeoBuilder, p: Vector3, yaw: float) -> void:
 	_obox(B, p + Vector3(0, 0.75, 0), s * 0.9, f * 0.38, 0.03, wood)
 	for e: float in [-0.65, 0.65]:
 		_obox(B, p + f * e + Vector3(0, 0.45, 0), s * 0.9, f * 0.13, 0.025, wood)
+		for a: float in [-0.45, 0.45]: seat(p + f * e * 1.05 + s * a, atan2(-f.x * e, -f.z * e), 2)
 	for e: float in [-0.7, 0.7]:
 		bar(B, p + s * e - f * 0.65, p + s * e + f * 0.25 + Vector3(0, 0.75, 0), 0.04, wood)
 		bar(B, p + s * e + f * 0.65, p + s * e - f * 0.25 + Vector3(0, 0.75, 0), 0.04, wood)

@@ -6,8 +6,12 @@ extends Node3D
 ## own pace. Only the people near the camera exist: every second the nearest routes are filled
 ## with up to MAX walkers, and each frame they move on. One MultiMesh, animated in the shader
 ## (shaders/people.gdshader). They are ghosts: they have no collision and nobody minds the player.
+## Some jog, some walk a dog on a lead. Others sit: on the benches, at café tables and garden
+## tables, or stand about at bus stops and behind market stalls (Props.SEATS), a share of the seats
+## near the camera taken by a hash of each seat, so the same people are there when you come back.
 
 const MAX := 240
+const SIT_MAX := 90
 const RANGE := 150.0
 
 var routes: Array = []          # [{pts: PackedVector3Array, len: float, cum: PackedFloat32Array, bike: bool, winter: bool}]
@@ -20,6 +24,12 @@ var mat_w: ShaderMaterial
 var mi_w: MultiMeshInstance3D
 var mm_w: MultiMesh
 var bike_mm: MultiMesh
+var seat_grid := {}             # Vector2i(64 m cell) -> [indices into Props.SEATS]
+var sit_n := 0                  # instances at the start of mm / mm_w that are sitters
+var sit_nw := 0
+var dog_mm: MultiMesh
+var ski_mm: MultiMesh
+var boats: Array = []           # [{node, r (route), s, v, off}] small boats going up and down Fyrisån
 var refresh := 0.0
 var cam_pos := Vector3.INF
 
@@ -30,8 +40,18 @@ func setup() -> void:
 	mat.shader = preload("res://shaders/people.gdshader")
 	mat_w = mat.duplicate()
 	mat_w.set_shader_parameter("winter", 1.0)
-	mm = _mm(mesh)
-	mm_w = _mm(mesh)
+	mm = _mm(mesh, MAX + SIT_MAX)
+	mm_w = _mm(mesh, MAX + SIT_MAX)
+	for k in Props.SEATS.size():
+		var q: Vector3 = Props.SEATS[k][0]
+		var c := Vector2i(floori(q.x / 64.0), floori(q.z / 64.0))
+		if not seat_grid.has(c): seat_grid[c] = []
+		seat_grid[c].append(k)
+	# the dogs
+	dog_mm = _mm(_dog_mesh(), MAX)
+	var dmat := ShaderMaterial.new()
+	dmat.shader = preload("res://shaders/dog.gdshader")
+	var dmi := MultiMeshInstance3D.new(); dmi.multimesh = dog_mm; dmi.material_override = dmat; add_child(dmi)
 	mi = MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = mat; add_child(mi)
 	mi_w = MultiMeshInstance3D.new(); mi_w.multimesh = mm_w; mi_w.material_override = mat_w; add_child(mi_w)
 	# the bikes under the cyclists
@@ -47,16 +67,68 @@ func setup() -> void:
 	bmat.shader = preload("res://shaders/city.gdshader")
 	bmat.set_shader_parameter("grime_mode", 2)
 	var bmi := MultiMeshInstance3D.new(); bmi.multimesh = bike_mm; bmi.material_override = bmat; add_child(bmi)
-	print("people: %d routes" % routes.size())
+	# skis and poles for the skiers
+	var sb := GeoBuilder.new()
+	for e: float in [-0.1, 0.1]:
+		sb.box(e - 0.04, 0.0, -0.9, e + 0.04, 0.03, 1.0, Color(0.75, 0.12, 0.1))
+		sb.box(e - 0.04, 0.03, 0.95, e + 0.04, 0.07, 1.05, Color(0.75, 0.12, 0.1))
+	for e: float in [-0.34, 0.34]:
+		Props.bar(sb, Vector3(e * 0.9, 0.02, -0.55), Vector3(e * 0.8, 0.86, 0.1), 0.012, Color(0.1, 0.1, 0.11))
+	ski_mm = MultiMesh.new()
+	ski_mm.transform_format = MultiMesh.TRANSFORM_3D
+	ski_mm.mesh = sb.to_mesh()
+	ski_mm.instance_count = 48
+	ski_mm.visible_instance_count = 0
+	var smi := MultiMeshInstance3D.new(); smi.multimesh = ski_mm; smi.material_override = bmat; add_child(smi)
+	_river_boats(bmat)
+	print("people: %d routes, %d seats, %d boats" % [routes.size(), Props.SEATS.size(), boats.size()])
 
-func _mm(mesh: Mesh) -> MultiMesh:
+func _mm(mesh: Mesh, count := MAX) -> MultiMesh:
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
 	m.use_custom_data = true
 	m.mesh = mesh
-	m.instance_count = MAX
+	m.instance_count = count
 	m.visible_instance_count = 0
 	return m
+
+## A few small boats out on Fyrisån in summer, going up and down, keeping to the right.
+func _river_boats(m: Material) -> void:
+	if City.south == null or City.south.town == null: return
+	var tw: Fyrisstad = City.south.town
+	if tw.snow_roofs or tw.river.size() < 3: return
+	var pts := PackedVector3Array()
+	for k in tw.river.size(): pts.append(Vector3(tw.river[k].x, tw.water_y(tw.river_s[k]), tw.river[k].y))
+	var r := {"pts": pts, "cum": tw.river_s, "len": tw.river_len}
+	if tw.river_len < 200.0: return
+	for k in 6:
+		var B := GeoBuilder.new()
+		Props.boat(B, Vector3.ZERO, Vector3(0, 0, 1), Props.R.new(9000 + k * 17))
+		var mi := MeshInstance3D.new()
+		mi.mesh = B.to_mesh()
+		mi.material_override = m
+		add_child(mi)
+		var hs := absi(hash(k * 7919 + 11))
+		var v := (1.6 + float(hs % 20) / 10.0) * (1.0 if k % 2 else -1.0)
+		boats.append({"node": mi, "r": r, "s": 30.0 + (tw.river_len - 60.0) * float(k) / 6.0, "v": v, "off": tw.RW * 0.17})
+
+func _move_boats(dt: float, cp: Vector3) -> void:
+	for b in boats:
+		var r: Dictionary = b.r
+		b.s += b.v * dt
+		if b.s > r.len - 25.0 or b.s < 25.0:
+			b.v = -b.v
+			b.s = clampf(b.s, 25.0, r.len - 25.0)
+		var at := _at(r, b.s)
+		var dir: Vector3 = at[1] * signf(b.v)
+		var pos: Vector3 = at[0] + Vector3(-dir.z, 0, dir.x) * b.off
+		var node: MeshInstance3D = b.node
+		node.visible = pos.distance_to(cp) < 500.0
+		if node.visible:
+			# a gentle bob on the water
+			var t: float = Time.get_ticks_msec() / 1000.0 + b.s
+			node.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)).rotated(dir.cross(Vector3.UP).normalized(), 0.02 * sin(t * 1.7)),
+				pos + Vector3(0, 0.03 * sin(t * 2.3), 0))
 
 # ---------- routes ----------
 func _add_route(pts2: PackedVector2Array, ground: Callable, bike := false, winter := false, dense := 22.0) -> void:
@@ -117,6 +189,11 @@ func _collect() -> void:
 			_add_route(offset_line(r.pts, -(w + 1.3)), gy)
 			_add_route(offset_line(r.pts, w * 0.6), gy, true)
 	if City.north:
+		# skiers round the track on the lake ice
+		var ice_y := func(_x: float, _z: float) -> float: return 2.27
+		for side: float in [-1.4, 0.0]:
+			_add_route(offset_line(City.north.ski_loop, side), ice_y, false, true, 40.0)
+			routes[routes.size() - 1]["ski"] = true
 		for r in City.north.roads:
 			if not r.get("street", false): continue
 			var w: float = r.w
@@ -158,15 +235,18 @@ func _collect() -> void:
 
 # ---------- moving ----------
 func update(dt: float, cp: Vector3) -> void:
+	_move_boats(dt, cp)
 	if routes.is_empty(): return
 	refresh -= dt
 	if refresh <= 0.0 or cp.distance_to(cam_pos) > 60.0:
 		refresh = 1.0
 		cam_pos = cp
 		_respawn(cp)
-	var n := 0
-	var nw := 0
+	var n := sit_n
+	var nw := sit_nw
 	var nb := 0
+	var nd := 0
+	var ns := 0
 	for w in walkers:
 		var r: Dictionary = routes[w.r]
 		w.s += w.v * dt
@@ -180,6 +260,13 @@ func update(dt: float, cp: Vector3) -> void:
 		pos += side * w.off
 		if pos.distance_to(cp) > RANGE: continue
 		var xf := Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), pos)
+		if w.dog >= 0:
+			dog_mm.set_instance_transform(nd, xf.translated_local(Vector3(0.45, 0, 1.1)))
+			dog_mm.set_instance_custom_data(nd, Color(w.look.r, float(w.dog) / 8.0 + 0.01, 0, absf(w.v)))
+			nd += 1
+		if r.get("ski", false) and ns < 48:
+			ski_mm.set_instance_transform(ns, xf)
+			ns += 1
 		if r.bike:
 			var bxf := xf
 			bike_mm.set_instance_transform(nb, bxf)
@@ -196,6 +283,8 @@ func update(dt: float, cp: Vector3) -> void:
 	mm.visible_instance_count = n
 	mm_w.visible_instance_count = nw
 	bike_mm.visible_instance_count = nb
+	dog_mm.visible_instance_count = nd
+	ski_mm.visible_instance_count = ns
 
 func _at(r: Dictionary, s: float) -> Array:
 	var cum: PackedFloat32Array = r.cum
@@ -247,10 +336,48 @@ func _respawn(cp: Vector3) -> void:
 			per_route[ri] = per_route.get(ri, 0) + 1
 			var hs := absi(hash(Vector3i(ri, per_route[ri], 17)))
 			var speed := (4.2 + float(hs % 30) / 10.0) if r.bike else (1.0 + float(hs % 70) / 100.0)
+			# one in twelve out for a run (not in the snow), one in nine with a dog
+			var hx := absi(hash(Vector3i(ri, per_route[ri], 41)))
+			var dog := -1
+			var ski: bool = r.get("ski", false)
+			if ski: speed = 2.4 + float(hx % 13) / 10.0
+			elif not r.bike:
+				if not r.winter and hx % 12 == 0: speed = 2.6 + float((hx / 12) % 8) / 10.0
+				elif hx % 9 == 1:
+					dog = (hx / 9) % 8
+					speed = minf(speed, 1.25)
 			var look := Color(float(hs % 100) / 100.0, float((hs / 100) % 128) / 256.0 + 0.001, float((hs / 12800) % 48) / 64.0 + 0.001,
-				9.0 if r.bike else speed * 4.4)
+				-1.0 if r.bike else (-5.0 if ski else speed * 4.4))
 			walkers.append({"r": ri, "s": 1.0 + float((hs / 7) % 1000) / 1000.0 * (r.len - 2.0), "v": speed * (1.0 if hs % 2 else -1.0),
-				"off": (float((hs / 3) % 100) / 100.0 - 0.5) * 0.9, "look": look})
+				"off": (float((hs / 3) % 100) / 100.0 - 0.5) * 0.9, "look": look, "dog": dog})
+	_seat_people(c0)
+
+## Fill the seats round the camera: each seat is taken or not by its own hash (fewer in the cold).
+func _seat_people(c0: Vector2i) -> void:
+	sit_n = 0
+	sit_nw = 0
+	var north = City.north
+	for ring in 3:
+		for j in range(-ring, ring + 1):
+			for i in range(-ring, ring + 1):
+				if maxi(absi(i), absi(j)) != ring: continue
+				for k in seat_grid.get(c0 + Vector2i(i, j), []):
+					if sit_n + sit_nw >= SIT_MAX: return
+					var st: Array = Props.SEATS[k]
+					var q: Vector3 = st[0]
+					var kind: int = st[2]
+					var hs := absi(hash(Vector3i(int(q.x * 10.0), int(q.z * 10.0), 77)))
+					var cold: bool = north != null and north.contains(q.x, q.z)
+					var share: int = [35, 55, 45][kind]
+					if cold: share = 55 if kind == 1 else 8
+					if hs % 100 >= share: continue
+					var look := Color(float(hs % 97) / 97.0, float((hs / 100) % 128) / 256.0 + 0.001, float((hs / 12800) % 48) / 64.0 + 0.001,
+						[-2.0, -3.0, -4.0][kind])
+					var xf := Transform3D(Basis(Vector3.UP, st[1]), q)
+					if cold:
+						mm_w.set_instance_transform(sit_nw, xf); mm_w.set_instance_custom_data(sit_nw, look); sit_nw += 1
+					else:
+						mm.set_instance_transform(sit_n, xf); mm.set_instance_custom_data(sit_n, look); sit_n += 1
 
 # ---------- the person ----------
 func _person_mesh() -> ArrayMesh:
@@ -261,7 +388,8 @@ func _person_mesh() -> ArrayMesh:
 		var shoe := 7 if e < 0 else 8
 		var arm := 5 if e < 0 else 6
 		var hand := 9 if e < 0 else 10
-		B.box(e * 0.1 - 0.065, 0.08, -0.07, e * 0.1 + 0.065, 0.92, 0.07, p.call(leg))
+		B.box(e * 0.1 - 0.065, 0.48, -0.07, e * 0.1 + 0.065, 0.92, 0.07, p.call(leg))
+		B.box(e * 0.1 - 0.06, 0.08, -0.065, e * 0.1 + 0.06, 0.5, 0.065, p.call(11 if e < 0 else 12))
 		B.box(e * 0.1 - 0.06, 0.0, -0.07, e * 0.1 + 0.06, 0.09, 0.16, p.call(shoe))
 		B.box(e * 0.25 - 0.05, 0.86, -0.055, e * 0.25 + 0.05, 1.44, 0.055, p.call(arm))
 		B.box(e * 0.25 - 0.04, 0.76, -0.045, e * 0.25 + 0.04, 0.87, 0.045, p.call(hand))
@@ -270,4 +398,24 @@ func _person_mesh() -> ArrayMesh:
 	B.box(-0.1, 1.5, -0.1, 0.1, 1.74, 0.11, p.call(1))
 	B.box(-0.11, 1.68, -0.12, 0.11, 1.79, 0.11, p.call(2))
 	B.box(-0.11, 1.56, -0.12, 0.11, 1.7, -0.06, p.call(2))
+	return B.to_mesh()
+
+## A dog on a lead, part numbers in COLOR.r / 16 as for the people: 0 body, 1-4 legs, 5 tail,
+## 6 the lead up to the owner's hand, 7 head, 8 ears and nose.
+func _dog_mesh() -> ArrayMesh:
+	var B := GeoBuilder.new()
+	var p := func(k: int) -> Color: return Color(k / 16.0, 0, 0)
+	B.box(-0.1, 0.24, -0.3, 0.1, 0.44, 0.26, p.call(0))
+	var k := 1
+	for z: float in [0.18, -0.22]:
+		for x: float in [-0.065, 0.065]:
+			B.box(x - 0.035, 0.0, z - 0.035, x + 0.035, 0.28, z + 0.035, p.call(k))
+			k += 1
+	B.box(-0.075, 0.38, 0.22, 0.075, 0.54, 0.4, p.call(7))
+	B.box(-0.045, 0.39, 0.38, 0.045, 0.47, 0.5, p.call(8))
+	B.box(-0.075, 0.52, 0.24, -0.035, 0.6, 0.3, p.call(8))
+	B.box(0.035, 0.52, 0.24, 0.075, 0.6, 0.3, p.call(8))
+	B.box(-0.025, 0.4, -0.42, 0.025, 0.45, -0.28, p.call(5))
+	# the lead: from the collar back up to the hand (owner 0.45 m to the left, 1.1 m behind)
+	Props.bar(B, Vector3(0, 0.42, 0.24), Vector3(-0.2, 0.82, -1.1), 0.008, p.call(6))
 	return B.to_mesh()
