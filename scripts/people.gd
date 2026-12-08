@@ -226,6 +226,9 @@ func _collect() -> void:
 			_add_route(offset_line(r.pts, w + 1.3), gy)
 			_add_route(offset_line(r.pts, -(w + 1.3)), gy)
 			_add_route(offset_line(r.pts, w * 0.6), gy, true)
+	# hikers on the mountain trails
+	for tr in Props.TRAILS:
+		_add_route(tr[0], tr[1], false, false, 22.0)
 	# rings of people dancing round a midsummer pole
 	for rg in Props.RINGS:
 		var c: Vector3 = rg[0]

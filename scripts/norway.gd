@@ -1410,6 +1410,7 @@ func _places() -> void:
 	_build_reinvik()
 	_build_siida()
 	_build_waterfalls()
+	_build_pulpits()
 	A.height_fn = Callable()
 
 func _house_colors(north: bool) -> Array:
@@ -1632,6 +1633,18 @@ func _barn(p: Vector2, along_x: bool) -> void:
 		A._slat(A.P, Vector3(foot.x, fy, foot.y) + oo, top + oo, 0.25, City.col(0x7a7670))
 	A.P.face([Vector3(foot.x, fy + 0.2, foot.y) - Vector3(sd.x, 0, sd.y) * 1.8, Vector3(foot.x, fy + 0.2, foot.y) + Vector3(sd.x, 0, sd.y) * 1.8, top + Vector3(sd.x, 0.2, sd.y) * 1.8, top - Vector3(sd.x, -0.2, sd.y) * 1.8], Vector3.UP, City.col(0x8a6a4a))
 	col.add_box(p.x - hx, p.y - hz, p.x + hx, p.y + hz, lo - 1, y + 11)
+	# the stabbur, beside the barn's gable end if there's room (no random draws: placed by hash)
+	var hs := absi(hash(Vector2i(int(p.x), int(p.y))))
+	for tryk in 4:
+		var e := 1.0 if (hs + tryk) % 2 == 0 else -1.0
+		var off := sd * e * ((hx if along_x else hz) + 6.5) + nv * (2.0 if tryk < 2 else -4.0)
+		var sp := p + off
+		if not _corners_ok(sp, 4.0, 4.0, 1.6, 1.8, 400.0) or col.hits(sp.x, sp.y, terrain(sp.x, sp.y) + 1.0, 4.0): continue
+		var sy := terrain(sp.x, sp.y)
+		var fr := Props.stabbur(A.P, Vector3(sp.x, sy, sp.y), atan2(nv.x, nv.y), hs)
+		col.add_box(fr.position.x + 0.6, fr.position.y + 0.6, fr.end.x - 0.6, fr.end.y - 0.6, sy - 1.0, sy + 7.0)
+		_stamp(sp.x, sp.y, 8.0, M_CLEAR)
+		break
 
 ## A hay meadow: mown stripes, a skigard round it, sheep and wrapped bales.
 func _field(p: Vector2, w: float, d: float) -> void:
@@ -1709,6 +1722,152 @@ func _build_farms() -> void:
 			"house": _spot_house(s)
 	places.append(["Vestdalen", -1000, 220, 260.0, "Norge"])
 	A._end()
+
+# ---------- Prekestolen and Trollstunga ----------
+## Two of the postcard rocks, on the fjord walls: a square-cut pulpit standing out from the cliff
+## over Aurlandsfjorden with a sheer face straight down to the water, and a thin tongue of rock
+## sticking out into the air high over Nordfjorden. People stand at the edges (one sits with his
+## legs over the drop), and a trail of cairns with red T's leads up to each.
+func _build_pulpits() -> void:
+	A._begin("Prekestolen", Rect2(-2400, 300, 450, 350))
+	_pulpit(Vector2(-2083, 481), Vector2(-1, 0), 30.0)
+	A._end()
+	A._begin("Trollstunga", Rect2(-2600, -1250, 400, 400))
+	_tongue(Vector2(-2400, -1058), Vector2(0, -1))
+	A._end()
+
+## The block's back edge is at `back`, it stands out `out` metres the way of `dir`.
+func _pulpit(back: Vector2, dir: Vector2, out: float) -> void:
+	var top := terrain(back.x, back.y) - 0.4
+	var side := Vector2(-dir.y, dir.x)
+	var hw := 14.0
+	var stone := City.col(0x5e5b58)
+	var dark := City.col(0x55524e)
+	# the outline: the back edge into the hill, then a ragged front, chamfered at the corners
+	var outline := [back - side * hw]
+	var nf := 7
+	for k in nf + 1:
+		var t := float(k) / nf
+		var u := lerpf(-1.0, 1.0, t)
+		var jag := float(absi(hash(k * 13 + 5)) % 100) / 100.0 * 2.5
+		var ch := (1.0 - absf(u)) * 0.0 + (5.0 if absf(u) > 0.95 else 0.0)
+		outline.append(back + side * u * (hw - (3.0 if absf(u) > 0.95 else 0.0)) + dir * (out - jag - ch * 0.6))
+	outline.append(back + side * hw)
+	var corners := [back - side * hw, back + side * hw, back + side * hw + dir * out, back - side * hw + dir * out]
+	var v3 := func(q: Vector2, y: float) -> Vector3: return Vector3(q.x, y, q.y)
+	var B: GeoBuilder = A.P
+	# the flat top as a fan from the middle, a little uneven in tone
+	var mid := back + dir * out * 0.5
+	for k in outline.size():
+		var a2: Vector2 = outline[k]
+		var b2: Vector2 = outline[(k + 1) % outline.size()]
+		B.face([v3.call(mid, top), v3.call(a2, top), v3.call(b2, top)], Vector3.UP, City.col(0x76726c).darkened(0.05 * (k % 3)))
+	# a crack running across it, parallel to the front
+	var cr0 := back + dir * out * 0.4
+	for k in 8:
+		var a := cr0 - side * hw * 0.8 + side * (1.6 * hw) * k / 8.0 + dir * sin(k * 1.7) * 0.4
+		var b := cr0 - side * hw * 0.8 + side * (1.6 * hw) * (k + 1) / 8.0 + dir * sin((k + 1) * 1.7) * 0.4
+		B.face([v3.call(a - dir * 0.12, top + 0.02), v3.call(b - dir * 0.12, top + 0.02), v3.call(b + dir * 0.12, top + 0.02), v3.call(a + dir * 0.12, top + 0.02)], Vector3.UP, City.col(0x2a2826))
+	# the sheer faces all round (but the back, which is in the hill), banded with ledges
+	var foot := -4.0
+	for k in outline.size():
+		var p0: Vector2 = outline[k]
+		var p1: Vector2 = outline[(k + 1) % outline.size()]
+		if p0.distance_to(back - side * hw) < 0.1 and p1.distance_to(back + side * hw) < 0.1: continue
+		if p1.distance_to(back - side * hw) < 0.1 and p0.distance_to(back + side * hw) < 0.1: continue
+		var e2 := (p1 - p0).normalized()
+		var n2 := Vector2(e2.y, -e2.x)
+		if n2.dot(p0 - mid) < 0: n2 = -n2
+		var bands := 12
+		for j in bands:
+			var y0 := lerpf(foot, top, float(j) / bands)
+			var y1 := lerpf(foot, top, float(j + 1) / bands)
+			var cj: Color = (stone if j % 3 else dark).darkened(0.04 * ((k + j) % 3))
+			B.face([v3.call(p0, y0), v3.call(p1, y0), v3.call(p1, y1), v3.call(p0, y1)], Vector3(n2.x, 0, n2.y), cj)
+	col.add_box(minf(corners[0].x, corners[2].x), minf(corners[0].y, corners[2].y), maxf(corners[0].x, corners[2].x), maxf(corners[0].y, corners[2].y), foot, top)
+	_stamp(back.x + dir.x * out * 0.5, back.y + dir.y * out * 0.5, out * 0.75 + hw * 0.5, M_CLEAR)
+	# the people out on it: standing near the edge looking out, and one sat with legs over the drop
+	var yaw := atan2(dir.x, dir.y)
+	for k in 5:
+		var q := back + dir * (out - 3.0 - float(k % 2) * 4.0) + side * (k - 2) * 4.5
+		Props.seat(Vector3(q.x, top, q.y), yaw + (k - 2) * 0.2, 1)
+	var sq := back + dir * (out - 0.15) + side * 2.0
+	Props.seat(Vector3(sq.x, top - 0.43, sq.y), yaw, 0)
+	_trail(back + dir * 4.0, -dir, 260.0)
+	places.append(["Prekestolen", back.x + dir.x * out * 0.5, back.y + dir.y * out * 0.5, 40.0, "Aurlandsfjorden"])
+
+## A tongue of rock pointing out over the drop the way of `dir`.
+func _tongue(root_pt: Vector2, dir: Vector2) -> void:
+	var y := terrain(root_pt.x, root_pt.y) - 0.6
+	var side := Vector2(-dir.y, dir.x)
+	var L := 19.0
+	var B: GeoBuilder = A.P
+	var stone := City.col(0x5e5b58)
+	var n := 8
+	var pts := []
+	for k in n + 1:
+		var t := float(k) / n
+		var w := lerpf(3.2, 1.6, t) * (1.0 + 0.12 * sin(k * 2.1))
+		var c := root_pt - dir * 6.0 + dir * (L + 6.0) * t
+		var ty := y + t * 1.4                       # rising a little towards the tip
+		var th := lerpf(4.0, 1.8, t)
+		pts.append([c, w, ty, th])
+	for k in n:
+		var a: Array = pts[k]
+		var b: Array = pts[k + 1]
+		var a0: Vector2 = a[0]
+		var b0: Vector2 = b[0]
+		var aw: float = a[1]
+		var bw: float = b[1]
+		var ta := Vector3(0, a[2], 0)
+		var tb := Vector3(0, b[2], 0)
+		var s3 := Vector3(side.x, 0, side.y)
+		var al := Vector3(a0.x, 0, a0.y) - s3 * aw
+		var ar := Vector3(a0.x, 0, a0.y) + s3 * aw
+		var bl := Vector3(b0.x, 0, b0.y) - s3 * bw
+		var br := Vector3(b0.x, 0, b0.y) + s3 * bw
+		var ua := Vector3(0, float(a[2]) - float(a[3]), 0)
+		var ub := Vector3(0, float(b[2]) - float(b[3]), 0)
+		B.face([al + ta, ar + ta, br + tb, bl + tb], Vector3.UP, City.col(0x6e6a66).darkened(0.05 * (k % 2)))
+		B.face([ar + ua, al + ua, bl + ub, br + ub], Vector3.DOWN, City.col(0x4a4644))
+		B.face([ar + ta, ar + ua, br + ub, br + tb], Vector3(side.x, 0, side.y), stone)
+		B.face([al + ua, al + ta, bl + tb, bl + ub], -Vector3(side.x, 0, side.y), stone)
+	var tip: Array = pts[n]
+	var tc: Vector2 = tip[0]
+	var tw: float = tip[1]
+	var ty1: float = tip[2]
+	var ty0: float = float(tip[2]) - float(tip[3])
+	var tl := Vector3(tc.x, 0, tc.y) - Vector3(side.x, 0, side.y) * tw
+	var tr := Vector3(tc.x, 0, tc.y) + Vector3(side.x, 0, side.y) * tw
+	B.face([tl + Vector3(0, ty1, 0), tr + Vector3(0, ty1, 0), tr + Vector3(0, ty0, 0), tl + Vector3(0, ty0, 0)], Vector3(dir.x, 0, dir.y), stone)
+	for k in n:
+		var c: Vector2 = pts[k][0]
+		col.add_circle(c.x, c.y, float(pts[k][1]), float(pts[k][2]) - float(pts[k][3]), float(pts[k][2]))
+	_stamp(root_pt.x + dir.x * 6.0, root_pt.y + dir.y * 6.0, 14.0, M_CLEAR)
+	# someone out at the very tip, arms... well, standing proud; a friend taking the picture
+	var yaw := atan2(dir.x, dir.y)
+	var tq := tc - dir * 1.2
+	Props.seat(Vector3(tq.x, ty1, tq.y), yaw + PI, 1)
+	var ph := root_pt - dir * 3.0 + side * 3.0
+	Props.seat(Vector3(ph.x, terrain(ph.x, ph.y), ph.y), yaw, 1)
+	_trail(root_pt - dir * 6.0, -dir, 220.0)
+	places.append(["Trollstunga", tc.x, tc.y, 30.0, "Nordfjorden"])
+
+## A trail of cairns from `start` heading off roughly `dir` up the slope, for People to hike.
+func _trail(start: Vector2, dir: Vector2, length: float) -> void:
+	var pts := PackedVector2Array()
+	var q := start
+	var d := dir
+	var k := 0
+	while k * 6.0 < length:
+		pts.append(q)
+		if k % 4 == 2:
+			var cq := q + Vector2(-d.y, d.x) * 1.4
+			Props.cairn(A.P, Vector3(cq.x, terrain(cq.x, cq.y), cq.y), 1.0 + float(absi(hash(k * 31 + int(q.x))) % 5) / 10.0, int(q.x * 7 + q.y))
+		d = d.rotated(sin(k * 0.6 + q.x) * 0.25).normalized()
+		q += d * 6.0
+		k += 1
+	Props.TRAILS.append([pts, Callable(self, "terrain")])
 
 ## Urnes-style stave church: tiers of tarred shingle roofs and dragon heads on the gables.
 func _stave(p: Vector2) -> void:

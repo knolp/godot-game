@@ -809,6 +809,71 @@ static func glass_igloo(B: GeoBuilder, G: GeoBuilder, p: Vector3, yaw: float, r:
 	G.box(e.x + f.x * 0.6 - 0.35, e.y + 0.0, e.z + f.z * 0.6 - 0.35, e.x + f.x * 0.62 + 0.35, e.y + 1.9, e.z + f.z * 0.62 + 0.35, Color(lin(0x2a2018), 0.0))
 	G.box(e.x + f.x * 0.65 + s.x * 0.5 - 0.08, e.y + 1.9, e.z + f.z * 0.65 + s.z * 0.5 - 0.08, e.x + f.x * 0.65 + s.x * 0.5 + 0.08, e.y + 2.06, e.z + f.z * 0.65 + s.z * 0.5 + 0.08, Color(lin(0xffd890), 0.5))
 
+# ---------- Norway ----------
+## Hiking trails People walks: [PackedVector2Array, ground Callable].
+static var TRAILS: Array = []
+
+## A varde: a cairn of piled stones along a mountain path, the DNT's red T painted on top.
+static func cairn(B: GeoBuilder, p: Vector3, h: float, seed: int) -> void:
+	var r := R.new(seed)
+	var y := p.y - 0.1
+	var w := h * 0.45
+	while y < p.y + h:
+		var k := 1.0 - (y - p.y) / (h * 1.15)
+		var sw := w * k * (0.8 + r.f() * 0.3)
+		var sh := 0.15 + r.f() * 0.12
+		var o := Vector3((r.f() - 0.5) * 0.08, 0, (r.f() - 0.5) * 0.08)
+		B.box(p.x + o.x - sw, y, p.z + o.z - sw * (0.8 + r.f() * 0.3), p.x + o.x + sw, y + sh, p.z + o.z + sw, lin(0x7a7672).darkened(r.f() * 0.25).lerp(lin(0x9a9a78), r.f() * 0.2))
+		y += sh * 0.92
+	# the red T on the top stone
+	B.box(p.x - 0.14, y - 0.02, p.z - 0.03, p.x + 0.14, y + 0.015, p.z + 0.03, lin(0xc8281e))
+	B.box(p.x - 0.03, y - 0.02, p.z - 0.03, p.x + 0.03, y + 0.015, p.z + 0.18, lin(0xc8281e))
+
+## A stabbur: the farm's storehouse up on stone-footed posts against the mice, a log upper floor
+## jutting out over the lower one, a turf roof, steps up to the door left standing apart.
+static func stabbur(B: GeoBuilder, p: Vector3, yaw: float, seed: int) -> Rect2:
+	var r := R.new(seed)
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var tar := lin(0x4a3424) if r.f() < 0.6 else lin(0x8b2a1f)
+	var logs := City.finish(tar, "clapboard")
+	var hw := 2.2
+	var hd := 1.8
+	var post_h := 0.9
+	for e: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), Vector2(0, -1), Vector2(0, 1)]:
+		var q := p + s * e.x * (hw - 0.3) + f * e.y * (hd - 0.3)
+		B.box(q.x - 0.2, q.y - 0.4, q.z - 0.2, q.x + 0.2, q.y + 0.25, q.z + 0.2, lin(0x7a7672))       # stone foot
+		B.box(q.x - 0.14, q.y + 0.25, q.z - 0.14, q.x + 0.14, q.y + post_h, q.z + 0.14, tar.darkened(0.2))
+	var y0 := post_h
+	_obox(B, p + Vector3(0, y0, 0), s * hw, f * hd, 2.0, logs)
+	# the upper floor sticks out on all sides (svalgang)
+	var y1 := y0 + 2.0
+	_obox(B, p + Vector3(0, y1, 0), s * (hw + 0.5), f * (hd + 0.5), 1.6, logs)
+	# turf roof: steep, green, a fringe of grass over the eaves; the barge boards
+	var ridge := y1 + 1.6 + (hd + 0.5) * 0.9
+	var green := lin(0x5a7a3a)
+	for e: float in [-1.0, 1.0]:
+		var e0 := p + f * e * (hd + 0.9) + Vector3(0, y1 + 1.45, 0)
+		var top := p + Vector3(0, ridge, 0)
+		var nrm := (f * e * 0.9 + Vector3.UP).normalized()
+		B.face([e0 - s * (hw + 0.8), e0 + s * (hw + 0.8), top + s * (hw + 0.8), top - s * (hw + 0.8)], nrm, City.finish(green, "roof"))
+		B.face([e0 + s * (hw + 0.8), e0 - s * (hw + 0.8), top - s * (hw + 0.8), top + s * (hw + 0.8)], -nrm, tar.darkened(0.4))
+		_obox(B, e0 - Vector3(0, 0.12, 0) + f * e * 0.05, s * (hw + 0.8), f * 0.12, 0.14, City.finish(green.darkened(0.15), "roof"))
+		var g := p + s * e * (hw + 0.55)
+		B.face([g - f * (hd + 0.5) + Vector3(0, y1 + 1.6, 0), g + f * (hd + 0.5) + Vector3(0, y1 + 1.6, 0), g + Vector3(0, ridge - 0.1, 0)], s * e, logs)
+		bar(B, g + s * e * 0.3 - f * (hd + 0.9) + Vector3(0, y1 + 1.45, 0), g + s * e * 0.3 + Vector3(0, ridge + 0.05, 0), 0.06, lin(0xd8cca8))
+		bar(B, g + s * e * 0.3 + f * (hd + 0.9) + Vector3(0, y1 + 1.45, 0), g + s * e * 0.3 + Vector3(0, ridge + 0.05, 0), 0.06, lin(0xd8cca8))
+	# the door with its iron fittings, and the loose steps up to it
+	var dc := p + f * (hd + 0.03) + Vector3(0, y0, 0)
+	_obox(B, dc, s * 0.45, f * 0.03, 1.7, lin(0x6a4a30))
+	B.box(dc.x - 0.05, dc.y + 0.8, dc.z - 0.05, dc.x + 0.05, dc.y + 0.9, dc.z + 0.05, lin(0x1a1a1a))
+	for k in 3:
+		var st := p + f * (hd + 0.6 + (2 - k) * 0.3) + Vector3(0, p.y - p.y, 0)
+		_obox(B, st + Vector3(0, 0.0, 0), s * 0.55, f * 0.16, 0.25 + k * 0.3, lin(0x7a7672))
+	var lo := p - s * (hw + 0.9) - f * (hd + 1.6)
+	var hi := p + s * (hw + 0.9) + f * (hd + 1.6)
+	return Rect2(minf(lo.x, hi.x), minf(lo.z, hi.z), absf(hi.x - lo.x), absf(hi.z - lo.z))
+
 # ---------- squares ----------
 ## A market stall: a table of produce under a pitched canvas on four poles, crates stacked by it.
 static func stall(B: GeoBuilder, p: Vector3, yaw: float, r: R, canvas: Color, G: GeoBuilder = null) -> void:

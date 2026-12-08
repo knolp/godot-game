@@ -84,13 +84,29 @@ void fragment() {
 			tile *= 0.92 + 0.16 * gh(vec2(floor(tx), row));
 			float sf = abs(fract(s / 0.52) - 0.5);
 			float metal = mix(1.0, 0.8, smoothstep(0.47, 0.5, sf)) * mix(1.0, 1.12, smoothstep(0.44, 0.47, sf) * (1.0 - smoothstep(0.47, 0.5, sf)));
-			c *= mix(1.0, mix(metal, tile, red), fine * 0.9 + 0.1);
+			float turf0 = smoothstep(0.015, 0.05, c.g - max(c.r, c.b));
+			c *= mix(mix(1.0, mix(metal, tile, red), fine * 0.9 + 0.1), 1.0, turf0);
 			hgt = mix(sf, tf, red);
+			// turf roofs (torvtak): green ones are grass, tufted and patchy, gone straw-coloured in
+			// places, a few flowers in it; no tiles, no seams
+			float turf = smoothstep(0.015, 0.05, c.g - max(c.r, c.b));
+			if (turf > 0.0) {
+				float n1 = gvn(wpos.xz * 1.7 + wpos.y * 0.9);
+				float n2 = gvn(wpos.xz * 9.0 + wpos.y * 4.0);
+				float dry = smoothstep(0.55, 0.8, gvn(wpos.xz * 0.35 + wpos.y * 0.2 + 11.0));
+				vec3 grass = c * (0.78 + 0.32 * n1) * (0.85 + 0.25 * n2);
+				grass = mix(grass, vec3(0.32, 0.27, 0.12), dry * 0.55);
+				float fl = step(0.93, gh(floor(wpos.xz * 6.0 + wpos.y * 3.0))) * fine;
+				grass = mix(grass, gh(floor(wpos.xz * 6.0 + 7.0)) > 0.5 ? vec3(0.9, 0.85, 0.3) : vec3(0.85, 0.85, 0.82), fl * 0.8);
+				c = mix(c, grass, turf);
+				hgt = mix(hgt, n2, turf);
+				rough = mix(rough, 0.95, turf);
+			}
 			// moss and lichen creep over old roofs, dirt runs down from the ridge
 			float moss = smoothstep(0.62, 0.8, gvn(wpos.xz * 0.6 + wpos.y)) * 0.35;
 			c = mix(c, vec3(0.08, 0.1, 0.04), moss * red);
 			c *= 1.0 - 0.15 * gvn(vec2(s * 2.0, wpos.y * 0.4));
-			rough = mix(0.45, 0.85, red);
+			rough = mix(mix(0.45, 0.85, red), 0.95, turf);
 		} else if (tag < 0.83 && wall) {
 			// render / plaster: trowel marks, damp staining near the ground and under sills
 			float tr = gvn(wpos.xz * 2.3 + wpos.y * 1.7) * 0.5 + gvn(vec2(s, wpos.y) * 7.0) * 0.5;

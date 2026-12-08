@@ -603,6 +603,17 @@ The landscape aims at a photo look rather than flat colour:
     downhill with a reception cabin: dark glass by day, glowing warm under the northern lights.
   - **Husky teams** run round a track out on the ice: six dogs in pairs on the gangline, the sled
     with its red bag, the musher on the runners.
+- **Norway's postcards** (after the iconic pictures: Preikestolen, Trolltunga, turf roofs):
+  - **Prekestolen:** a square-cut block of rock standing out from the wall of Aurlandsfjorden, a
+    flat top with a crack across it and a sheer, ledged face straight down towards the water.
+  - **Trollstunga:** a thin tongue of rock sticking out into the air high above Nordfjorden,
+    with someone standing out at the tip and Reinvik's rorbuer far below.
+  - People stand at the edges and one sits with his legs over the drop; a hiking trail of cairns
+    (varder) with the red T leads up to each, and hikers walk it (`Props.TRAILS`).
+  - **Turf roofs** (torvtak): every green roof is grass now in the city shader — tufted, patchy,
+    gone straw-coloured in places, with a few flowers — no tiles or seams.
+  - **Stabbur:** the storehouse on stone-footed posts with its jutting upper floor and turf
+    roof, beside the Vestdalen barns.
 - Everything is placed from hashes of its own spot, never the regions' shared random streams, so
   none of it moved anything that was already in the world.
 
