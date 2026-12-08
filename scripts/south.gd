@@ -152,7 +152,10 @@ func _details() -> void:
 	Props.commit(F, root, G)
 	_direction_signs()
 	var B := GeoBuilder.new()
-	var n := 0
+	_countryside(B)
+	_midsummer(B)
+	print("  %s: %d clumps of wild flowers on the verges" % [root.name, Meadow.verges(self)])
+	var n := 1
 	var z := 1800.0
 	while z < Z0 + NZC * CS - 20.0:
 		var x := X0 + 20.0
@@ -179,6 +182,105 @@ func _details() -> void:
 	mi.mesh = B.to_mesh()
 	mi.material_override = mat
 	root.add_child(mi)
+
+## Is the ground at q open, dry, fairly flat and free (no road, lake, town or anything built)?
+func _open_at(q: Vector2, rad: float, max_rise := 1.2) -> bool:
+	if not contains(q.x, q.y) or (town and town.inside(q.x, q.y, rad + 10.0)): return false
+	var gy := terrain(q.x, q.y)
+	if gy < 1.5: return false
+	for k in 9:
+		var o := q if k == 0 else q + Vector2.from_angle(TAU * k / 8.0) * rad
+		if mask_at(o.x, o.y) & (M_ROAD | M_CLEAR) or not lake_at(o.x, o.y).is_empty(): return false
+		if absf(terrain(o.x, o.y) - gy) > max_rise: return false
+	if rad <= 4.0: return not col.hits(q.x, q.y, gy + 1.0, rad + 1.0)
+	# a big space: look all over it (the collision grid only looks a cell around)
+	var st := 3.0
+	var i := -rad
+	while i <= rad:
+		var j := -rad
+		while j <= rad:
+			if i * i + j * j <= rad * rad and col.hits(q.x + i, q.y + j, terrain(q.x + i, q.y + j) + 1.0, st * 0.75): return false
+			j += st
+		i += st
+	return true
+
+## The farmland of Småland and Skåne: lone red barns out in the fields, hay drying on hässjor in
+## Småland, and big glacial boulders (flyttblock) left lying in the pastures and at the forest edge.
+func _countryside(B: GeoBuilder) -> void:
+	var nb := 0
+	var nh := 0
+	var nk := 0
+	var z := 380.0
+	while z < Z0 + NZC * CS - 30.0:
+		var x := X0 + 30.0
+		while x < X0 + NXC * CS - 30.0:
+			var hs := absi(hash(Vector3i(int(x), int(z), 515)))
+			var q := Vector2(x + float(hs % 70) - 35.0, z + float((hs / 70) % 70) - 35.0)
+			var farm := World.farm(q.x, q.y)
+			var smaland := q.y < 2000.0
+			if on_gotland(q.x, q.y):
+				pass
+			elif hs % 9 == 0 and farm > 0.7 and _open_at(q, 9.0, 1.4):
+				var yaw := float((hs / 9) % 4) * PI / 2 + float((hs / 37) % 20 - 10) * 0.01
+				var gy := terrain(q.x, q.y)
+				var fp := Props.barn(B, Vector3(q.x, gy, q.y), yaw, hs)
+				col.add_box(fp.position.x, fp.position.y, fp.end.x, fp.end.y, gy - 1.0, gy + 6.0)
+				nb += 1
+			elif smaland and hs % 9 == 4 and World.forest(q.x, q.y) < 0.5:
+				var d := Vector2.from_angle(float((hs / 9) % 628) / 100.0)
+				if _open_at(q, 3.0, 1.0) and _open_at(q + d * 7.0, 3.0, 1.0) and _open_at(q - d * 7.0, 3.0, 1.0):
+					var a := q - d * 8.0
+					var b := q + d * 8.0
+					Props.hassja(B, Vector3(a.x, 0, a.y), Vector3(b.x, 0, b.y), Callable(self, "terrain"))
+					col.add_box(minf(a.x, b.x) - 0.6, minf(a.y, b.y) - 0.6, maxf(a.x, b.x) + 0.6, maxf(a.y, b.y) + 0.6, terrain(q.x, q.y) - 1.0, terrain(q.x, q.y) + 1.9)
+					nh += 1
+			# boulders: a few to a cell, in Småland especially
+			for j in (2 if smaland else 1):
+				var hb := absi(hash(Vector3i(int(x), int(z), 900 + j)))
+				if hb % 3 != 0: continue
+				var bq := Vector2(x + float(hb % 120) - 60.0, z + float((hb / 120) % 120) - 60.0)
+				var br := 0.7 + float((hb / 14400) % 100) / 100.0 * (1.8 if smaland else 1.0)
+				if not _open_at(bq, br + 0.5, 1.5): continue
+				var by := terrain(bq.x, bq.y) - br * 0.25
+				Props.boulder(B, Vector3(bq.x, by, bq.y), br, hb)
+				col.add_circle(bq.x, bq.y, br * 1.1, by, by + br * 1.3)
+				nk += 1
+			x += 120.0
+		z += 120.0
+	print("  south: %d barns, %d hässjor, %d boulders" % [nb, nh, nk])
+
+## Midsummer in Ekeby: a midsommarstång on a meadow beside the village with a ring of people
+## dancing round it, the long table laid for the midsummer lunch, and the meadow full of flowers.
+var midsummer_c := Vector2.INF
+
+## Find the midsummer meadow before the forest is planted, and keep the trees off it.
+func _find_midsummer() -> void:
+	for ring in range(1, 14):
+		for k in 12:
+			var q := ekeby + Vector2.from_angle(TAU * k / 12.0 + ring * 0.4) * (40.0 + ring * 12.0)
+			if _open_at(q, 16.0, 1.6):
+				midsummer_c = q
+				_stamp(q.x, q.y, 26.0, M_CLEAR)
+				return
+	print("  no meadow for midsummer near Ekeby")
+
+func _midsummer(B: GeoBuilder) -> void:
+	if midsummer_c == Vector2.INF: return
+	var c := midsummer_c
+	var gy := terrain(c.x, c.y)
+	Props.maypole(B, Vector3(c.x, gy - 0.2, c.y), 0.3)
+	col.add_circle(c.x, c.y, 0.4, gy, gy + 8.0)
+	Props.RINGS.append([Vector3(c.x, gy, c.y), 4.5])
+	var dir := Vector3(cos(0.3), 0, -sin(0.3))
+	var tp := Vector3(c.x, 0, c.y) + Vector3(sin(0.3), 0, cos(0.3)) * 11.0
+	tp.y = terrain(tp.x, tp.z)
+	Props.long_table(B, tp, dir, 8.4)
+	for e in 9:
+		var q := tp + dir * (e - 4) * 0.95
+		col.add_circle(q.x, q.z, 1.1, tp.y, tp.y + 0.8)
+	Meadow.meadow(self, c, 22.0, 7.0)
+	places.append(["Midsommarängen", c.x, c.y, 25.0, "Ekeby"])
+	print("  midsummer pole at (%d, %d)" % [c.x, c.y])
 
 func forest_cover(x: float, z: float, h: float, sl: float) -> float:
 	if h < 1.8 or (town and town.inside(x, z)): return 0.0
@@ -926,6 +1028,7 @@ func _airstrip(p: Vector2) -> void:
 
 # ---------- vegetation ----------
 func _forests() -> void:
+	_find_midsummer()
 	var step := 9.5
 	var summer := {}
 	var z := Z0 + 12.0

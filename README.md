@@ -581,6 +581,18 @@ The landscape aims at a photo look rather than flat colour:
 - **Rivers:** rowing boats, little motorboats and cabin boats moored along Fyrisån and the Aura,
   and the big restaurant boats with their signs in Åbo.
 - **Direction signs** near both ends of the country roads: the place at the other end and how far.
+- **The Swedish summer landscape** (after the iconic pictures: lupins, red barns, midsummer):
+  - **Wild flowers** (`scripts/meadow.gd`, `shaders/flowers.gdshader`): drifts of lupins along the
+    road verges of Sweden and Norway and the island paths — purple, pink, now and then white, a
+    patch keeping to a colour or two — with frothy cow parsley (hundkäx) and buttercups between.
+    Clumps of a few stems swaying in the wind, drawn in 200 m cells out to ~240 m. Not in winter.
+  - **Midsummer in Ekeby:** a midsommarstång wound with leaves and flowers, two wreaths on its
+    crossbar and blue and yellow ribbons, on a flower meadow kept clear of trees; a ring of people
+    walking round it hand in hand (`Props.RINGS`), and the long table laid with herring, new
+    potatoes and strawberries with people sitting along both benches.
+  - **Red barns** (lador) out in the fields of Småland and Skåne: Falu red boards, white corner
+    and barge boards, the big braced double door; **hässjor** of hay drying in Småland meadows;
+    and big glacial **flyttblock** with lichen and moss lying in the pastures.
 - Everything is placed from hashes of its own spot, never the regions' shared random streams, so
   none of it moved anything that was already in the world.
 
@@ -691,6 +703,7 @@ shaders/post.gdshader   the camera look over the 3D view
 tools/flora/make_textures.py paints assets/flora/foliage.png and bark.png
 scripts/props.gd        garden and roadside props (grills, trampolines, bikes, bales...)
 scripts/signs.gd        shop and road signs from one atlas
+scripts/meadow.gd       wild flowers: lupins, cow parsley, buttercups on verges and meadows
 scripts/people.gd       pedestrians and cyclists round the camera
 shaders/people.gdshader their walk and their clothes
 shaders/sign.gdshader   the signs (lit at night)

@@ -188,6 +188,13 @@ func _collect() -> void:
 			_add_route(offset_line(r.pts, w + 1.3), gy)
 			_add_route(offset_line(r.pts, -(w + 1.3)), gy)
 			_add_route(offset_line(r.pts, w * 0.6), gy, true)
+	# rings of people dancing round a midsummer pole
+	for rg in Props.RINGS:
+		var c: Vector3 = rg[0]
+		var circ := PackedVector2Array()
+		for k in 33: circ.append(Vector2(c.x, c.z) + Vector2.from_angle(TAU * k / 32.0) * float(rg[1]))
+		_add_route(circ, gy, false, false, 1.4)
+		routes[routes.size() - 1]["ring"] = true
 	if City.north:
 		# skiers round the track on the lake ice
 		var ice_y := func(_x: float, _z: float) -> float: return 2.27
@@ -250,7 +257,9 @@ func update(dt: float, cp: Vector3) -> void:
 	for w in walkers:
 		var r: Dictionary = routes[w.r]
 		w.s += w.v * dt
-		if w.s > r.len - 1.0 or w.s < 1.0:
+		if r.get("ring", false):
+			w.s = fposmod(w.s, r.len)
+		elif w.s > r.len - 1.0 or w.s < 1.0:
 			w.v = -w.v
 			w.s = clampf(w.s, 1.0, r.len - 1.0)
 		var at := _at(r, w.s)
@@ -320,7 +329,11 @@ func _respawn(cp: Vector3) -> void:
 	for j in range(-1, 2):
 		for i in range(-1, 2):
 			for idx in grid.get(c0 + Vector2i(i, j), []): inner[idx] = true
-	for pass_ids in [inner.keys(), near.keys()]:
+	# a dancing ring nearby is filled all the way round first
+	var ring_ids := []
+	for ri in inner.keys():
+		if routes[ri].get("ring", false): ring_ids.append(ri)
+	for pass_ids in [ring_ids, inner.keys(), near.keys()]:
 		var ids: Array = pass_ids
 		ids.sort()
 		var tries := 0
@@ -340,7 +353,9 @@ func _respawn(cp: Vector3) -> void:
 			var hx := absi(hash(Vector3i(ri, per_route[ri], 41)))
 			var dog := -1
 			var ski: bool = r.get("ski", false)
+			var ring: bool = r.get("ring", false)
 			if ski: speed = 2.4 + float(hx % 13) / 10.0
+			elif ring: speed = 0.8
 			elif not r.bike:
 				if not r.winter and hx % 12 == 0: speed = 2.6 + float((hx / 12) % 8) / 10.0
 				elif hx % 9 == 1:
@@ -348,6 +363,10 @@ func _respawn(cp: Vector3) -> void:
 					speed = minf(speed, 1.25)
 			var look := Color(float(hs % 100) / 100.0, float((hs / 100) % 128) / 256.0 + 0.001, float((hs / 12800) % 48) / 64.0 + 0.001,
 				-1.0 if r.bike else (-5.0 if ski else speed * 4.4))
+			if ring:
+				# hand in hand round the pole, evenly spaced, all one way
+				walkers.append({"r": ri, "s": (per_route[ri] - 1) * r.every, "v": speed, "off": 0.0, "look": look, "dog": -1})
+				continue
 			walkers.append({"r": ri, "s": 1.0 + float((hs / 7) % 1000) / 1000.0 * (r.len - 2.0), "v": speed * (1.0 if hs % 2 else -1.0),
 				"off": (float((hs / 3) % 100) / 100.0 - 0.5) * 0.9, "look": look, "dog": dog})
 	_seat_people(c0)

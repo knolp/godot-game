@@ -456,6 +456,196 @@ static func bistro(B: GeoBuilder, p: Vector3, right: Vector3, tone: Color) -> vo
 	# a cup or two on the table
 	B.box(p.x - 0.1, p.y + 0.75, p.z - 0.04, p.x - 0.03, p.y + 0.82, p.z + 0.03, lin(0xf2f0ea))
 
+# ---------- the Swedish countryside ----------
+## Rings people dance round (a midsummer pole): [Vector3 centre on the ground, radius]. People
+## turns each into a little circular route, thickly filled.
+static var RINGS: Array = []
+
+## A midsommarstång: a tall pole wound with birch leaves and flowers, a crossbar near the top with a
+## leafy wreath hanging from each end, a little wreath on top, and blue and yellow ribbons.
+static func maypole(B: GeoBuilder, p: Vector3, yaw: float, h := 8.0) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var leaf := lin(0x3e6a2a)
+	var leaf2 := lin(0x58843a)
+	var blooms := [lin(0xf2f0e8), lin(0xf2c81e), lin(0x6a4ab0), lin(0xd84a3a), lin(0xe080b0)]
+	cyl(B, p, 0.16, h, leaf, 8)
+	# the leaves wound round the pole, a lighter green spiral, and flowers stuck in all the way up
+	for k in int(h * 5):
+		var t := float(k) / (h * 5)
+		var a := t * h * 2.2
+		var q := p + Vector3(cos(a) * 0.17, t * h, sin(a) * 0.17)
+		B.box(q.x - 0.07, q.y, q.z - 0.07, q.x + 0.07, q.y + 0.16, q.z + 0.07, leaf2)
+		if k % 3 == 0:
+			var c: Color = blooms[k % blooms.size()]
+			B.box(q.x - 0.045, q.y + 0.05, q.z - 0.045, q.x + 0.045, q.y + 0.12, q.z + 0.045, c)
+	# the crossbar, and the two big wreaths hanging from it
+	var bar_y := p.y + h * 0.78
+	_obox(B, Vector3(p.x, bar_y - 0.12, p.z), s * 1.9, f * 0.12, 0.24, leaf)
+	for e: float in [-1.0, 1.0]:
+		var wc := Vector3(p.x, bar_y - 1.25, p.z) + s * e * 1.55
+		bar(B, Vector3(p.x, bar_y - 0.1, p.z) + s * e * 1.55, wc + Vector3(0, 0.95, 0), 0.03, leaf)
+		ring(B, wc, s, Vector3.UP, 0.95, 0.16, leaf, 16)
+		for k in 8:
+			var a := TAU * k / 8
+			var q := wc + s * cos(a) * 0.95 + Vector3(0, sin(a) * 0.95, 0)
+			B.box(q.x - 0.07, q.y - 0.07, q.z - 0.07, q.x + 0.07, q.y + 0.07, q.z + 0.07, blooms[k % blooms.size()])
+		# ribbons fluttering from the bottom of the wreath
+		for r in 2:
+			var top := wc - Vector3(0, 0.95, 0) + s * (r - 0.5) * 0.2
+			var col := lin(0x1a5aa8) if r == 0 else lin(0xf2c81e)
+			B.face([top - f * 0.04, top + f * 0.04, top + f * 0.04 + Vector3(0, -1.1, 0) + s * e * 0.25, top - f * 0.04 + Vector3(0, -1.1, 0) + s * e * 0.25], s, col)
+			B.face([top + f * 0.04, top - f * 0.04, top - f * 0.04 + Vector3(0, -1.1, 0) + s * e * 0.25, top + f * 0.04 + Vector3(0, -1.1, 0) + s * e * 0.25], -s, col)
+	ring(B, p + Vector3(0, h + 0.2, 0), s, f, 0.35, 0.09, leaf2, 10)
+	# a flag on top
+	bar(B, p + Vector3(0, h, 0), p + Vector3(0, h + 0.9, 0), 0.02, lin(0xe8e4dc))
+
+## The midsummer table: a long trestle table in white cloth with benches both sides (seats for
+## People), dishes of herring and potatoes, strawberries, jugs, and a birch-twig vase.
+static func long_table(B: GeoBuilder, p: Vector3, dir: Vector3, L: float) -> void:
+	var s := Vector3(-dir.z, 0, dir.x)
+	var wood := lin(0x8a6a48)
+	var cloth := lin(0xf4f2ec)
+	_obox(B, p + Vector3(0, 0.74, 0), dir * L * 0.5, s * 0.45, 0.03, cloth)
+	for e: float in [-1.0, 1.0]:
+		var side := s * e
+		_obox(B, p + side * 0.47 + Vector3(0, 0.55, 0), dir * L * 0.5, side * 0.02 * e * e, 0.2, cloth)  # the cloth hanging down
+		_obox(B, p + side * 0.85 + Vector3(0, 0.43, 0), dir * L * 0.5, s * 0.15, 0.03, wood)
+		for k in int(L / 1.2):
+			var at := -L * 0.5 + 0.6 + k * 1.2
+			seat(p + dir * at + side * 0.9, atan2(-side.x, -side.z), 2)
+			# a plate and a glass at each place
+			var pl := p + dir * at + side * 0.28 + Vector3(0, 0.77, 0)
+			cyl(B, pl, 0.12, 0.012, lin(0xffffff), 8)
+			cyl(B, pl + dir * 0.2 + side * 0.08, 0.03, 0.1, lin(0xd8e8e8), 6)
+	for k in int(L / 0.8):
+		var at := -L * 0.5 + 0.4 + k * 0.8
+		var q := p + dir * at + Vector3(0, 0.77, 0)
+		match k % 4:
+			0: cyl(B, q, 0.13, 0.05, lin(0xd84a3a), 8)                       # strawberries
+			1: cyl(B, q, 0.12, 0.06, lin(0xe8d070), 8)                       # new potatoes
+			2: cyl(B, q, 0.05, 0.22, lin(0xe8f0f0), 6)                       # a jug
+			_:
+				cyl(B, q, 0.05, 0.15, lin(0x3a6a8a), 6)                      # a vase of flowers
+				for j in 4: B.box(q.x - 0.03 + j * 0.02, q.y + 0.15, q.z - 0.02, q.x - 0.01 + j * 0.02, q.y + 0.3, q.z + 0.02, [lin(0xf2f0e8), lin(0x6a4ab0), lin(0xf2c81e), lin(0xd84a3a)][j])
+
+## A hässja: hay hung up to dry on wires between posts, a long tent-shaped ridge of hay in a field.
+static func hassja(B: GeoBuilder, a: Vector3, b: Vector3, ground: Callable) -> void:
+	var L := Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z))
+	var d := (b - a); d.y = 0; d = d.normalized()
+	var s := Vector3(-d.z, 0, d.x)
+	var hay := lin(0x9a8c50)
+	var n := maxi(2, int(L / 2.0))
+	for k in n + 1:
+		var q := a + d * L * k / n
+		q.y = ground.call(q.x, q.z)
+		bar(B, q, q + Vector3(0, 1.75, 0), 0.04, lin(0x6a5a44))
+		if k == 0: continue
+		var p0 := a + d * L * (k - 1) / n
+		p0.y = ground.call(p0.x, p0.z)
+		var t0 := p0 + Vector3(0, 1.65, 0)
+		var t1 := q + Vector3(0, 1.65, 0)
+		# each span hung in strips of hay, ragged along the bottom, some greener, some sun-bleached
+		var strips := 4
+		for e: float in [-1.0, 1.0]:
+			for j in strips:
+				var hs := absi(hash(Vector3i(int(q.x * 10.0), int(q.z * 10.0), j + int(e) * 10)))
+				var u0 := float(j) / strips
+				var u1 := float(j + 1) / strips
+				var c := City.finish(hay.lerp(lin(0x6a7a3a), float(hs % 5) / 9.0).lerp(lin(0xc8b880), float((hs / 7) % 3) / 8.0).darkened(float((hs / 5) % 4) * 0.06), "boards")
+				var a0 := t0.lerp(t1, u0)
+				var a1 := t0.lerp(t1, u1)
+				var drop0 := 0.18 + float((hs / 20) % 10) / 40.0
+				var drop1 := 0.18 + float((hs / 200) % 10) / 40.0
+				var b0 := p0.lerp(q, u0) + s * e * (0.55 + float(hs % 3) * 0.03) + Vector3(0, drop0, 0)
+				var b1 := p0.lerp(q, u1) + s * e * (0.55 + float((hs / 3) % 3) * 0.03) + Vector3(0, drop1, 0)
+				var nv := (s * e + Vector3(0, 0.6, 0)).normalized()
+				B.face([a0, a1, b1, b0], nv, c)
+				B.face([a1, a0, b0, b1], -nv, c.darkened(0.35))
+	for q: Vector3 in [a, b]:
+		var gq := Vector3(q.x, ground.call(q.x, q.z), q.z)
+		B.face([gq + Vector3(0, 1.65, 0), gq + s * 0.55 + Vector3(0, 0.25, 0), gq - s * 0.55 + Vector3(0, 0.25, 0)], d, hay.darkened(0.15))
+
+## A lone red barn (lada) in the fields: Falu red boards, white corner boards and barge boards,
+## a big double door and a grey tin roof. Returns its footprint for collision.
+static func barn(B: GeoBuilder, p: Vector3, yaw: float, seed: int) -> Rect2:
+	var r := R.new(seed)
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var hl := 5.0 + r.f() * 3.0         # half length along s
+	var hd := 3.5 + r.f() * 1.0         # half depth along f
+	var wh := 3.2 + r.f() * 0.8
+	var red := City.finish(lin(0x8b2a1f).darkened(r.f() * 0.15), "boards")
+	var white := lin(0xe8e4dc)
+	var roof := City.finish(lin(0x5a5c5e) if r.f() < 0.6 else lin(0x6a2a22), "roof")
+	_obox(B, p - Vector3(0, 0.6, 0), s * hl, f * hd, wh + 0.6, red)
+	var ridge := wh + hd * 0.85
+	for e: float in [-1.0, 1.0]:
+		var g := p + s * e * hl
+		B.face([g - f * hd + Vector3(0, wh, 0), g + f * hd + Vector3(0, wh, 0), g + Vector3(0, ridge, 0)], s * e, red)
+		var e0 := p + f * e * (hd + 0.4) + Vector3(0, wh - 0.3, 0)
+		var top := p + Vector3(0, ridge + 0.05, 0)
+		var n := (f * e * 0.85 + Vector3.UP).normalized()
+		B.face([e0 - s * (hl + 0.4), e0 + s * (hl + 0.4), top + s * (hl + 0.4), top - s * (hl + 0.4)], n, roof)
+		B.face([e0 + s * (hl + 0.4), e0 - s * (hl + 0.4), top - s * (hl + 0.4), top + s * (hl + 0.4)], -n, roof.darkened(0.4))
+		# white corner boards
+		for c: float in [-1.0, 1.0]:
+			var cp := p + s * e * (hl + 0.02) + f * c * (hd + 0.02)
+			B.box(cp.x - 0.1, p.y, cp.z - 0.1, cp.x + 0.1, p.y + wh, cp.z + 0.1, white)
+		# barge boards up the gables
+		var g0 := p + s * e * (hl + 0.05)
+		bar(B, g0 - f * (hd + 0.4) + Vector3(0, wh - 0.3, 0), g0 + Vector3(0, ridge + 0.05, 0), 0.07, white)
+		bar(B, g0 + f * (hd + 0.4) + Vector3(0, wh - 0.3, 0), g0 + Vector3(0, ridge + 0.05, 0), 0.07, white)
+	# the big double door on the long side, framed white with the diagonal braces
+	var dc := p + f * (hd + 0.03)
+	var dw := 1.6
+	_obox(B, dc + Vector3(0, 0, 0), s * dw, f * 0.03, 2.8, red.darkened(0.1))
+	for e: float in [-1.0, 1.0]:
+		bar(B, dc + s * e * dw, dc + s * e * dw + Vector3(0, 2.8, 0), 0.06, white)
+		bar(B, dc + s * e * dw + Vector3(0, 0.1, 0) + f * 0.02, dc + Vector3(0, 2.7, 0) + f * 0.02, 0.05, white)
+	bar(B, dc + Vector3(0, 2.85, 0) - s * dw, dc + Vector3(0, 2.85, 0) + s * dw, 0.06, white)
+	bar(B, dc - s * 0.02, dc - s * 0.02 + Vector3(0, 2.8, 0), 0.04, white)
+	# a little hay-loft hatch in the gable
+	var hp := p + s * (hl + 0.03) + Vector3(0, wh + 0.6, 0)
+	_obox(B, hp, f * 0.5, s * 0.02, 0.5, red.darkened(0.25))
+	var lo := p - s * hl - f * hd
+	var hi := p + s * hl + f * hd
+	return Rect2(minf(lo.x, hi.x), minf(lo.z, hi.z), absf(hi.x - lo.x), absf(hi.z - lo.z))
+
+## A glacial erratic (flyttblock): a big rounded granite boulder, grey with a pink cast, mottled
+## with lichen. r is its rough radius.
+static func boulder(B: GeoBuilder, p: Vector3, r: float, seed: int) -> void:
+	var rr := R.new(seed)
+	var ns := 12
+	var nr := 7
+	var rad := []
+	for j in nr + 1:
+		var row := []
+		for i in ns: row.append(1.0 + (rr.f() - 0.5) * 0.22)
+		rad.append(row)
+	var base: Color = rr.pick([lin(0x6a6460), lin(0x746660), lin(0x5e5c5a), lin(0x7a6e66)])
+	var squash := 0.7 + rr.f() * 0.25
+	var stretch := 1.0 + rr.f() * 0.5
+	var yaw := rr.f() * TAU
+	var pt := func(i: int, j: int) -> Vector3:
+		var th := PI * float(j) / nr                 # 0 top .. PI bottom
+		var ph := TAU * float(i % ns) / ns + yaw
+		var k: float = rad[j][i % ns] * r
+		return p + Vector3(cos(ph) * sin(th) * k * stretch, cos(th) * k * squash + r * squash * 0.35, sin(ph) * sin(th) * k)
+	for j in nr:
+		for i in ns:
+			var a: Vector3 = pt.call(i, j)
+			var b: Vector3 = pt.call(i + 1, j)
+			var c: Vector3 = pt.call(i + 1, j + 1)
+			var d: Vector3 = pt.call(i, j + 1)
+			var nrm := ((a + b + c + d) * 0.25 - (p + Vector3(0, r * squash * 0.35, 0))).normalized()
+			var hs := absi(hash(Vector3i(seed, i, j)))
+			var c0: Color = base.darkened(0.12 * (hs % 3) / 2.0)
+			if j < 3 and hs % 4 == 0: c0 = c0.lerp(lin(0x9a9a68), 0.4)         # yellow-green lichen on top
+			elif j < 3 and hs % 4 == 1: c0 = c0.lerp(lin(0xb0aca0), 0.3)       # pale grey lichen
+			elif j >= 4: c0 = c0.darkened(0.25).lerp(lin(0x3a4a26), 0.3)       # moss low down
+			B.face([a, b, c, d], nrm, City.finish(c0, "stone"))
+
 # ---------- squares ----------
 ## A market stall: a table of produce under a pitched canvas on four poles, crates stacked by it.
 static func stall(B: GeoBuilder, p: Vector3, yaw: float, r: R, canvas: Color, G: GeoBuilder = null) -> void:

@@ -578,6 +578,7 @@ func _details() -> void:
 	_furnish(B, G)
 	Props.commit(B, root, G)
 	_direction_signs()
+	print("  %s: %d clumps of wild flowers on the verges" % [root.name, Meadow.verges(self)])
 
 ## Blue direction signs near both ends of the country roads: the place at the other end and how
 ## far it is, as you set off down the road.

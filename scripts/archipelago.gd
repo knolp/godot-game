@@ -438,6 +438,7 @@ func build() -> void:
 			"rock": _rock_isle(isl)
 		_nature(isl)
 		_end()
+	_wildflowers()
 	_begin("ferry jetties", Rect2(X0, Z0, X1 - X0, Z1 - Z0))
 	for s in stops: _ferry_jetty(s)
 	_sea_marks()
@@ -448,6 +449,28 @@ func build() -> void:
 	places.append(["Rödholmen", 1985.0, 380.0, 150.0, "Red cabins"])
 	places.append(["Fyrskär", 2450.0, 150.0, 70.0, "Lighthouse"])
 	print("  archipelago built %d ms: %d islands, %d chunks" % [Time.get_ticks_msec() - t0, islands.size(), chunks.size()])
+
+## Lupins, cow parsley and buttercups along the island roads (not in the old town's streets).
+func _wildflowers() -> void:
+	var paved := {}
+	for rd in _roads + _paths:
+		var a: Vector2 = rd[0]
+		var b: Vector2 = rd[1]
+		var hw: float = rd[2] + 0.8
+		var n := maxi(1, int(a.distance_to(b) / 1.0))
+		for k in n + 1:
+			var c := a.lerp(b, float(k) / n)
+			for i in range(floori((c.x - hw) / 2.0), floori((c.x + hw) / 2.0) + 1):
+				for j in range(floori((c.y - hw) / 2.0), floori((c.y + hw) / 2.0) + 1):
+					paved[Vector2i(i, j)] = true
+	var ok := func(q: Vector2) -> bool:
+		if paved.has(Vector2i(floori(q.x / 2.0), floori(q.y / 2.0))): return false
+		var isl := island_at(q.x, q.y)
+		if isl.is_empty() or isl.kind == "oldtown": return false
+		var gy := terrain(q.x, q.y)
+		if gy < 1.3 or deck(q.x, q.y) > -50.0: return false
+		return not col.hits(q.x, q.y, gy + 0.5, 0.4)
+	print("  archipelago: %d clumps of wild flowers" % Meadow.along(_paths, ok, Callable(self, "terrain"), root))
 
 func _begin(name: String, rect: Rect2) -> void:
 	cur = Node3D.new()
