@@ -25,6 +25,11 @@ static func set_night(n: float) -> void:
 	for m in lit_mats: m.set_shader_parameter("night", n)
 	if pool_mat: pool_mat.albedo_color = Color(1, 1, 1, n * 0.9)
 
+## A pool of light on the ground round p at night (radius r).
+static func _pool(p: Vector3, r: float, lift := 0.3) -> void:
+	var y := p.y + lift
+	POOLS.quad(Vector3(p.x - r, y, p.z + r), Vector3(p.x + r, y, p.z + r), Vector3(p.x + r, y, p.z - r), Vector3(p.x - r, y, p.z - r), Vector3.UP, 0, 0, 1, 1, Color.WHITE)
+
 ## The light pools, as one mesh (call once at the end).
 static func finish_pools(root: Node3D) -> void:
 	if POOLS.p.is_empty(): return
@@ -645,6 +650,164 @@ static func boulder(B: GeoBuilder, p: Vector3, r: float, seed: int) -> void:
 			elif j < 3 and hs % 4 == 1: c0 = c0.lerp(lin(0xb0aca0), 0.3)       # pale grey lichen
 			elif j >= 4: c0 = c0.darkened(0.25).lerp(lin(0x3a4a26), 0.3)       # moss low down
 			B.face([a, b, c, d], nrm, City.finish(c0, "stone"))
+
+# ---------- Finnish Lapland ----------
+## A reindeer (poro): grey-brown with a pale neck and belly, antlers branching up and forward.
+## grazing lowers the head to dig in the snow.
+static func reindeer(B: GeoBuilder, p: Vector3, yaw: float, seed: int, grazing := false) -> void:
+	var r := R.new(seed)
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var coat: Color = r.pick([lin(0x6a5a4a), lin(0x5a4c40), lin(0x7a6a58), lin(0x8a8278), lin(0x4a3e34)])
+	var pale := lin(0xd8d0c4)
+	var k := 0.85 + r.f() * 0.25
+	var body := p + Vector3(0, 0.95 * k, 0)
+	_obox(B, body, f * 0.62 * k, s * 0.22 * k, 0.24 * k, coat)
+	_obox(B, body - Vector3(0, 0.2 * k, 0), f * 0.5 * k, s * 0.2 * k, 0.06 * k, pale)       # belly
+	for e: Vector2 in [Vector2(0.48, 1), Vector2(0.48, -1), Vector2(-0.48, 1), Vector2(-0.48, -1)]:
+		var lp := p + f * e.x * k + s * e.y * 0.14 * k
+		bar(B, lp, lp + Vector3(0, 0.98 * k, 0), 0.045 * k, coat.darkened(0.2))
+		B.box(lp.x - 0.05, lp.y, lp.z - 0.05, lp.x + 0.05, lp.y + 0.12, lp.z + 0.05, pale)
+	# the neck and head, up or down to the snow
+	var neck0 := body + f * 0.55 * k + Vector3(0, 0.12 * k, 0)
+	var head := neck0 + (f * 0.45 + Vector3(0, -0.85, 0)) * k if grazing else neck0 + (f * 0.25 + Vector3(0, 0.42, 0)) * k
+	bar(B, neck0, head, 0.12 * k, pale)
+	var hd := (f * 0.25 + Vector3(0, -0.2 if grazing else -0.05, 0)).normalized()
+	bar(B, head, head + hd * 0.32 * k, 0.07 * k, coat)
+	B.box(head.x + hd.x * 0.3 * k - 0.04, head.y + hd.y * 0.3 * k - 0.04, head.z + hd.z * 0.3 * k - 0.04,
+		head.x + hd.x * 0.3 * k + 0.04, head.y + hd.y * 0.3 * k + 0.02, head.z + hd.z * 0.3 * k + 0.04, lin(0x2a2420))
+	# antlers: two beams sweeping back and up, with tines
+	var ant := lin(0xb8a888)
+	var big := 0.6 + r.f() * 0.6
+	for e: float in [-1.0, 1.0]:
+		var a0 := head + Vector3(0, 0.08, 0) + s * e * 0.06
+		var a1 := a0 + (s * e * 0.2 - f * 0.25 + Vector3(0, 0.45, 0)) * big
+		var a2 := a1 + (s * e * 0.1 + f * 0.15 + Vector3(0, 0.35, 0)) * big
+		bar(B, a0, a1, 0.018, ant)
+		bar(B, a1, a2, 0.015, ant)
+		bar(B, a1, a1 + (f * 0.22 + Vector3(0, 0.12, 0)) * big, 0.012, ant)
+		bar(B, a2, a2 + (f * 0.15 + s * e * 0.08 + Vector3(0, 0.1, 0)) * big, 0.011, ant)
+		bar(B, a0 + (a1 - a0) * 0.3, a0 + (a1 - a0) * 0.3 + (f * 0.2 + Vector3(0, 0.05, 0)) * big, 0.012, ant)
+	# a tuft of a tail
+	var tl := body - f * 0.62 * k + Vector3(0, 0.1, 0)
+	B.box(tl.x - 0.05, tl.y - 0.1, tl.z - 0.05, tl.x + 0.05, tl.y + 0.05, tl.z + 0.05, pale)
+
+## A kota: the Lappish hut, a cone of split logs round a smoke hole, a low door, snow banked at its
+## foot. Returns where the smoke comes out.
+static func kota(B: GeoBuilder, p: Vector3, yaw: float, r: float) -> Vector3:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var h := r * 1.5
+	var n := 14
+	var top := p + Vector3(0, h, 0)
+	var wood := lin(0x6a5038)
+	for k in n:
+		var a0 := TAU * k / n + yaw
+		var a1 := TAU * (k + 1) / n + yaw
+		var e0 := p + Vector3(cos(a0) * r, 0, sin(a0) * r)
+		var e1 := p + Vector3(cos(a1) * r, 0, sin(a1) * r)
+		var t0 := p + Vector3(cos(a0) * 0.35, h * 0.92, sin(a0) * 0.35)
+		var t1 := p + Vector3(cos(a1) * 0.35, h * 0.92, sin(a1) * 0.35)
+		var nrm := Vector3(cos((a0 + a1) * 0.5), 0.55, sin((a0 + a1) * 0.5)).normalized()
+		B.face([e0, e1, t1, t0], nrm, City.finish(wood.darkened(0.08 * (k % 3)), "boards"))
+		B.face([e1, e0, t0, t1], -nrm, lin(0x2a2018))
+		# snow banked at the foot, and lying on the lower boards
+		var s0 := e0.lerp(t0, 0.18)
+		var s1 := e1.lerp(t1, 0.18)
+		B.face([e0 + nrm * 0.05, e1 + nrm * 0.05, s1 + nrm * 0.05, s0 + nrm * 0.05], nrm, lin(0xe8eef2))
+		# the poles sticking out at the top
+		bar(B, t0, top + (t0 - p - Vector3(0, h * 0.92, 0)) * 0.6 + Vector3(0, 0.3, 0), 0.04, wood.darkened(0.3))
+	# the door: a dark low opening framed in logs
+	var d := p + f * r * 0.98
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	B.face([d - s * 0.45, d + s * 0.45, d + s * 0.4 + Vector3(0, 1.55, 0) - f * 0.35, d - s * 0.4 + Vector3(0, 1.55, 0) - f * 0.35], f, lin(0x1a1410))
+	return top + Vector3(0, 0.2, 0)
+
+## A laavu: an open lean-to shelter of logs facing a fire ring, a bench of logs inside, firewood
+## stacked at the side; the fire itself glows in G. Returns the fire's spot (for smoke).
+static func laavu(B: GeoBuilder, G: GeoBuilder, p: Vector3, yaw: float) -> Vector3:
+	var f := Vector3(sin(yaw), 0, cos(yaw))       # the open side faces f
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var wood := lin(0x7a5a3e)
+	var hw := 2.2
+	# the back wall, sloping roof up to the front beam, and the two triangle sides
+	var back_lo := p - f * 1.4
+	var front_hi := p + f * 0.9 + Vector3(0, 2.3, 0)
+	var back_hi := back_lo + Vector3(0, 0.9, 0)
+	for k in 7:
+		var y := 0.13 * k
+		lying(B, back_lo + Vector3(0, y + 0.07, 0), s, 0.07, hw * 2.0, wood.darkened(0.06 * (k % 2)), lin(0xb89a70), 6)
+	var roof := City.finish(lin(0x5a4636), "boards")
+	B.face([back_hi - s * hw, back_hi + s * hw, front_hi + s * hw, front_hi - s * hw], (f * 0.6 + Vector3.UP).normalized(), roof)
+	B.face([back_hi + s * hw, back_hi - s * hw, front_hi - s * hw, front_hi + s * hw], -(f * 0.6 + Vector3.UP).normalized(), wood.darkened(0.3))
+	var snow := lin(0xe8eef2)
+	B.face([back_hi - s * hw + Vector3(0, 0.08, 0), back_hi + s * hw + Vector3(0, 0.08, 0), front_hi + s * hw + Vector3(0, 0.08, 0), front_hi - s * hw + Vector3(0, 0.08, 0)], (f * 0.6 + Vector3.UP).normalized(), snow)
+	for e: float in [-1.0, 1.0]:
+		var sp := s * e * hw
+		B.face([back_lo + sp, p + f * 0.9 + sp, front_hi + sp, back_hi + sp], s * e, City.finish(wood, "boards"))
+		B.face([p + f * 0.9 + sp, back_lo + sp, back_hi + sp, front_hi + sp], -s * e, wood.darkened(0.3))
+		bar(B, p + f * 0.9 + sp, front_hi + sp, 0.08, wood.darkened(0.15))
+	lying(B, p - f * 0.6 + Vector3(0, 0.32, 0), s, 0.16, hw * 1.7, wood, lin(0xb89a70), 8)   # the log bench
+	# the fire ring of stones in front, logs in a tent, the glowing embers and flames
+	var fp := p + f * 2.6
+	for k in 9:
+		var a := TAU * k / 9
+		var q := fp + Vector3(cos(a) * 0.62, 0, sin(a) * 0.62)
+		B.box(q.x - 0.13, q.y - 0.05, q.z - 0.13, q.x + 0.13, q.y + 0.16, q.z + 0.13, lin(0x6a6866).darkened(0.1 * (k % 3)))
+	for k in 5:
+		var a := TAU * k / 5
+		bar(B, fp + Vector3(cos(a) * 0.4, 0.02, sin(a) * 0.4), fp + Vector3(0, 0.6, 0), 0.05, lin(0x3a2a1e))
+	G.box(fp.x - 0.3, fp.y, fp.z - 0.3, fp.x + 0.3, fp.y + 0.1, fp.z + 0.3, Color(lin(0xff5a10), 0.5))
+	_pool(fp, 4.5, 0.9)
+	for k in 4:
+		var a := TAU * k / 4 + 0.3
+		var fl := fp + Vector3(cos(a) * 0.12, 0.08, sin(a) * 0.12)
+		G.face([fl - s * 0.12, fl + s * 0.12, fl + Vector3(0, 0.55 - 0.1 * k, 0)], f, Color(lin([0xffa020, 0xff7a10, 0xffc040, 0xff6010][k]), 0.5))
+		G.face([fl + s * 0.12, fl - s * 0.12, fl + Vector3(0, 0.55 - 0.1 * k, 0)], -f, Color(lin([0xffa020, 0xff7a10, 0xffc040, 0xff6010][k]), 0.5))
+	# a stack of firewood at the side, and a chopping block with the axe in it
+	var wp := p + s * (hw + 0.7) - f * 0.6
+	for k in 4:
+		for j in 4 - k:
+			lying(B, wp + Vector3(0, 0.12 + k * 0.22, 0) + f * (j - (3 - k) * 0.5) * 0.24, s, 0.11, 0.9, lin(0x8a6a4a), lin(0xd8c090), 6)
+	var cb := p + s * (hw + 0.9) + f * 1.6
+	cyl(B, cb, 0.25, 0.5, lin(0x7a5a3e), 8)
+	bar(B, cb + Vector3(0.05, 0.5, 0), cb + Vector3(0.25, 1.0, 0.1), 0.025, lin(0x8a6a4a))
+	return fp + Vector3(0, 0.6, 0)
+
+## A glass igloo (lasi-iglu) for watching the northern lights from bed: a white-framed dome of
+## glass with a small timber entrance, snow heaped round the foot. The glass is drawn in G, lit
+## warm from inside at night.
+static func glass_igloo(B: GeoBuilder, G: GeoBuilder, p: Vector3, yaw: float, r: float) -> void:
+	var f := Vector3(sin(yaw), 0, cos(yaw))
+	var s := Vector3(cos(yaw), 0, -sin(yaw))
+	var ns := 12
+	var nr := 4
+	var frame := lin(0xf0f0ee)
+	var glass := Color(lin(0x1a2a38), 1.0)
+	var pt := func(i: int, j: int) -> Vector3:
+		var th := PI * 0.5 * float(j) / nr
+		var ph := TAU * float(i) / ns + yaw
+		return p + Vector3(cos(ph) * cos(th) * r, sin(th) * r * 0.9 + 0.35, sin(ph) * cos(th) * r)
+	for j in nr:
+		for i in ns:
+			var a: Vector3 = pt.call(i, j)
+			var b: Vector3 = pt.call(i + 1, j)
+			var c: Vector3 = pt.call(i + 1, j + 1)
+			var d: Vector3 = pt.call(i, j + 1)
+			var nrm := ((a + b + c + d) * 0.25 - p).normalized()
+			if j == nr - 1:
+				G.face([a, b, c], nrm, glass)
+			else:
+				G.face([a, b, c, d], nrm, glass)
+			bar(B, a, b, 0.035, frame)
+			bar(B, a, d, 0.035, frame)
+	_pool(p, r + 3.5)
+	# the snowy base ring and the entrance porch
+	ring(B, p + Vector3(0, 0.15, 0), Vector3(1, 0, 0), Vector3(0, 0, 1), r + 0.1, 0.35, lin(0xe8eef2), 16)
+	var e := p + f * (r + 0.4)
+	_obox(B, e, s * 0.7, f * 0.6, 2.1, City.finish(lin(0x4a3a2c), "boards"))
+	_obox(B, e + Vector3(0, 2.1, 0), s * 0.85, f * 0.75, 0.15, lin(0xe8eef2))
+	G.box(e.x + f.x * 0.6 - 0.35, e.y + 0.0, e.z + f.z * 0.6 - 0.35, e.x + f.x * 0.62 + 0.35, e.y + 1.9, e.z + f.z * 0.62 + 0.35, Color(lin(0x2a2018), 0.0))
+	G.box(e.x + f.x * 0.65 + s.x * 0.5 - 0.08, e.y + 1.9, e.z + f.z * 0.65 + s.z * 0.5 - 0.08, e.x + f.x * 0.65 + s.x * 0.5 + 0.08, e.y + 2.06, e.z + f.z * 0.65 + s.z * 0.5 + 0.08, Color(lin(0xffd890), 0.5))
 
 # ---------- squares ----------
 ## A market stall: a table of produce under a pitched canvas on four poles, crates stacked by it.

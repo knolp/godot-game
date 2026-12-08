@@ -20,7 +20,9 @@ vec3 rot_x(vec3 v, vec3 pivot, float a) {
 void vertex() {
 	part = floor(COLOR.r * 16.0 + 0.5);
 	look = INSTANCE_CUSTOM;
-	float t = TIME * (4.0 + look.w * 5.0) + look.x * 6.2832;
+	float t = TIME * (4.0 + min(look.w, 2.2) * 5.0) + look.x * 6.2832;
+	// sled dogs (z = 1) run in harness, not on a lead
+	if (part == 6.0 && look.z > 0.5) VERTEX = vec3(0.0);
 	float sw = sin(t) * 0.5;
 	// a trot: diagonal pairs of legs together
 	if (part == 1.0 || part == 4.0) VERTEX = rot_x(VERTEX, vec3(0.0, 0.28, VERTEX.z > 0.0 ? 0.18 : -0.22), sw);

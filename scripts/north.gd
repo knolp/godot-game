@@ -59,6 +59,7 @@ var cessna_spot := Transform3D()
 var jet_spawn := Transform3D()
 var places: Array = []    # [name, x, z, radius]
 var ski_loop := PackedVector2Array()   # the ski track (latu) round the lake ice, for the skiers
+var sled_loop := PackedVector2Array()  # where the husky teams run, further in on the ice
 
 var P := GeoBuilder.new()      # plain surfaces (city shader, wear pattern)
 var WALL := GeoBuilder.new()   # house walls (no wear)
@@ -181,6 +182,7 @@ func build() -> void:
 		cur = root
 		town.build(self, col)
 		for p in town.places: places.append(p)
+	_lapland()
 	_forest()
 	_furnish()
 	window_mat = ShaderMaterial.new()
@@ -1236,6 +1238,182 @@ func _birch_mesh() -> ArrayMesh:
 	st.generate_normals()
 	return st.commit()
 
+# ---------- Lapland ----------
+## Is the ground round q (radius rad) free, snowy, dry land and fairly level?
+func _free_at(q: Vector2, rad: float, max_rise := 1.5) -> bool:
+	if not contains(q.x, q.y) or World.winter(q.x, q.y) < 0.6: return false
+	if town and town.inside(q.x, q.y, rad + 10.0): return false
+	var gy := terrain(q.x, q.y)
+	if gy < 2.8: return false
+	for k in 13:
+		var o := q if k == 0 else q + Vector2.from_angle(TAU * k / 12.0) * rad * (1.0 if k % 2 else 0.55)
+		if mask_at(o.x, o.y) & (M_ROAD | M_PAD | M_ICE | M_CLEAR) or lake_q(o.x, o.y) < 1.25: return false
+		if absf(terrain(o.x, o.y) - gy) > max_rise: return false
+		if col.hits(o.x, o.y, terrain(o.x, o.y) + 0.5, 2.0): return false
+	return true
+
+## The Lapland postcards: a camp on the far shore of Kuusijärvi with a kota, a laavu round a fire
+## and reindeer; a village of glass igloos on a hillside for watching the northern lights; and
+## a loop out on the ice where the husky teams run. Placed before the forest, which keeps off them.
+func _lapland() -> void:
+	var G := WIN
+	# --- the camp, round the lake from the sauna
+	var ang0 := atan2((-1035.0 - LAKE.y) / LB, (-150.0 - LAKE.x) / LA) + 0.35 + PI
+	var camp := Vector2.INF
+	for k in 40:
+		var ang := ang0 + (k / 2) * 0.07 * (1 if k % 2 else -1)
+		for ra: float in [1.42, 1.55, 1.7]:
+			var q := Vector2(LAKE.x + cos(ang) * LA * ra, LAKE.y + sin(ang) * LB * ra)
+			if _free_at(q, 18.0, 2.0):
+				camp = q
+				break
+		if camp != Vector2.INF: break
+	if camp != Vector2.INF:
+		_stamp(camp.x, camp.y, 30.0, M_CLEAR)
+		var to_lake := (LAKE - camp).normalized()
+		var side := Vector2(-to_lake.y, to_lake.x)
+		var yaw := atan2(to_lake.x, to_lake.y)
+		# the laavu faces the lake, its fire in front
+		var lp := camp + to_lake * 3.0
+		var ly := terrain(lp.x, lp.y)
+		var fire := Props.laavu(P, G, Vector3(lp.x, ly, lp.y), yaw)
+		_smoke(fire + Vector3(0, 0.4, 0))
+		col.add_box(lp.x - 2.6, lp.y - 2.6, lp.x + 2.6, lp.y + 2.6, ly - 1.0, ly + 2.4)
+		# the kota to one side
+		var kp := camp + side * 9.0 - to_lake * 2.0
+		var ky := terrain(kp.x, kp.y) - 0.1
+		var top := Props.kota(P, Vector3(kp.x, ky, kp.y), yaw + 0.6, 2.6)
+		_smoke(top)
+		col.add_circle(kp.x, kp.y, 2.6, ky - 1.0, ky + 4.0)
+		# a reindeer pen (a ring of poles and rails) on the other side, the herd inside and out
+		var rp := camp - side * 13.0 - to_lake * 4.0
+		var ry := terrain(rp.x, rp.y)
+		for k in 24:
+			var a0 := TAU * k / 24
+			var a1 := TAU * (k + 1) / 24
+			var q0 := rp + Vector2.from_angle(a0) * 8.0
+			var q1 := rp + Vector2.from_angle(a1) * 8.0
+			var y0 := terrain(q0.x, q0.y)
+			var y1 := terrain(q1.x, q1.y)
+			Props.bar(P, Vector3(q0.x, y0 - 0.2, q0.y), Vector3(q0.x, y0 + 1.4, q0.y), 0.05, _c(0x6a5a48))
+			if k % 6 != 0:
+				for h: float in [0.6, 1.2]:
+					Props.bar(P, Vector3(q0.x, y0 + h, q0.y), Vector3(q1.x, y1 + h, q1.y), 0.035, _c(0x7a6a58))
+			col.add_circle(q0.x, q0.y, 0.4, y0 - 1.0, y0 + 1.5)
+		for k in 9:
+			var hs := absi(hash(Vector3i(int(camp.x), int(camp.y), k)))
+			var a := float(hs % 628) / 100.0
+			var d := (2.0 + float((hs / 628) % 50) / 10.0) if k < 7 else 11.0 + float((hs / 628) % 60) / 10.0
+			var q := rp + Vector2.from_angle(a) * d
+			Props.reindeer(P, Vector3(q.x, terrain(q.x, q.y), q.y), float((hs / 7) % 628) / 100.0, hs, hs % 3 == 0)
+			col.add_circle(q.x, q.y, 0.7, terrain(q.x, q.y), terrain(q.x, q.y) + 1.6)
+		places.append(["Laavu", camp.x, camp.y, 35.0, "Kuusijärvi lake"])
+		print("  lapland camp at (%d, %d)" % [camp.x, camp.y])
+	# --- glass igloos on a slope in sight of the open sky, a short way out of the village
+	var best := Vector2.INF
+	var best_h := -1.0
+	for k in 72:
+		var q := TOWN + Vector2.from_angle(TAU * k / 72.0) * (260.0 + (k % 4) * 60.0)
+		if not _free_at(q, 30.0, 5.0): continue
+		var h := terrain(q.x, q.y)
+		if h > best_h:
+			best_h = h
+			best = q
+	if best != Vector2.INF:
+		_stamp(best.x, best.y, 40.0, M_CLEAR)
+		# the igloos face downhill, in two staggered rows
+		var gx := terrain(best.x + 4.0, best.y) - terrain(best.x - 4.0, best.y)
+		var gz := terrain(best.x, best.y + 4.0) - terrain(best.x, best.y - 4.0)
+		var down := -Vector2(gx, gz).normalized() if Vector2(gx, gz).length() > 0.05 else (TOWN - best).normalized()
+		var along := Vector2(-down.y, down.x)
+		var yaw := atan2(down.x, down.y)
+		var n := 0
+		for row in 2:
+			for i in 4:
+				var q := best + along * ((i - 1.5) * 10.0 + row * 5.0) + down * (row * 11.0 - 5.0)
+				var gy := terrain(q.x, q.y)
+				Props.glass_igloo(P, G, Vector3(q.x, gy - 0.1, q.y), yaw, 2.4)
+				col.add_circle(q.x, q.y, 2.6, gy - 1.0, gy + 2.8)
+				n += 1
+		# a path of lanterns down to them and a reception cabin
+		var cp := best - down * 22.0
+		var cy := terrain(cp.x, cp.y)
+		if _free_at(cp, 6.0, 3.0):
+			_stamp(cp.x, cp.y, 9.0, M_CLEAR)
+			_cabin(cp.x, cp.y, 4.0, 3.0, 2.8, _c(0x6a4a34), cy, true)
+		places.append(["Lasi-iglut", best.x, best.y, 35.0, "Kuusijärvi"])
+		print("  %d glass igloos at (%d, %d)" % [n, best.x, best.y])
+	# --- the husky track on the ice
+	for k in 61:
+		var a := TAU * k / 60.0
+		var ra := 0.4 + 0.05 * sin(a * 3.0 + 1.0)
+		sled_loop.append(Vector2(LAKE.x + cos(a) * LA * ra, LAKE.y + sin(a) * LB * ra))
+	for k in 60:
+		var a := sled_loop[k]
+		var b := sled_loop[k + 1]
+		var nn := (b - a).normalized()
+		_strip_to(P, a, b, Vector2(-nn.y, nn.x), 1.3, ICE_Y + 0.035, _c(0xd0dae2))
+
+## A spruce buried in crown snow (tykky): a leaning column of lumpy white heaps, the odd dark
+## green branch tip showing, a bent white top. Drawn up close and far (it is cheap).
+func _tykky_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var snow := _c(0xeef3f6)
+	var shade := _c(0xc8d4de)
+	var green := _c(0x2e4a36)
+	var rr := Rng.new(77)
+	var lean := Vector3(0.25, 0, 0.1)
+	var n := 7
+	for k in n:
+		var t := float(k) / (n - 1)
+		var y := 0.6 + t * 7.4
+		var c := Vector3(0, y, 0) + lean * t * t * 2.0 + Vector3(rr.next() - 0.5, 0, rr.next() - 0.5) * 0.35
+		var r := lerpf(1.9, 0.45, t) * (0.85 + rr.next() * 0.3)
+		var hgt := lerpf(1.6, 1.0, t)
+		_blob(st, c, Vector3(r, hgt, r * (0.85 + rr.next() * 0.3)), snow, shade, rr)
+		# a few heaps bulging out from the column
+		for j in 2:
+			var a := rr.next() * TAU
+			var o := c + Vector3(cos(a), (rr.next() - 0.3) * 0.5, sin(a)) * r * 0.8
+			_blob(st, o, Vector3(r, hgt, r) * (0.45 + rr.next() * 0.2), snow, shade, rr)
+	# the bent top, like a hood
+	_blob(st, Vector3(0, 8.6, 0) + lean * 2.2, Vector3(0.35, 0.8, 0.35), snow, shade, rr)
+	_blob(st, Vector3(0, 9.0, 0) + lean * 2.8 + Vector3(0.3, 0, 0), Vector3(0.3, 0.35, 0.3), snow, shade, rr)
+	# dark branch tips peeking out
+	for k in 6:
+		var a := rr.next() * TAU
+		var y := 1.0 + rr.next() * 6.0
+		var r := lerpf(1.95, 0.6, (y - 1.0) / 6.0)
+		var q := Vector3(cos(a) * r, y, sin(a) * r) + lean * pow((y - 0.6) / 7.4, 2.0) * 2.0
+		_blob(st, q, Vector3(0.22, 0.12, 0.22), green, green, rr)
+	st.generate_normals()
+	return st.commit()
+
+## A lumpy ellipsoid: 8 round, 4 up, its top lit, its underside in shade.
+func _blob(st: SurfaceTool, c: Vector3, rad: Vector3, top: Color, under: Color, rr: Rng) -> void:
+	var ns := 8
+	var nr := 4
+	var pts := []
+	for j in nr + 1:
+		var row := []
+		for i in ns:
+			var th := PI * float(j) / nr
+			var ph := TAU * float(i) / ns
+			var w := 1.0 + (rr.next() - 0.5) * 0.25
+			row.append(c + Vector3(cos(ph) * sin(th) * rad.x * w, cos(th) * rad.y * w, sin(ph) * sin(th) * rad.z * w))
+		pts.append(row)
+	for j in nr:
+		for i in ns:
+			var a: Vector3 = pts[j][i]
+			var b: Vector3 = pts[j][(i + 1) % ns]
+			var cc: Vector3 = pts[j + 1][(i + 1) % ns]
+			var d: Vector3 = pts[j + 1][i]
+			var col: Color = top.lerp(under, float(j) / nr)
+			for v in [a, cc, b, a, d, cc]:
+				st.set_color(col)
+				st.add_vertex(v)
+
 ## Low versions for the distance: one cone each.
 func spruce_far() -> ArrayMesh:
 	if Archipelago.FLORA_ON: return Flora.far("snow_spruce")
@@ -1271,7 +1449,11 @@ func _forest() -> void:
 	var cnx := int(ceil((TX1 - TX0) / CH))
 	var cnz := int(ceil((TZ1 - TZ0) / CH))
 	var chunks := []
-	for i in cnx * cnz: chunks.append([[], []])
+	for i in cnx * cnz: chunks.append([[], [], []])
+	var tykky := _tykky_mesh()
+	var tmat := StandardMaterial3D.new()
+	tmat.vertex_color_use_as_albedo = true
+	tmat.roughness = 0.9
 	var step := 9.0
 	var count := 0
 	var z := TZ0 + 20
@@ -1308,7 +1490,14 @@ func _forest() -> void:
 				var is_birch := R.next() < 0.22 + 0.3 * (1 - dens) + 0.3 * World.tundra(px, pz)
 				var s := 0.7 + R.next() * 0.75
 				var xf := Transform3D(Basis(Vector3.UP, R.next() * TAU).scaled(Vector3(s, s * (0.85 + R.next() * 0.4), s)), Vector3(px, h - 0.3, pz))
-				chunks[cj * cnx + ci][1 if is_birch else 0].append(xf)
+				# up on the hilltops (vaarat) and towards the fells the spruces are buried in crown
+				# snow (tykky): white, lumpy, leaning figures
+				var kind := 1 if is_birch else 0
+				if not is_birch and (h > 27.0 or World.tundra(px, pz) > 0.1):
+					var hh := absi(hash(Vector2i(int(px * 10.0), int(pz * 10.0))))
+					if hh % 5 < 3 + int(h > 33.0): kind = 2
+
+				chunks[cj * cnx + ci][kind].append(xf)
 				col.add_circle(px, pz, 0.35 * s, h - 1, h + 9 * s)
 				count += 1
 		z += step
@@ -1333,18 +1522,26 @@ func _forest() -> void:
 				chunks[cj * cnx + ci][1 if bare else 0].append(xf)
 			col.add_circle(px, pz, 0.35 * s, h - 1, h + 9 * s)
 			count += 1
+	var nt := 0
 	for c in chunks:
-		for kind in 2:
+		nt += c[2].size()
+		for kind in 3:
 			var list: Array = c[kind]
 			if list.is_empty(): continue
 			for lod in 2:
+				if kind == 2 and lod == 1: continue
 				var mm := MultiMesh.new()
 				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = (birch if kind == 1 else spruce) if lod == 0 else (birch_lo if kind == 1 else spruce_lo)
+				mm.mesh = tykky if kind == 2 else ((birch if kind == 1 else spruce) if lod == 0 else (birch_lo if kind == 1 else spruce_lo))
 				mm.instance_count = list.size()
 				for i in list.size(): mm.set_instance_transform(i, list[i])
 				var mi := MultiMeshInstance3D.new()
 				mi.multimesh = mm
+				if kind == 2:
+					mi.material_override = tmat
+					City.vis(mi, 1500.0)
+					root.add_child(mi)
+					continue
 				if not Archipelago.FLORA_ON: mi.material_override = mat
 				if lod == 0:
 					City.vis(mi, Flora.LOD_DIST + 200.0)
@@ -1352,7 +1549,7 @@ func _forest() -> void:
 					City.vis(mi, 1500.0)
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				root.add_child(mi)
-	print("  north forest: %d trees" % count)
+	print("  north forest: %d trees, %d of them under tykky snow" % [count, nt])
 
 ## The summer trees go in once the archipelago (whose planter draws them) exists.
 func plant_summer(arch: Archipelago) -> void:

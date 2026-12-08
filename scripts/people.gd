@@ -29,6 +29,7 @@ var sit_n := 0                  # instances at the start of mm / mm_w that are s
 var sit_nw := 0
 var dog_mm: MultiMesh
 var ski_mm: MultiMesh
+var sleds: Array = []           # husky teams on Kuusijärvi's ice: {node, r, s, v}
 var boats: Array = []           # [{node, r (route), s, v, off}] small boats going up and down Fyrisån
 var refresh := 0.0
 var cam_pos := Vector3.INF
@@ -81,6 +82,7 @@ func setup() -> void:
 	ski_mm.visible_instance_count = 0
 	var smi := MultiMeshInstance3D.new(); smi.multimesh = ski_mm; smi.material_override = bmat; add_child(smi)
 	_river_boats(bmat)
+	_husky_teams(bmat)
 	print("people: %d routes, %d seats, %d boats" % [routes.size(), Props.SEATS.size(), boats.size()])
 
 func _mm(mesh: Mesh, count := MAX) -> MultiMesh:
@@ -91,6 +93,42 @@ func _mm(mesh: Mesh, count := MAX) -> MultiMesh:
 	m.instance_count = count
 	m.visible_instance_count = 0
 	return m
+
+## Husky teams running round the track on Kuusijärvi's ice.
+func _husky_teams(m: Material) -> void:
+	if City.north == null or City.north.sled_loop.size() < 3: return
+	var pts := PackedVector3Array()
+	var cum := PackedFloat32Array()
+	var acc := 0.0
+	var loop: PackedVector2Array = City.north.sled_loop
+	for k in loop.size():
+		if k > 0: acc += loop[k].distance_to(loop[k - 1])
+		pts.append(Vector3(loop[k].x, 2.27, loop[k].y))
+		cum.append(acc)
+	var r := {"pts": pts, "cum": cum, "len": acc}
+	var B := GeoBuilder.new()
+	var wood := City.col(0x8a6a48)
+	var red := City.col(0xa82a22)
+	# the sled: runners curving up at the front, a slatted bed with a red sled bag, the handlebar
+	for e: float in [-0.3, 0.3]:
+		B.box(e - 0.03, 0.0, -1.2, e + 0.03, 0.05, 0.5, City.col(0x2a2a2c))
+		Props.bar(B, Vector3(e, 0.03, 0.5), Vector3(e, 0.35, 0.75), 0.025, City.col(0x2a2a2c))
+		Props.bar(B, Vector3(e, 0.05, -0.9), Vector3(e, 1.05, -1.05), 0.025, wood)
+	B.box(-0.32, 0.3, -0.8, 0.32, 0.36, 0.6, wood)
+	B.box(-0.28, 0.36, -0.6, 0.28, 0.75, 0.5, red)
+	Props.bar(B, Vector3(-0.32, 1.05, -1.05), Vector3(0.32, 1.05, -1.05), 0.025, wood)
+	# the gangline out to the lead dogs
+	Props.bar(B, Vector3(0, 0.35, 0.75), Vector3(0, 0.4, 3.0 + 2.5 + 0.4), 0.012, City.col(0x1a5aa8))
+	for k in 3:
+		for e: float in [-1.0, 1.0]:
+			Props.bar(B, Vector3(0, 0.4, 3.0 + k * 1.25 - 0.1), Vector3(e * 0.32, 0.42, 3.0 + k * 1.25 - 0.3), 0.01, City.col(0x1a5aa8))
+	var mesh := B.to_mesh()
+	for k in 2:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = m
+		add_child(mi)
+		sleds.append({"node": mi, "r": r, "s": acc * k * 0.5, "v": 4.2 + k * 0.6, "id": k})
 
 ## A few small boats out on Fyrisån in summer, going up and down, keeping to the right.
 func _river_boats(m: Material) -> void:
@@ -289,6 +327,30 @@ func update(dt: float, cp: Vector3) -> void:
 			mm.set_instance_transform(n, xf)
 			mm.set_instance_custom_data(n, w.look)
 			n += 1
+	# the husky teams: six dogs in pairs on the gangline, the sled, the musher on the runners
+	for sl in sleds:
+		var r: Dictionary = sl.r
+		sl.s = fposmod(sl.s + sl.v * dt, r.len)
+		var at := _at(r, sl.s)
+		var sp: Vector3 = at[0]
+		var node: MeshInstance3D = sl.node
+		node.visible = sp.distance_to(cp) < 600.0
+		if not node.visible: continue
+		var dir: Vector3 = at[1]
+		var xf := Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), sp)
+		node.transform = xf
+		for k in 6:
+			var da := _at(r, fposmod(sl.s + 3.0 + float(k / 2) * 1.25, r.len))
+			var dd: Vector3 = da[1]
+			var dxf := Transform3D(Basis(Vector3.UP, atan2(dd.x, dd.z)), da[0]).translated_local(Vector3(0.32 if k % 2 else -0.32, 0, 0))
+			if nd < MAX:
+				dog_mm.set_instance_transform(nd, dxf)
+				dog_mm.set_instance_custom_data(nd, Color(float(k) * 0.17 + sl.s * 0.01, [4, 5, 7, 4, 0, 2][(k + sl.id) % 6] / 8.0 + 0.01, 1.0, 2.2))
+				nd += 1
+		if nw < MAX + SIT_MAX:
+			mm_w.set_instance_transform(nw, xf.translated_local(Vector3(0, 0.12, -1.05)))
+			mm_w.set_instance_custom_data(nw, Color(0.3 + sl.id * 0.2, (3 + 16 * 1) / 256.0 + 0.001, (2 + 8 * (sl.id + 1)) / 64.0 + 0.001, -3.0))
+			nw += 1
 	mm.visible_instance_count = n
 	mm_w.visible_instance_count = nw
 	bike_mm.visible_instance_count = nb

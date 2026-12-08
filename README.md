@@ -593,6 +593,16 @@ The landscape aims at a photo look rather than flat colour:
   - **Red barns** (lador) out in the fields of Småland and Skåne: Falu red boards, white corner
     and barge boards, the big braced double door; **hässjor** of hay drying in Småland meadows;
     and big glacial **flyttblock** with lichen and moss lying in the pastures.
+- **Finnish Lapland** (after the iconic pictures: crown snow, glass igloos, huskies, reindeer):
+  - **Tykky:** up on the hilltops and towards the fells most spruces are buried in crown snow —
+    leaning white columns of lumpy heaps with a branch tip showing here and there.
+  - **The camp on the far shore of Kuusijärvi:** a kota (a cone of split logs, smoke from the top),
+    a laavu (an open lean-to) facing the lake with a log bench and a crackling fire in a ring of
+    stones, firewood and a chopping block, and a reindeer pen with the herd in and around it.
+  - **Glass igloos** (lasi-iglut) on a slope out of the village, two staggered rows facing
+    downhill with a reception cabin: dark glass by day, glowing warm under the northern lights.
+  - **Husky teams** run round a track out on the ice: six dogs in pairs on the gangline, the sled
+    with its red bag, the musher on the runners.
 - Everything is placed from hashes of its own spot, never the regions' shared random streams, so
   none of it moved anything that was already in the world.
 
