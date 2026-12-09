@@ -49,7 +49,86 @@ func setup(c) -> void:
 	_heart()
 	_legend()
 	_hold()
+	_pool()
 	_warp_quad()
+
+# ---------- the pool ----------
+## A round window in the floor in front of the seat, a pool of light rimmed with flesh, showing
+## the ground straight below the hull as an eye under the craft sees it, with the beam's circle
+## drawn on it: the way to find the animals and line them up.
+var pool_vp: SubViewport
+var pool_cam: Camera3D
+var pool_disc: MeshInstance3D
+func _pool() -> void:
+	pool_vp = SubViewport.new()
+	pool_vp.size = Vector2i(384, 384)
+	pool_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(pool_vp)
+	pool_cam = Camera3D.new()
+	pool_cam.fov = 70.0
+	pool_cam.near = 0.5
+	pool_cam.far = 900.0
+	pool_vp.add_child(pool_cam)
+	pool_disc = MeshInstance3D.new()
+	var cm := PlaneMesh.new()
+	cm.size = Vector2(0.84, 0.84)
+	pool_disc.mesh = cm
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded;
+uniform sampler2D view : source_color, filter_linear;
+uniform float reach = 0.2;     // the beam's circle, as a fraction of the view's half-width
+uniform float beam = 0.0;
+uniform float power = 1.0;
+void fragment() {
+	vec2 c = UV - 0.5;
+	float r = length(c) * 2.0;
+	if (r > 1.0) discard;
+	// a little lens bulge, like looking down through water
+	vec2 uv = 0.5 + c * (0.82 + 0.18 * r);
+	vec3 col = texture(view, uv).rgb;
+	col = mix(col, col * vec3(0.7, 1.05, 1.0), 0.25);
+	float ring = smoothstep(0.012, 0.0, abs(r - reach)) * (0.35 + 0.65 * beam);
+	col += vec3(0.4, 1.0, 0.85) * ring;
+	col += vec3(0.4, 1.0, 0.85) * beam * 0.08 * step(r, reach);
+	col = mix(col, vec3(0.1, 0.25, 0.22), smoothstep(0.86, 1.0, r));
+	ALBEDO = col * (0.25 + 0.75 * power);
+}
+"""
+	var pm := ShaderMaterial.new()
+	pm.shader = sh
+	pm.set_shader_parameter("view", pool_vp.get_texture())
+	pool_disc.material_override = pm
+	# (the hull's deck runs through the chamber at about knee height: the pool sits on it)
+	pool_disc.position = Vector3(0, 0.6, -0.55)
+	pool_disc.rotation.x = 0.25
+	add_child(pool_disc)
+	# a lip of flesh round it
+	var lip := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.41; tm.outer_radius = 0.48; tm.rings = 40; tm.ring_segments = 10
+	lip.mesh = tm
+	lip.material_override = skin
+	pool_disc.add_child(lip)
+
+func _show_pool() -> void:
+	var on: bool = active_view and visible
+	pool_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	if not on: return
+	# the eye under the hull, looking straight down, the craft's nose at the top of the pool
+	var cp: Vector3 = craft.global_position
+	var f: Vector3 = craft.global_transform.basis.z
+	f.y = 0.0
+	f = f.normalized()
+	pool_cam.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, f), cp + Vector3(0, 0.1, 0))
+	var alt: float = craft.altitude()
+	var reach := 3.5 + alt * 0.22
+	var half := maxf(alt, 1.0) * tan(deg_to_rad(pool_cam.fov * 0.5))
+	var pm := pool_disc.material_override as ShaderMaterial
+	pm.set_shader_parameter("reach", clampf(reach / half, 0.0, 1.2) if alt < 60.0 else 0.0)
+	pm.set_shader_parameter("beam", 1.0 if craft.beam else 0.0)
+	pm.set_shader_parameter("power", craft.charge)
 
 # ---------- the hold ----------
 ## Eight translucent pods along the right wall, one per animal the hold can take: a pod glows
@@ -216,10 +295,10 @@ func _seat() -> void:
 ## (hold height or settle to the ground), WARP and LIGHT (the beam underneath).
 func _orbs() -> void:
 	var specs := [
-		[Vector3(0.0, 0.62, -0.62), 0x40ffd0, "Awaken / sleep (I)", "POWER", 0.075],
-		[Vector3(-0.42, 0.72, -0.55), 0xffb040, "Settle onto the ground / rise (G)", "LAND", 0.055],
-		[Vector3(0.42, 0.72, -0.55), 0xc060ff, "Warp (X)", "WARP", 0.06],
-		[Vector3(0.26, 0.48, -0.5), 0xe8f8ff, "The beam beneath (L)", "LIGHTS", 0.045],
+		[Vector3(0.0, 0.84, -0.62), 0x40ffd0, "Awaken / sleep (I)", "POWER", 0.075],
+		[Vector3(-0.46, 0.9, -0.55), 0xffb040, "Settle onto the ground / rise (G)", "LAND", 0.055],
+		[Vector3(0.46, 0.9, -0.55), 0xc060ff, "Warp (X)", "WARP", 0.06],
+		[Vector3(0.62, 0.74, -0.3), 0xe8f8ff, "The beam beneath (L)", "LIGHTS", 0.045],
 	]
 	for k in specs.size():
 		var sp: Array = specs[k]
@@ -520,6 +599,7 @@ func release() -> void:
 func update(dt: float) -> void:
 	_t += dt
 	_show_hold()
+	_show_pool()
 	var p: float = craft.charge
 	skin.set_shader_parameter("power", 0.25 + 0.75 * p)
 	film.set_shader_parameter("power", 0.3 + 0.7 * p)
