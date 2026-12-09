@@ -48,7 +48,60 @@ func setup(c) -> void:
 	_eye()
 	_heart()
 	_legend()
+	_hold()
 	_warp_quad()
+
+# ---------- the hold ----------
+## Eight translucent pods along the right wall, one per animal the hold can take: a pod glows
+## and its little shape inside turns slowly once something is in it.
+var pods: Array = []    # [material, shape node]
+func _hold() -> void:
+	for k in craft.HOLD:
+		var a := lerpf(-0.75, 0.55, float(k) / (craft.HOLD - 1))
+		var c := Vector3(1.62 * cos(a) + 0.15, 0.55 + 0.12 * sin(k * 1.7), 1.62 * sin(a))
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.5, 0.9, 0.8, 0.25)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.emission_enabled = true
+		m.emission = Color(0.1, 0.25, 0.22)
+		m.roughness = 0.1
+		var pod := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.11; sm.height = 0.3; sm.radial_segments = 14; sm.rings = 7
+		pod.mesh = sm
+		pod.material_override = m
+		pod.position = c
+		add_child(pod)
+		var stalk := _tendril_stub(c)
+		add_child(stalk)
+		var shape := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.1, 0.055, 0.05)
+		shape.mesh = bm
+		shape.material_override = glow(0xffc0f2)
+		shape.visible = false
+		pod.add_child(shape)
+		pods.append([m, shape])
+
+func _tendril_stub(c: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.015; cm.bottom_radius = 0.04; cm.height = c.y + 0.3; cm.radial_segments = 8; cm.rings = 1
+	mi.mesh = cm
+	mi.material_override = skin
+	mi.position = Vector3(c.x, (c.y - 0.3) * 0.5 - 0.15, c.z)
+	return mi
+
+func _show_hold() -> void:
+	var n: int = craft.cargo_n()
+	for k in pods.size():
+		var m: StandardMaterial3D = pods[k][0]
+		var full := k < n
+		m.emission = Color(0.9, 0.35, 0.8) if full else Color(0.1, 0.25, 0.22)
+		m.albedo_color = Color(0.95, 0.6, 0.9, 0.45) if full else Color(0.5, 0.9, 0.8, 0.22)
+		var sh: MeshInstance3D = pods[k][1]
+		sh.visible = full
+		sh.rotation.y = _t * 0.8 + k
 
 # ---------- the chamber ----------
 ## A lumpy egg of flesh round you, open at the front in a wide curved window (a soap-film membrane
@@ -466,6 +519,7 @@ func release() -> void:
 
 func update(dt: float) -> void:
 	_t += dt
+	_show_hold()
 	var p: float = craft.charge
 	skin.set_shader_parameter("power", 0.25 + 0.75 * p)
 	film.set_shader_parameter("power", 0.3 + 0.7 * p)

@@ -129,6 +129,27 @@ func _ready() -> void:
 	add_child(alien)
 	alien.setup(col, north.alien_spawn)
 	alien.toast.connect(hud.show_toast)
+	alien.delivered.connect(_on_delivered)
+	# the herds the alien craft comes for; the backpack; the fishing rod
+	herds = Herds.new()
+	add_child(herds)
+	herds.setup(col)
+	inv.load_saved()
+	inv_ui = InventoryUI.new()
+	hud.add_child(inv_ui)
+	inv_ui.setup(inv)
+	inv.changed.connect(_inv_changed)
+	fishing = Fishing.new()
+	add_child(fishing)
+	fishing.cam = cam
+	fishing.water_fn = Callable(self, "_water_at")
+	fishing.toast.connect(hud.show_toast)
+	fishing.caught.connect(_on_caught)
+	if south.rod_spot != Vector3.INF:
+		rod_prop = Fishing.prop()
+		add_child(rod_prop)
+		rod_prop.position = south.rod_spot
+		rod_prop.visible = not inv.has("rod")
 	# (the VX-1's flight instruments are on its instrument panel: JetCockpit)
 	speedboat = Boat.new()
 	add_child(speedboat)
@@ -269,6 +290,80 @@ func _dev_args() -> void:
 					print("rallytest: lap %.1f s, top %d km/h, %d bumps" % [t - lap, int(top * 3.6), bumps])
 					break
 		if t >= 240.0: print("rallytest: no lap in 240 s, stuck at (%.0f, %.0f), %d bumps" % [rc.x, rc.z, bumps])
+	if args.has("--abducttest") or args.has("--abductshot"):
+		# hover over a flock on Gotland with the beam on, then take them home and settle
+		var sp := "sheep"
+		var flock := herds.nearest(sp, Vector3(2250, 0, 2150))
+		alien.powered = true; alien.charge = 1.0; alien.landing = false; alien.on_ground = false; alien.beam = true
+		alien.global_position = flock + Vector3(0, 16, 0)
+		player.x = flock.x; player.z = flock.z
+		inv.save_enabled = false
+		var before := herds.count(sp)
+		for f in (75 if args.has("--abductshot") else 900):
+			# drift over the nearest one still on the ground, then hover
+			var tgt := herds.nearest(sp, alien.global_position)
+			if tgt != Vector3.INF:
+				var to := Vector3(tgt.x - alien.global_position.x, 0, tgt.z - alien.global_position.z)
+				alien.global_position += to.limit_length(12.0 / 30.0)
+			alien.fly(1.0 / 30.0)
+			herds.update(1.0 / 30.0, alien, alien.global_position)
+		print("abducttest: %d sheep in view before, %d after; hold %s (%d)" % [before, herds.count(sp), alien.cargo, alien.cargo_n()])
+		if args.has("--abductshot"):
+			_enter_air(alien)
+			chase = true
+			alien.set_cockpit(args.has("--cockpit"), cam)
+			alien.cargo = {"sheep": 3, "cow": 2}
+	if args.has("--abducttest"):
+		alien.bot = {}
+		alien.beam = false
+		alien.global_position = alien.spawn.origin + Vector3(0, 6, 0)
+		alien.vel = Vector3.ZERO
+		alien.toggle_land()
+		for f in 240: alien.fly(1.0 / 30.0)
+		print("abducttest: settled %s at home, hold now %d, delivered %s" % [alien.on_ground, alien.cargo_n(), inv.delivered])
+	if args.has("--fishtest") or args.has("--fishshot"):
+		inv.save_enabled = false
+		fishing.toast.connect(func(m): print("  fishing: ", m))
+		if not inv.has("rod"): inv.add("rod")
+		inv.hold("rod")
+		fishing.set_holding(true)
+		# from the end of Österby's pier out to sea, from a lake shore, on Kuusijärvi's ice, at a fjord
+		var spots := [[south.rod_spot + Vector3(0, 0, 9), 0.0]]
+		var ls: Dictionary = south.lakes[0]
+		spots.append([Vector3(ls.c.x, 0, ls.c.y + ls.rz * 1.18), PI])
+		spots.append([Vector3(NorthLand.LAKE.x, NorthLand.ICE_Y, NorthLand.LAKE.y), 0.0])
+		if args.has("--fishshot"): spots = [spots[0]]
+		for spt in spots:
+			var pp: Vector3 = spt[0]
+			player.x = pp.x; player.z = pp.z; player.y = City.ground_y(pp.x, pp.z); player.yaw = spt[1] + PI; player.pitch = -0.1
+			cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
+			cam.rotation = Vector3(player.pitch, player.yaw, 0)
+			fishing._reset()
+			fishing.press(true)
+			var tt := 0.0
+			var res := ""
+			while tt < 60.0:
+				if fishing.state == Fishing.WAIT: fishing.bite_in = minf(fishing.bite_in, 0.5)
+				if fishing.state == Fishing.BITE and fishing.t > 0.2: fishing.press(true)
+				if fishing.state == Fishing.REEL: fishing.reel_held = fishing.tension < 0.72
+				fishing.update(1.0 / 30.0)
+				tt += 1.0 / 30.0
+				if fishing.state == Fishing.SHOW:
+					res = "%s %.2f kg (%s)" % [fishing.fish.name, fishing.fish.kg, fishing.fish.where]
+					break
+				if fishing.state == Fishing.IDLE and tt > 2.0:
+					res = "nothing (water %s)" % [fishing.water]
+					break
+			print("fishtest at (%.0f, %.0f): %s after %.1f s" % [pp.x, pp.z, res, tt])
+		if args.has("--fishshot"): fishing.show_time = 99.0
+	if args.has("--invshot"):
+		inv.save_enabled = false
+		inv.items = {"rod": 1, "boot": 2}
+		inv.held = "rod"
+		inv.fish = [{"sp": "abborre", "name": "Abborre (perch)", "kg": 0.42, "where": "Åsnen"}, {"sp": "gadda", "name": "Gädda (pike)", "kg": 3.1, "where": "Bolmen"},
+			{"sp": "abborre", "name": "Abborre (perch)", "kg": 0.88, "where": "Möckeln"}, {"sp": "roding", "name": "Röding (Arctic char)", "kg": 1.2, "where": "Kuusijärvi"}]
+		inv.delivered = {"sheep": 7, "cow": 2}
+		inv_ui.open()
 	if args.has("--hyper") and fleet.hyper_car:
 		_enter_car(fleet.hyper_car)
 		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false; driving.cab.lights = 2
@@ -813,6 +908,24 @@ func _next_time() -> void:
 # ---------- input ----------
 func _unhandled_input(event: InputEvent) -> void:
 	if not playing: return
+	var on_foot: bool = driving == null and not flying and not on_ferry
+	if inv_ui.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_I, KEY_ESCAPE]:
+			inv_ui.close()
+			get_viewport().set_input_as_handled()
+		return
+	if on_foot and event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_I:
+			inv_ui.open()
+			return
+		if event.physical_keycode == KEY_1:
+			if inv.has("rod"): inv.hold("" if inv.held == "rod" else "rod")
+			else: hud.show_toast("You've no rod yet. There's one on the pier at Österby harbour.")
+			return
+	if on_foot and fishing.holding and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		fishing.press(event.pressed)
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
 		menu.open("map")
 		_feed_menu()
@@ -875,6 +988,12 @@ func _toggle_car() -> void:
 		_ferry_use()
 		return
 	var me := Vector3(player.x, player.y, player.z)
+	if rod_prop and rod_prop.visible and me.distance_to(rod_prop.position) < 2.6:
+		rod_prop.visible = false
+		inv.add("rod")
+		inv.hold("rod")
+		hud.show_toast("A fishing rod! Click to cast into the water. 1 puts it away, I opens your backpack.")
+		return
 	if ferry.at_stop >= 0 and Vector2(player.x, player.z).distance_to(arch.stops[ferry.at_stop].gang) < 10.0:
 		_board_ferry()
 		return
@@ -993,9 +1112,57 @@ func _drive(dt: float) -> void:
 	interior.update(dt, cam)
 	if bump > 6: hud.show_toast("Bump")
 
+# ---------- the backpack, fishing, the herds ----------
+func _inv_changed() -> void:
+	fishing.set_holding(inv.held == "rod" and driving == null and not flying and not on_ferry)
+
+func _on_caught(f: Dictionary) -> void:
+	if f.sp in Fishing.JUNK:
+		inv.add(f.sp)
+		return
+	var best := 0.0
+	for g in inv.fish:
+		if g.sp == f.sp: best = maxf(best, g.kg)
+	inv.add_fish(f)
+	if best > 0.0 and f.kg > best: hud.show_toast("%s · %.2f kg · your heaviest yet!" % [f.name, f.kg])
+
+func _on_delivered(c: Dictionary) -> void:
+	var n := 0
+	for k in c: n += c[k]
+	inv.add_delivered(c)
+	var tot := 0
+	for k in inv.delivered: tot += inv.delivered[k]
+	hud.show_toast("Pale hands take the %d specimen%s away. %d delivered in all." % [n, "" if n == 1 else "s", tot])
+
+## The water under (x, z), if any: [surface height, kind of water, where], else []. The kinds
+## decide what bites (Fishing.FISH): sea, fjord, lake, ice (a frozen lake) or harbour.
+func _water_at(x: float, z: float) -> Array:
+	# lakes first (frozen ones you can stand on)
+	if north.contains(x, z) and north.lake_q(x, z) < 0.98: return [NorthLand.ICE_Y, "ice", "Kuusijärvi"]
+	for R in [norway, south]:
+		if R.contains(x, z):
+			var l: Dictionary = R.lake_at(x, z)
+			if not l.is_empty(): return [l.level, "ice" if l.frozen else "lake", l.name]
+	# dry land, roads, quays and bridges
+	if City.in_world(x, z, 0.0) and City.ground_y(x, z) > City.WATER_Y - 0.2: return []
+	if City.land_y(x, z) > City.WATER_Y - 0.3: return []
+	if norway.contains(x, z): return [City.WATER_Y, "fjord", "the fjord"]
+	if south.contains(x, z): return [City.WATER_Y, "sea", "Gotland" if south.on_gotland(x, z) else "the Skåne coast"]
+	if north.contains(x, z): return [City.WATER_Y, "sea", "the Pohjola coast"]
+	var dc := Vector2(maxf(maxf(City.XMIN - x, x - City.XMAX), 0.0), maxf(maxf(City.ZMIN - z, z - City.ZMAX), 0.0)).length()
+	if dc < 220.0: return [City.WATER_Y, "harbour", "Midtown harbour"]
+	return [City.WATER_Y, "sea", "the archipelago"]
+
+
+
 ## Lap timing at Skåneringen: crossing the line starts the clock, every lap after shows its time
 ## (and the best) when you cross again. The rally car's display shows it running.
 var lap_t := -1.0
+var inv := Inventory.new()
+var inv_ui: InventoryUI
+var fishing: Fishing
+var herds: Herds
+var rod_prop: Node3D
 var lap_best := INF
 func _lap_timer(car: Vehicle, x0: float, z0: float, dt: float) -> void:
 	if lap_t >= 0.0:
@@ -1166,6 +1333,7 @@ func _process(delta: float) -> void:
 	arch.animate(dt)
 	norway.animate(dt, clock)
 	south.animate(dt, clock)
+	herds.update(dt, alien, cam.global_position)
 	# the mountain air is clearer: thin the haze while the camera is over Norway
 	var cp := cam.global_position
 	var fog_t := 0.3 if norway.contains(cp.x, cp.z) else (0.55 if south.contains(cp.x, cp.z) else 1.0)
@@ -1190,6 +1358,8 @@ func _process(delta: float) -> void:
 			player.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"),
 					Input.is_action_pressed("run"), space and not _space_prev, cam)
 			_space_prev = space
+			fishing.update(dt)
+		fishing.set_holding(inv.held == "rod" and driving == null and not flying and not on_ferry)
 	else:
 		player.yaw -= dt * 0.035
 		cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
@@ -1230,8 +1400,14 @@ func _update_hint() -> void:
 		t = "M/S Tärnan is at the jetty: press F to board."
 	elif speedboat.near(Vector3(player.x, player.y, player.z), 3.5):
 		t = "Press F to take the speedboat."
+	elif rod_prop and rod_prop.visible and Vector3(player.x, player.y, player.z).distance_to(rod_prop.position) < 2.6:
+		t = "A fishing rod, left on a crate: press F to pick it up."
+	elif fishing.holding and fishing.busy():
+		t = fishing.hint()
 	elif fleet.nearest(player.x, player.z) != null:
 		t = "Press F to get in the car."
+	elif fishing.holding:
+		t = fishing.hint()
 	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		t = "Click to look around with the mouse."
 	else:

@@ -11,6 +11,9 @@ extends Node3D
 ## L the beam · I wake / sleep · V inside / outside.
 
 signal toast(text: String)
+signal delivered(counts: Dictionary)    # specimens handed over at Area FemtioEtt
+
+const HOLD := 8                         # how many animals the hold takes
 
 const R_HULL := 9.0
 const CRUISE := 70.0             # top speed, m/s
@@ -33,6 +36,7 @@ var landing := true              # settled on the ground (or settling)
 var warp := false
 var warp_k := 0.0
 var beam := false
+var cargo := {}                  # species -> how many are aboard
 var on_ground := true
 var occupied := false
 var _exit := Vector3.ZERO
@@ -194,6 +198,35 @@ func _build() -> void:
 	glow_light.position.y = y0 - 2.0
 	model.add_child(glow_light)
 
+# ---------- the hold ----------
+func cargo_n() -> int:
+	var n := 0
+	for k in cargo: n += cargo[k]
+	return n
+
+## An animal reaches the hold through the beam. False if the hold is full (it drops back down).
+func take(sp: String) -> bool:
+	if cargo_n() >= HOLD:
+		if _bump_t <= 0.0:
+			toast.emit("The hold is full. Take them home to Area FemtioEtt.")
+			_bump_t = 3.0
+		return false
+	cargo[sp] = cargo.get(sp, 0) + 1
+	var n := cargo_n()
+	var a: String = {"sheep": "A sheep", "cow": "A cow", "reindeer": "A reindeer"}.get(sp, "Something")
+	toast.emit("%s floats up into the light. %d aboard%s" % [a, n, " · the hold is full" if n >= HOLD else ""])
+	synth.play("click")
+	return true
+
+## Settled back on its pad in the hangar (or anywhere in the compound) with animals aboard: they're
+## taken away.
+func _deliver() -> void:
+	if cargo.is_empty() or not on_ground or not landing: return
+	if Vector2(global_position.x - spawn.origin.x, global_position.z - spawn.origin.z).length() > 55.0: return
+	var c := cargo.duplicate()
+	cargo.clear()
+	delivered.emit(c)
+
 # ---------- what main.gd asks of a vehicle ----------
 func heading_yaw() -> float: return yaw
 func speed_kmh() -> float: return vel.length() * 3.6
@@ -315,6 +348,7 @@ func fly(dt: float) -> void:
 		if landing and pos.y <= ground + 0.08:
 			on_ground = true
 			vel = Vector3.ZERO
+			_deliver()
 			pos.y = ground
 	# the edge of the world and the ceiling
 	# (the map's own rectangle: City.in_world is "can you walk or drive here", false over every
@@ -387,7 +421,8 @@ func hint() -> String:
 	if not powered: return "It's asleep. I (or the orb) wakes it. V: go inside."
 	if charge < 0.6: return "It's waking…"
 	if on_ground and landing: return "Space or G rises · I sleeps"
-	return "W/S forward/back · A/D turn · Q/E slide · Space/Shift rise/sink · X warp · G settle · L beam"
+	if cargo_n() > 0: return "Hold %d/%d · settle (G) back at Area FemtioEtt to hand them over · L beam" % [cargo_n(), HOLD]
+	return "W/S forward/back · A/D turn · Q/E slide · Space/Shift rise/sink · X warp · G settle · L beam (low over animals)"
 
 ## Whether the hull, at p, would be inside anything built: the rim's reach round, checked from
 ## just over the pods to the top of the dome.

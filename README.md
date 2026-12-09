@@ -364,7 +364,15 @@ tendrils that sway up from the floor (teal power, amber settle, violet warp, whi
 them, or use the keys); a crystal hangs ahead with three rings that tilt with the craft, and two
 rows of alien numerals give the height and speed (a legend on the left wall teaches you to read
 them, if you care to). An eye on a stalk follows where you look, and a heart throbs behind you,
-faster as you go. It hums like a theremin. In warp the whole view swims, splits into colours and
+faster as you go. It hums like a theremin.
+
+**Abductions.** Out in the countryside live animals now graze and wander: flocks of sheep on
+Gotland, black-and-white cows on the Skåne farmland, reindeer on the Lapland fells. Bring the
+saucer in low (under about 60 m) and they scatter from under it; turn on the beam (L) and any caught
+in its light float up, turning slowly, into the hold. Let go of the beam and they drift back down
+and run. The hold takes eight: eight pods along the right wall of the chamber glow pink as they
+fill. Fly home to Area FemtioEtt and settle (G) on the pad, and they're taken away; your tally is
+in the backpack. Taken animals turn up back in their herd a while later. In warp the whole view swims, splits into colours and
 streaks out from the middle. Buildings don't stop it so much as get shrugged off: its field pushes
 it back.
 
@@ -390,6 +398,26 @@ it, a switch panel, the co-driver's tripmaster and pace notes, and a fire exting
 
 Any car times its laps: cross the line to start the clock, and each lap after shows its time and
 your best.
+
+## Backpack and fishing
+
+**I** (on foot) opens the backpack: what you carry (with Hold / Put away for the rod), your catch
+by species with the heaviest of each, and how many specimens you've delivered to Area FemtioEtt.
+It's saved between sessions.
+
+There's a **fishing rod** left on a fish crate on the pier at **Österby harbour** in Skåne (fast
+travel to Österby hamn): press F to pick it up. **1** takes it out or puts it away. Aim at water
+and click to cast; the float flies out on its line and lands. Watch it: a few nibbles twitch it
+(strike then and the fish is spooked), then it's pulled under: click to strike. Hooked, hold the
+left button to reel in. The rod bends and the line goes red as the tension builds, and when the
+fish runs you have to ease off or the line snaps; too much slack for too long and it shakes the
+hook. Landed, it's held up for you to look at and goes in the backpack.
+
+What bites depends on the water: herring, perch, pike, cod, sea trout and flounder round the
+Baltic coasts and the archipelago; cod, saithe, mackerel, haddock and the odd salmon in the fjords;
+perch, roach, pike, zander, bream and eels in the southern lakes; Arctic char, whitefish, perch and
+grayling through a hole in the ice on the frozen lakes up north; perch, roach and eels in Midtown's
+harbour, along with boots and bicycles. Somewhere there's a giant pike.
 
 ## The railway
 
@@ -780,6 +808,10 @@ scripts/area_femtioett.gd  Area FemtioEtt: the hidden base in the fells, and its
 scripts/alien_craft.gd  the alien craft: model, flight and warp
 scripts/racetrack.gd    Skåneringen: the circuit, its levelled site, pits, grandstand, rallycross loop
 scripts/rallycar.gd     the Ulv R4 rally car's model
+scripts/herds.gd        sheep, cows and reindeer that wander, flee and get beamed up
+scripts/inventory.gd    the backpack's contents, saved between sessions
+scripts/inventory_ui.gd the backpack panel (I)
+scripts/fishing.gd      the rod, casting, the float, bites, reeling, the fish
 scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
 scripts/norway.gd       Norway: terrain, fjords, roads, villages, farms, waterfalls, Reinvik, Sápmi
@@ -825,6 +857,7 @@ a start-up and drive-away, printing the result. `--norwaytest` checks every Norw
 lets a robot driver go from Midtown along the E16 and over Trollvegen into Finland.
 `--jettest` flies the VX-1 by script (hover, transition, flight, back to hover); `--jet [--cabview]` puts you in it.
 `--alien [--fly [--warp]] [--cockpit]` puts you in the alien craft (and flies it out of the hangar, into warp).
+`--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes

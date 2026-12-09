@@ -25,7 +25,8 @@ var ekeby := Vector2(70, 1000)
 var visby := Vector2(2060, 2080)
 var osterby := Vector2(330, 2990)
 var town: Fyrisstad              # Fyrisstad, built from its plan (fyrisstad.gd)
-var racetrack_place := []        # Skåneringen's place entry (racetrack.gd), added after the signs
+var racetrack_place := []
+var rod_spot := Vector3.INF      # where the fishing rod waits, on Österby's pier        # Skåneringen's place entry (racetrack.gd), added after the signs
 
 func _grid() -> void:
 	X0 = -1660.0
@@ -837,6 +838,7 @@ func _build_skane() -> void:
 	var q := _shore_from(osterby + Vector2(-20, 20), Vector2(0, 1))
 	A.P.box(q.x - 4, -4.0, q.y - 2, q.x + 4, 1.1, q.y + 40, City.col(0x8a8680))
 	decks.append([q.x - 4, q.y - 2, q.x + 4, q.y + 40, 1.1])
+	rod_spot = Vector3(q.x - 2.6, 1.1, q.y + 30.0)
 	for bz in [12.0, 26.0]:
 		var hull := Boat.hull_mesh(9.0, 3.0, 1.4, City.hexc(0x2a5a8a), City.hexc(0xf2f2ee), City.hexc(0x9a8a70))
 		var mi := MeshInstance3D.new()
