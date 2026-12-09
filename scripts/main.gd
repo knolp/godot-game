@@ -96,6 +96,9 @@ func _ready() -> void:
 	landmarks = Landmarks.new()
 	landmarks.build(self, col)
 	fleet = CarFleet.new(self, col, city.parked, city.R)
+	if Racetrack.ready:
+		var rs := Racetrack.C + Racetrack.SPAWN_LOCAL
+		fleet.make_rally(self, rs.x, rs.y, PI / 2)
 	player = Player.new(col)
 	_setup_view()
 	tod = TimeOfDay.new(env, $Sun, env.sky.sky_material, city, fleet)
@@ -213,6 +216,59 @@ func _dev_args() -> void:
 		set_meta("nofog", true)
 	if args.has("--high"):
 		player.pitch = 0.35
+	if args.has("--rally") and fleet.rally_car:
+		_enter_car(fleet.rally_car)
+		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false; driving.cab.lights = 2
+		driving.cab.rpm = 6200.0
+	if args.has("--rallytest") and fleet.rally_car:
+		# round the lap by robot: steer at a point 14 m ahead on the centre line; report the lap
+		var rc: Vehicle = fleet.rally_car
+		var P: PackedVector2Array = Racetrack.pts
+		var k0 := 0
+		var bd := INF
+		for k in P.size():
+			var d := P[k].distance_to(Vector2(Racetrack.C.x + Racetrack.LINE_X - 30.0, Racetrack.C.y - 123.0))
+			if d < bd: bd = d; k0 = k
+		rc.x = P[k0].x; rc.z = P[k0].y; rc.yaw = PI / 2; rc.y = City.ground_y(rc.x, rc.z); rc.v = 0
+		# the armco must keep its distance from the track all the way round
+		var close := 0
+		for ii in range(0, P.size(), 2):
+			var q := P[ii] - Racetrack.nrm[ii] * Racetrack.inside_sign * (Racetrack.HW + 16.0)
+			for jj in range(0, P.size(), 3):
+				if P[jj].distance_to(q) < Racetrack.HW + 4.0:
+					close += 1
+					break
+		print("rallytest: %d armco points within 4 m of the track" % close)
+		var k := k0
+		var t := 0.0
+		var lap := -1.0
+		var bumps := 0
+		var top := 0.0
+		while t < 240.0:
+			var here := Vector2(rc.x, rc.z)
+			while P[(k + 1) % P.size()].distance_to(here) < P[k].distance_to(here): k = (k + 1) % P.size()
+			var aim := P[(k + 7) % P.size()]
+			var want := atan2(aim.x - rc.x, aim.y - rc.z)
+			var err := wrapf(want - rc.yaw, -PI, PI)
+			# as fast as the corners ahead allow, braking at 7 m/s² for them
+			var vmax := 55.0
+			for j in range(0, 90, 3):
+				var kk: float = absf(Racetrack.kap[(k + j) % P.size()])
+				vmax = minf(vmax, sqrt(5.5 / maxf(kk, 0.001) + 2.0 * 5.0 * j * 2.0))
+			var acc := 1.0 if rc.v < vmax else 0.0
+			var brk := 0.0 if rc.v < vmax + 3.0 else 1.0
+			var x0 := rc.x
+			var z0 := rc.z
+			if fleet.drive(rc, 1.0 / 60.0, acc, brk, clampf(err * 3.0, -1, 1), false, "D", true) > 6.0: bumps += 1
+			top = maxf(top, rc.v)
+			t += 1.0 / 60.0
+			if OS.has_environment("RTDBG") and int(t * 60.0) % 60 == 0: print("  t %.0f at (%.0f, %.0f) local (%.0f, %.0f) v %.1f vmax %.1f k %d err %.2f" % [t, rc.x, rc.z, rc.x - Racetrack.C.x, rc.z - Racetrack.C.y, rc.v, vmax, k, err])
+			if Racetrack.crossed(x0, z0, rc.x, rc.z):
+				if lap < 0.0: lap = t
+				else:
+					print("rallytest: lap %.1f s, top %d km/h, %d bumps" % [t - lap, int(top * 3.6), bumps])
+					break
+		if t >= 240.0: print("rallytest: no lap in 240 s, stuck at (%.0f, %.0f), %d bumps" % [rc.x, rc.z, bumps])
 	if args.has("--hyper") and fleet.hyper_car:
 		_enter_car(fleet.hyper_car)
 		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false; driving.cab.lights = 2
@@ -845,7 +901,7 @@ func _toggle_car() -> void:
 	var car := fleet.nearest(player.x, player.z)
 	if car == null: return
 	_enter_car(car)
-	hud.show_toast("Vind RS: 340 km/h, careful" if car.hyper else ("Taxi" if car.taxi else "Sedan"))
+	hud.show_toast("Vind RS: 340 km/h, careful" if car.hyper else ("Ulv R4 rally car · Space: handbrake" if car.rally else ("Taxi" if car.taxi else "Sedan")))
 
 func _enter_air(a) -> void:
 	aircraft = a
@@ -873,8 +929,11 @@ func _exit_air() -> void:
 func _enter_car(car: Vehicle) -> void:
 	driving = car
 	drive_look = 0.0
+	lap_t = -1.0
+	fleet.adopt(car)
 	player.pitch = 0.0 if chase else -0.12
 	interior.attach(car)
+	interior.fit_lamps(fleet.body_box(car))
 	interior.set_cockpit(not chase, cam)
 	fleet.place(car)
 
@@ -909,8 +968,11 @@ func _drive(dt: float) -> void:
 		accel = 1.0
 		st = 0.35 if clock > 5.0 else 0.0
 	interior.set_pedals(accel, brake)
+	var x0 := car.x
+	var z0 := car.z
 	var bump := fleet.drive(car, dt, accel, brake, st, Input.is_action_pressed("jump") or interior.parked_brake(),
 			interior.gear(), interior.running())
+	_lap_timer(car, x0, z0, dt)
 	player.x = car.x; player.z = car.z; player.y = car.y
 	if chase:
 		var H := car.yaw + drive_look
@@ -928,6 +990,25 @@ func _drive(dt: float) -> void:
 	player.fov = player.base_fov + 2
 	interior.update(dt, cam)
 	if bump > 6: hud.show_toast("Bump")
+
+## Lap timing at Skåneringen: crossing the line starts the clock, every lap after shows its time
+## (and the best) when you cross again. The rally car's display shows it running.
+var lap_t := -1.0
+var lap_best := INF
+func _lap_timer(car: Vehicle, x0: float, z0: float, dt: float) -> void:
+	if lap_t >= 0.0:
+		lap_t += dt
+		if not Racetrack.inside(car.x, car.z, 60.0): lap_t = -1.0
+	if Racetrack.crossed(x0, z0, car.x, car.z):
+		if lap_t > 20.0:
+			var fresh := lap_t < lap_best
+			lap_best = minf(lap_best, lap_t)
+			hud.show_toast("Lap %s%s" % [_laptime(lap_t), "  · best lap!" if fresh else "  · best %s" % _laptime(lap_best)])
+		lap_t = 0.0
+	interior.lap_text = _laptime(lap_t) if lap_t >= 0.0 else "--:--.-"
+
+static func _laptime(t: float) -> String:
+	return "%d:%04.1f" % [int(t / 60.0), fmod(t, 60.0)]
 
 # ---------- frame ----------
 var free_cam = null
@@ -1048,7 +1129,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/area_femtioett.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
+	for f in ["scripts/area_femtioett.gd", "scripts/racetrack.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -1221,6 +1302,8 @@ func _feed_menu() -> void:
 		mk.append([sc, Color("c0392b"), "Midtown C" if st.name == "Midtown Central" else "", true])
 	for lp in landmarks.places: mk.append([lp[1], Color("b06ad8"), lp[2], true])
 	if fleet.hyper_car: mk.append([Vector2(fleet.hyper_car.x, fleet.hyper_car.z), Color("f28a12"), "Vind RS", true])
+	if fleet.rally_car: mk.append([Vector2(fleet.rally_car.x, fleet.rally_car.z), Color("2a5ad8"), "Ulv R4", true])
+	if Racetrack.ready: mk.append([Racetrack.C, Color("d0201a"), "Skåneringen", true])
 	var tp: Vector2 = train.points()[0]
 	mk.append([tp, Color("e8742a"), "Train", true])
 	for car in fleet.cars:

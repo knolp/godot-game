@@ -25,6 +25,7 @@ var ekeby := Vector2(70, 1000)
 var visby := Vector2(2060, 2080)
 var osterby := Vector2(330, 2990)
 var town: Fyrisstad              # Fyrisstad, built from its plan (fyrisstad.gd)
+var racetrack_place := []        # Skåneringen's place entry (racetrack.gd), added after the signs
 
 func _grid() -> void:
 	X0 = -1660.0
@@ -58,7 +59,14 @@ func winter_at(_x: float, _z: float) -> float: return 0.0
 func _snowline(_z: float) -> float: return 9999.0
 
 func grip(x: float, z: float) -> float:
-	return 0.9 if mask_at(x, z) & M_ROAD else 0.62
+	var m := mask_at(x, z)
+	if m & M_ROAD: return 0.9
+	return 0.52 if m & Racetrack.M_GRAVEL else 0.62
+
+## Skåneringen's site is levelled before the roads are carved (so the road to it meets it flat).
+func _carve_roads() -> void:
+	Racetrack.level(self)
+	super()
 
 func on_gotland(x: float, z: float) -> bool:
 	return x > 1750.0
@@ -135,6 +143,12 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 		c = c.lerp(City.col(0xc8c4b4), smoothstep(0.3, 0.8, sl) + smoothstep(0.35, 0.6, n_field.get_noise_2d(x * 0.5, z * 0.5)) * 0.4)
 		c = c.lerp(City.col(0x7a7670), smoothstep(0.6, 1.1, sl))
 		if h < 1.4: c = c.lerp(City.col(0xb8b4a8).lerp(City.col(0x8a8270), clampf(-h / 3.0, 0, 1)), smoothstep(1.4, 0.1, h))
+	elif Racetrack.ready and Racetrack.inside(x, z, 40.0):
+		# mown grass round the circuit, in broad stripes; the gravel a pale sandy brown
+		if m & Racetrack.M_GRAVEL: return City.col(0xb49c78)
+		var stripe := 0.06 if int(floor((x - Racetrack.C.x) / 12.0)) % 2 == 0 else 0.0
+		c = City.col(0x5f8f3a).lightened(stripe)
+		return c.lerp(World.color(x, z, h, sl), smoothstep(0.0, 40.0, maxf(absf(x - Racetrack.C.x) - 345.0, absf(z - Racetrack.C.y) - 200.0)))
 	else:
 		c = World.color(x, z, h, sl)
 		if town:
@@ -151,6 +165,7 @@ func _details() -> void:
 	_furnish(F, G)
 	Props.commit(F, root, G)
 	_direction_signs()
+	if not racetrack_place.is_empty(): places.append(racetrack_place)
 	var B := GeoBuilder.new()
 	_countryside(B)
 	_midsummer(B)
@@ -300,6 +315,8 @@ func map_color(x: float, z: float) -> Variant:
 		var tc = town.map_color(x, z)
 		if tc != null: return tc
 	if mask_at(x, z) & M_ROAD: return Color("4a4d52")
+	if mask_at(x, z) & Racetrack.M_GRAVEL: return Color("c2ab84")
+	if Racetrack.ready and Racetrack.inside(x, z): return Color("6a9a40")
 	if on_gotland(x, z):
 		if h < 1.4: return Color("c8c4b4")
 		return Color("9aa070").lerp(Color("b8b49a"), smoothstep(0.35, 0.6, n_field.get_noise_2d(x * 0.5, z * 0.5)) * 0.6)
@@ -343,6 +360,8 @@ func _layout_roads() -> void:
 	_road("Väg 148", [Vector3(vg.x, NAN, vg.y), Vector3(2150, NAN, 2050), Vector3(2250, NAN, 1950), Vector3(2340, NAN, 1810), Vector3(2410, NAN, 1650), Vector3(2440, NAN, 1560)], 3.0, "main")
 	_road("Flygfältsvägen", [Vector3(2150, NAN, 2050), Vector3(2185, NAN, 2250), Vector3(2195, NAN, 2380)], 2.8, "track")
 	if town: town.add_roads()
+	# the gravel road out to Skåneringen, east off the E4
+	_road("Ringvägen", [Vector3(164, NAN, 2270), Vector3(300, NAN, 2250), Vector3(450, NAN, 2200), Vector3(580, NAN, 2152), Vector3(688, NAN, 2136)], 3.0, "track")
 
 # ---------- places ----------
 func _settlement_pads() -> void:
@@ -393,6 +412,7 @@ func _places() -> void:
 	A.height_fn = Callable(self, "terrain")
 	_build_smaland()
 	_build_skane()
+	Racetrack.build(self)
 	_build_gotland()
 	A.height_fn = Callable()
 
@@ -844,7 +864,10 @@ func _build_skane() -> void:
 				var dir := (pts[k + 1] - pp).normalized()
 				for sd in [-1.0, 1.0]:
 					var wq: Vector2 = pp + dir.orthogonal() * sd * 7.5
-					if terrain(wq.x, wq.y) > 1.0: A._tree("willow", wq.x, wq.y, 0.75 + R.next() * 0.25)
+					if terrain(wq.x, wq.y) > 1.0:
+						# (the draw is made either way, so nothing after it moves)
+						var ws := 0.75 + R.next() * 0.25
+						if not (mask_at(wq.x, wq.y) & M_ROAD and Vector2(wq.x, wq.y).distance_to(Vector2(170, 2268)) < 12.0): A._tree("willow", wq.x, wq.y, ws)
 	places.append(["Österby", osterby.x, osterby.y, 150.0, "Skåne"])
 	_street_lamps("Storgatan", 5.0, 120.0, 24.0, 1.0)
 	_street_lamps("Österlenvägen", 5.0, 260.0, 28.0, -1.0)
@@ -1109,5 +1132,6 @@ func set_night(emis: float) -> void:
 	for l in red_lights: l.visible = emis > 0.4
 
 func animate(dt: float, _t: float) -> void:
+	Racetrack.animate(dt)
 	for sp in spinners:
 		(sp[0] as Node3D).rotate_object_local(sp[1], dt * sp[2])

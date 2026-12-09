@@ -13,6 +13,7 @@ var cars: Array = []
 var col: CityCollision
 var mm := {}           # part name -> MultiMesh
 var hyper_car: Vehicle = null
+var rally_car: Vehicle = null
 var head_mat: StandardMaterial3D
 var tail_mat: StandardMaterial3D
 
@@ -32,12 +33,15 @@ const MODELS := [
 const TAXI_MODEL := ["cars/Taxi.fbx", 0, {}]
 var car_shader: Shader
 var car_mats: Array = []
+var model_meshes: Array = []
+var _root: Node3D
 
 var CARCOL := [0x1c1d21, 0xe8e8e4, 0x9aa0a6, 0x26365a, 0x8f2620, 0x2f4b3a, 0x55585e]
 const TAXI := 0xf6c21c
 
 func _init(root: Node3D, collision: CityCollision, spots: Array, R: Rng) -> void:
 	col = collision
+	_root = root
 	for i in spots.size():
 		var s: Array = spots[i]
 		var car := Vehicle.new()
@@ -156,6 +160,7 @@ func _build_meshes(root: Node3D) -> void:
 				r -= MODELS[mi][1]
 				mi += 1
 		model_of[car.index] = mi
+		car.look = mi
 		var cell := Vector2i(floori(car.x / CELL), floori(car.z / CELL))
 		for key in [[cell, mi], [cell, -1]]:
 			if not groups.has(key): groups[key] = []
@@ -169,6 +174,9 @@ func _build_meshes(root: Node3D) -> void:
 		tags["TailLights"] = 0.25
 		tags["Windows"] = 0.75
 		model_mesh.append(_front_to_z(ModelLib.tagged(spec[0], tags)))
+	model_meshes = model_mesh
+	for car in cars:
+		if car.look >= 0 and model_mesh[car.look] == null: car.look = -1
 	car_shader = Shader.new()
 	car_shader.code = CAR_SHADER
 	var cm := ShaderMaterial.new()
@@ -252,8 +260,42 @@ void fragment() {
 }
 """
 
+## Give the car you get into a copy of its model of its own. The street cars are drawn in blocks,
+## the detailed models up close and plain boxes far off, judged by the block it was parked in; once
+## you drive it away, that block's switch would swap your car for the plain box (and back) as you
+## go, so from then on it's drawn on its own, always as itself.
+func adopt(car: Vehicle) -> void:
+	if car.model or car.solo or car.look < 0: return
+	var m := MultiMesh.new()
+	m.transform_format = MultiMesh.TRANSFORM_3D
+	m.use_colors = true
+	m.use_custom_data = true
+	m.mesh = model_meshes[car.look]
+	m.instance_count = 1
+	m.set_instance_custom_data(0, car.paint)
+	m.set_instance_color(0, Color.WHITE)
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = m
+	node.material_override = car_mats[0]
+	node.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 4, 6))
+	_root.add_child(node)
+	City.vis(node, 1200.0)
+	car.solo = node
+
+## The bounds of the car's body as drawn (for its lamps), or the sedan's.
+func body_box(car: Vehicle) -> AABB:
+	if car.rally: return AABB(Vector3(-0.88, 0.2, -2.04), Vector3(1.76, 1.25, 4.1))
+	if car.hyper: return AABB(Vector3(-1.0, 0.2, -2.33), Vector3(2.0, 0.95, 4.66))
+	if car.look >= 0 and model_meshes[car.look] != null:
+		return (model_meshes[car.look] as Mesh).get_aabb()
+	return AABB(Vector3(-0.95, 0.0, -2.27), Vector3(1.9, 1.45, 4.54))
+
 func place(car: Vehicle) -> void:
 	var xf := car.xform()
+	if car.solo:
+		car.solo.visible = not car.hidden
+		car.solo.multimesh.set_instance_transform(0, Transform3D(Basis.IDENTITY, Vector3.ZERO))
+		car.solo.global_transform = xf
 	if car.model:
 		car.model.visible = not car.hidden
 		car.model.global_transform = xf
@@ -263,10 +305,31 @@ func place(car: Vehicle) -> void:
 		(front[0] as Node3D).rotation.y = car.steer
 		(front[1] as Node3D).rotation.y = car.steer
 	for sl in car.slots:
-		if car.hidden or car.model:
+		if car.hidden or car.model or car.solo:
 			(sl[0] as MultiMesh).set_instance_transform(sl[1], Transform3D(Basis.from_scale(Vector3.ZERO), xf.origin))
 		else:
 			(sl[0] as MultiMesh).set_instance_transform(sl[1], xf)
+
+## The rally car, the Ulv R4 (rallycar.gd), parked at (x, z) facing yaw: not one of the street
+## cars (no multimesh slot), just its own model.
+func make_rally(root: Node3D, x: float, z: float, yaw: float) -> void:
+	var car := Vehicle.new()
+	car.index = cars.size()
+	car.x = x; car.z = z; car.yaw = yaw
+	car.y = City.ground_y(x, z)
+	car.rally = true
+	car.top = 56.0           # about 200 km/h
+	car.acc = 13.5
+	car.grip_k = 1.12
+	car.drag_k = 0.0004
+	car.paint = RallyCar.WHITE
+	car.model = RallyCar.build()
+	root.add_child(car.model)
+	cars.append(car)
+	col.update_car(car)
+	place(car)
+	rally_car = car
+	print("  rally car at (%.1f, %.1f)" % [x, z])
 
 ## The car whose outline is within reach of the player, closest first.
 func nearest(px: float, pz: float, reach := 1.6) -> Vehicle:
@@ -298,6 +361,8 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	var av := absf(car.v)
 	var sg := signf(car.v)
 	var surf := City.grip(car.x, car.z)
+	# the rally car's tyres bite into loose ground far better than street tyres (it still slides)
+	if car.rally and surf < 0.85: surf = lerpf(surf, 0.85, 0.45)
 	var G := GRIP * surf * car.grip_k
 	var stop_a := av / maxf(dt, 0.001)
 	var push := 0.0
@@ -343,7 +408,7 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	# with grip a slide pulls the nose back into line; with the rear locked the tail swings out
 	var al := atan2(car.vs, av + 3) * (-1.0 if car.v < 0 else 1.0) * dt * minf(1, av / 4) * 4
 	if handbrake:
-		var hk := minf(1.2, 2.8 / WHEELBASE) * minf(1, av / 6)
+		var hk := minf(1.2, 2.8 / WHEELBASE) * minf(1, av / 6) * (1.35 if car.rally else 1.0)
 		car.w += (wk - car.w) * minf(1, dt * 1.5) + (steer_in * 3.2 * dt - al) * hk
 	else:
 		car.w += (wk - car.w) * minf(1, dt * 9) + al * 1.2
@@ -356,6 +421,8 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	car.v = nv
 	car.vs = ns
 	var lat_g := G * (0.3 if handbrake else 1.0) * (1 - 0.6 * spin)
+	# on gravel it lets the tail hang out under power: a drift you hold with the throttle
+	if car.rally and City.grip(car.x, car.z) < 0.85 and accel > 0.5: lat_g *= 0.72
 	car.vs -= signf(car.vs) * minf(absf(car.vs), lat_g * dt)
 	car.v *= 1 - minf(0.5, absf(car.vs) * 0.03) * dt
 	var nyaw := car.yaw + dy
@@ -407,6 +474,7 @@ func set_lights(emis: float) -> void:
 	head_mat.albedo_color = City.hexc(0x888880).lerp(City.hexc(0xfff3c4), t)
 	tail_mat.albedo_color = City.hexc(0x661111).lerp(City.hexc(0xff2a1a), t)
 	for m in car_mats: (m as ShaderMaterial).set_shader_parameter("lights", t)
-	if hyper_car:
-		(hyper_car.model.get_meta("head") as StandardMaterial3D).albedo_color = Color(0.55, 0.55, 0.52).lerp(Color(0.95, 0.97, 1.0), maxf(t, 0.5))
-		(hyper_car.model.get_meta("tail") as StandardMaterial3D).albedo_color = Color(0.35, 0.04, 0.03).lerp(Color(1.0, 0.1, 0.05), maxf(t, 0.4))
+	for mc in [hyper_car, rally_car]:
+		if mc == null: continue
+		(mc.model.get_meta("head") as StandardMaterial3D).albedo_color = Color(0.55, 0.55, 0.52).lerp(Color(0.95, 0.97, 1.0), maxf(t, 0.5))
+		(mc.model.get_meta("tail") as StandardMaterial3D).albedo_color = Color(0.35, 0.04, 0.03).lerp(Color(1.0, 0.1, 0.05), maxf(t, 0.4))

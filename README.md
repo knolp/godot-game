@@ -368,6 +368,29 @@ faster as you go. It hums like a theremin. In warp the whole view swims, splits 
 streaks out from the middle. Buildings don't stop it so much as get shrugged off: its field pushes
 it back.
 
+## Skåneringen and the rally car
+
+Out on the flat farmland of eastern Skåne, down a gravel road (Ringvägen) east off the E4, is
+**Skåneringen**, a motor racing circuit: a 1.9 km lap of dark asphalt with red-and-white kerbs on
+the corners, gravel traps on their outsides, tyre walls and armco all round, marshal posts with
+flags. Along the main straight are the pit lane behind its wall, ten garages in team colours under
+the control tower, the paddock behind, a grandstand opposite with blue and yellow seats and a
+timing pylon, and a start-light gantry over the grid that runs a start every half minute. An arched
+bridge spans the back straight. In the infield is a rallycross loop of loose gravel with a jump.
+
+In the paddock, by its team's service tent, waits the **Ulv R4** rally car: an original compact
+three-door in white with a blue skirt and a yellow stripe, number 7, arch flares over white gravel
+wheels, a bonnet pod of four spot lamps, a roof scoop, a tall wing and red mud flaps. Its tyres grip
+loose ground far better than street cars', though it still slides, and on gravel it hangs its tail
+out under power. Space is the hydraulic handbrake: hold it to throw the car round a hairpin.
+Inside: a roll cage, deep blue buckets and harnesses, bare painted metal, a suede wheel with a
+yellow top marker, a slim display with speed, gear, an rpm bar, shift lights and the lap timer, a
+tall gear lever that kicks with every upshift, the handbrake lever that yanks back when you pull
+it, a switch panel, the co-driver's tripmaster and pace notes, and a fire extinguisher.
+
+Any car times its laps: cross the line to start the clock, and each lap after shows its time and
+your best.
+
 ## The railway
 
 **Midtown Central** stands just outside the city's west edge (walk across the paved forecourt
@@ -755,6 +778,8 @@ scripts/jet.gd          the VX-1 VTOL jet: model and hover/flight model
 scripts/jet_cockpit.gd  the VX-1 cockpit and head-up display
 scripts/area_femtioett.gd  Area FemtioEtt: the hidden base in the fells, and its levelled site
 scripts/alien_craft.gd  the alien craft: model, flight and warp
+scripts/racetrack.gd    Skåneringen: the circuit, its levelled site, pits, grandstand, rallycross loop
+scripts/rallycar.gd     the Ulv R4 rally car's model
 scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
 scripts/norway.gd       Norway: terrain, fjords, roads, villages, farms, waterfalls, Reinvik, Sápmi
@@ -800,6 +825,7 @@ a start-up and drive-away, printing the result. `--norwaytest` checks every Norw
 lets a robot driver go from Midtown along the E16 and over Trollvegen into Finland.
 `--jettest` flies the VX-1 by script (hover, transition, flight, back to hover); `--jet [--cabview]` puts you in it.
 `--alien [--fly [--warp]] [--cockpit]` puts you in the alien craft (and flies it out of the hangar, into warp).
+`--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes
 and reports every call and any time the hull touches land. `--cam` fixes the camera for aerial shots; `--cams FILE` renders a list of them in one run (lines of `name x y z yaw pitch [time]`, saved as `name.png` beside the `--shot` path). `--roadpts` prints every road's line, for placing cameras. Useful for checking changes without playing.

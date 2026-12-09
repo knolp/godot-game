@@ -30,8 +30,11 @@ var acc := 9.0
 var grip_k := 1.0
 var drag_k := 0.00045
 var hyper := false
+var rally := false       # the Ulv R4: loose-surface tyres, a hydraulic handbrake, a sequential box
 var slots: Array = []    # [MultiMesh, instance] pairs that draw this car
 var model: Node3D = null   # a car with its own model instead of the shared sedan
+var look := -1           # which of the fleet's models it is drawn with (-1: the plain boxes only)
+var solo: MultiMeshInstance3D = null   # its own copy of that model, once you've driven it
 var cab := {}      # dashboard state: ignition, lights, radio... (see CarInterior)
 
 func contains(px: float, pz: float, rad: float) -> bool:

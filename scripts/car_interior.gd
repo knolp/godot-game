@@ -70,6 +70,18 @@ var hyper_spd: Label3D
 var hyper_gear: Label3D
 var hyper_rpm: Node3D
 var _base_cols := {}
+var rally_kit: Node3D        # the rally car's cockpit: roll cage, buckets, hydraulic handbrake
+var rally_spd: Label3D
+var rally_gear: Label3D
+var rally_lap: Label3D
+var rally_trip: Label3D
+var rally_rpm: Node3D
+var rally_leds: Array = []
+var rally_hb: Node3D
+var rally_shift: Node3D
+var lap_text := "--:--.-"    # set by main while you're at Skåneringen
+var _trip0 := 0.0
+var _last_ag := 1
 
 func _ready() -> void:
 	synth = CarSynth.new()
@@ -91,6 +103,7 @@ func _ready() -> void:
 	_build_exterior_lamps()
 	_build_mirror()
 	_build_hyper()
+	_build_rally()
 	visible = false
 
 # ---------- helpers ----------
@@ -639,6 +652,126 @@ func _build_hyper() -> void:
 		_box(k, Vector3(0.24, 0.1, 0.9), Vector3(sx * 0.86, 0.86, -1.5), hood_mat, Vector3(0.18, 0, 0))   # fender crowns
 	_box(k, Vector3(1.0, 0.03, 0.05), Vector3(0, 0.92, -1.0), carbon)
 
+# ---------- the rally car's cockpit ----------
+## Laid over the shared controls in the Ulv R4: a steel roll cage (main hoop, A-pillar bars, roof
+## bars, door bars in an X), two deep buckets in blue with blue harnesses, bare painted metal, a
+## suede wheel with a yellow top marker, a slim display (speed, gear, rpm bar, shift lights and the
+## lap timer), a tall sequential gear lever and a hydraulic handbrake lever beside it that yanks
+## back when you hold Space, a switch panel, the co-driver's tripmaster and pace notes, and a fire
+## extinguisher between the seats.
+func _rod(parent: Node3D, a: Vector3, b: Vector3, r: float, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = r; c.bottom_radius = r; c.height = a.distance_to(b); c.radial_segments = 10; c.rings = 1
+	mi.mesh = c
+	mi.material_override = m
+	var d := (b - a).normalized()
+	var up := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
+	var x := up.cross(d).normalized()
+	mi.transform = Transform3D(Basis(x, d, x.cross(d)), (a + b) * 0.5)
+	parent.add_child(mi)
+	return mi
+
+func _build_rally() -> void:
+	rally_kit = Node3D.new()
+	cab.add_child(rally_kit)
+	rally_kit.visible = false
+	var k := rally_kit
+	var cage := _mat(0xe8e8e4, 0.4, 0.4)
+	var blue := _mat(0x1d3a8a, 1.0)
+	var blue_s := _mat(0x2a5ad8, 0.9)
+	var yellow := _mat(0xf2c21a, 0.6)
+	var black := _mat(0x141416, 0.8)
+	var metal := _mat(0x3a3c40, 0.5, 0.5)
+	# the roll cage
+	var r := 0.022
+	for sx: float in [-1.0, 1.0]:
+		_rod(k, Vector3(sx * 0.78, 0.36, 0.78), Vector3(sx * 0.74, 1.3, 0.72), r, cage)            # main hoop legs
+		_rod(k, Vector3(sx * 0.8, 0.42, -0.66), Vector3(sx * 0.7, 1.3, -0.2), r, cage)             # A-pillar bars
+		_rod(k, Vector3(sx * 0.7, 1.3, -0.2), Vector3(sx * 0.74, 1.3, 0.72), r, cage)               # roof bars
+		_rod(k, Vector3(sx * 0.82, 0.45, -0.55), Vector3(sx * 0.82, 0.88, 0.7), r, cage)             # door bars, an X
+		_rod(k, Vector3(sx * 0.82, 0.88, -0.45), Vector3(sx * 0.82, 0.45, 0.72), r, cage)
+		_rod(k, Vector3(sx * 0.74, 1.3, 0.72), Vector3(sx * 0.6, 0.6, 1.6), r, cage)               # back stays
+	_rod(k, Vector3(-0.74, 1.3, 0.72), Vector3(0.74, 1.3, 0.72), r, cage)
+	_rod(k, Vector3(-0.7, 1.3, -0.2), Vector3(0.7, 1.3, -0.2), r, cage)
+	_rod(k, Vector3(-0.76, 0.5, 0.76), Vector3(0.74, 1.28, 0.72), r, cage)                          # hoop diagonal
+	_rod(k, Vector3(-0.7, 1.3, -0.2), Vector3(0.74, 1.3, 0.72), r * 0.9, cage)                     # roof X
+	_rod(k, Vector3(0.7, 1.3, -0.2), Vector3(-0.74, 1.3, 0.72), r * 0.9, cage)
+	_rod(k, Vector3(-0.8, 0.95, -0.62), Vector3(0.8, 0.95, -0.62), r, cage)                        # dash bar
+	for p in [Vector3(-0.78, 0.36, 0.78), Vector3(0.78, 0.36, 0.78), Vector3(-0.8, 0.42, -0.66), Vector3(0.8, 0.42, -0.66)]:
+		_box(k, Vector3(0.1, 0.01, 0.1), p, metal)                                                   # feet plates
+	# a bare roof panel in body colour, a grab handle
+	_box(k, Vector3(1.7, 0.03, 1.9), Vector3(0, 1.37, 0.4), hood_mat)
+	# buckets: deep shells, wings at the head, blue cloth, blue harnesses
+	for sx: float in [-0.38, 0.38]:
+		var b := _node(k, Vector3(sx, 0, 0.38))
+		_box(b, Vector3(0.5, 0.1, 0.52), Vector3(0, 0.38, 0), black)
+		_box(b, Vector3(0.42, 0.06, 0.48), Vector3(0, 0.45, 0.0), blue)
+		_box(b, Vector3(0.52, 0.92, 0.1), Vector3(0, 0.88, 0.3), black, Vector3(-0.16, 0, 0))
+		_box(b, Vector3(0.38, 0.78, 0.04), Vector3(0, 0.86, 0.24), blue, Vector3(-0.16, 0, 0))
+		for bx: float in [-0.24, 0.24]:
+			_box(b, Vector3(0.06, 0.6, 0.3), Vector3(bx, 0.8, 0.18), black, Vector3(-0.16, 0, 0))
+			_box(b, Vector3(0.08, 0.22, 0.24), Vector3(bx * 0.9, 1.22, 0.3), black, Vector3(-0.16, 0, 0))    # head wings
+			_box(b, Vector3(0.06, 0.16, 0.48), Vector3(bx, 0.5, 0.0), black)
+		for hx: float in [-0.1, 0.1]:
+			_box(b, Vector3(0.05, 0.66, 0.01), Vector3(hx, 0.83, 0.16), blue_s, Vector3(-0.16, 0, 0))
+		_box(b, Vector3(0.36, 0.05, 0.01), Vector3(0, 0.56, 0.0), blue_s)
+		_box(b, Vector3(0.08, 0.09, 0.02), Vector3(0, 0.56, -0.01), M.chrome)
+	# the wheel: suede, deep dish, a yellow top marker
+	_box(wheel_rot, Vector3(0.03, 0.022, 0.034), Vector3(0, 0.178, 0), yellow)
+	_box(wheel_rot, Vector3(0.36, 0.04, 0.03), Vector3(0, 0.0, -0.03), black)
+	# the display on the column: speed, gear, rpm bar, shift lights, the lap timer
+	var dd := _node(k, Vector3(-0.38, 0.975, -0.6), Vector3(-0.32, 0, 0))     # over the sedan dials, above the rim
+	_box(dd, Vector3(0.34, 0.13, 0.01), Vector3.ZERO, _glow(0x050607))
+	_box(dd, Vector3(0.37, 0.15, 0.03), Vector3(0, 0, -0.016), black)
+	_box(dd, Vector3(0.39, 0.015, 0.08), Vector3(0, 0.075, 0.02), black)
+	# a plain hub over the wheel's centre
+	var hc := _box(wheel_rot, Vector3(0.12, 0.1, 0.01), Vector3(0, 0, 0.031), black)
+	_label(hc, "ULV", Vector3(0, 0, 0.006), 0.022, Color(0.95, 0.78, 0.1))
+	rally_spd = _label(dd, "", Vector3(-0.08, 0.008, 0.007), 0.05, Color(1, 1, 1), 96)
+	rally_gear = _label(dd, "", Vector3(0.06, 0.008, 0.007), 0.06, Color(1.0, 0.8, 0.15), 96)
+	rally_lap = _label(dd, "", Vector3(0.0, -0.046, 0.007), 0.022, Color(0.6, 0.85, 1.0), 64)
+	_label(dd, "KM/H", Vector3(-0.08, -0.022, 0.007), 0.01, Color(0.7, 0.72, 0.75))
+	_box(dd, Vector3(0.26, 0.008, 0.002), Vector3(0, 0.044, 0.006), _glow(0x1a1d22))
+	rally_rpm = _node(dd, Vector3(-0.13, 0.05, 0.008))
+	_box(rally_rpm, Vector3(1, 0.008, 0.002), Vector3(0.5, 0, 0), _glow(0x40c0ff))
+	for i in 6:
+		var led := _box(dd, Vector3(0.018, 0.01, 0.008), Vector3(-0.075 + i * 0.03, 0.062, 0.007), _glow(0x202020))
+		led.material_override = led.material_override.duplicate()
+		rally_leds.append(led)
+	# the switch panel in the middle of the bare dash, START under a red flip cover
+	var sp := _node(k, Vector3(0.02, 0.86, -0.62))
+	_box(sp, Vector3(0.3, 0.14, 0.012), Vector3.ZERO, black)
+	var names := ["IGN", "FUEL", "FAN", "SPOT", "WIPE"]
+	for i in 5:
+		var tx := -0.11 + i * 0.055
+		_box(sp, Vector3(0.012, 0.02, 0.03), Vector3(tx, 0.02, 0.015), M.chrome, Vector3(-0.5, 0, 0))
+		_label(sp, names[i], Vector3(tx, -0.025, 0.007), 0.008, Color(0.9, 0.9, 0.85), 32)
+	var sb := _disc(sp, 0.018, 0.02, Vector3(0.11, -0.045, 0.01), _mat(0xd01818, 0.4), 16)
+	_ctl(sb, Vector3(0.02, 0.02, 0.02), "Engine START/STOP (I). Hold the brake (S) to start", "START", sb)
+	# the tall sequential lever and the hydraulic handbrake behind it
+	rally_shift = _node(k, Vector3(-0.08, 0.6, -0.2))
+	_box(rally_shift, Vector3(0.022, 0.34, 0.022), Vector3(0, 0.17, 0), M.chrome)
+	var sk := _box(rally_shift, Vector3(0.045, 0.1, 0.045), Vector3(0, 0.36, 0), black)
+	_ctl(rally_shift, Vector3(0.03, 0.06, 0.03), "Gear lever P R N D: click toward D, right-click toward P (E / Q); it kicks with every upshift", "GEAR", sk, Vector3(0, 0.36, 0))
+	_box(k, Vector3(0.1, 0.08, 0.16), Vector3(-0.08, 0.6, -0.2), metal)
+	rally_hb = _node(k, Vector3(-0.08, 0.6, 0.0))
+	_box(rally_hb, Vector3(0.024, 0.46, 0.024), Vector3(0, 0.23, 0), metal)
+	_box(rally_hb, Vector3(0.04, 0.12, 0.04), Vector3(0, 0.44, 0), _mat(0xd01818, 0.5))
+	_box(k, Vector3(0.08, 0.1, 0.2), Vector3(-0.08, 0.58, 0.0), metal)
+	_label(k, "HANDBRAKE  (SPACE)", Vector3(-0.08, 0.64, 0.105), 0.012, Color(0.9, 0.9, 0.85), 32)
+	# the co-driver's side: the tripmaster on the dash, pace notes on the seat, the extinguisher
+	var tm := _node(k, Vector3(0.4, 0.96, -0.62), Vector3(-0.35, 0, 0))
+	_box(tm, Vector3(0.22, 0.09, 0.05), Vector3(0, 0, -0.02), black)
+	_box(tm, Vector3(0.19, 0.04, 0.005), Vector3(0, 0.01, 0.006), _glow(0x150404))
+	rally_trip = _label(tm, "", Vector3(0, 0.01, 0.01), 0.03, Color(1.0, 0.25, 0.15), 64)
+	_label(tm, "TRIP KM", Vector3(0, -0.03, 0.006), 0.008, Color(0.8, 0.8, 0.78), 32)
+	var notes := _box(k, Vector3(0.2, 0.02, 0.28), Vector3(0.36, 0.51, 0.28), _mat(0xf2f0e8, 1.0), Vector3(0, 0.2, 0))
+	var nl := _label(notes, "SS1  SKÅNERINGEN\n1  L4 > R3-\n2  CR 6 OVER JUMP\n3  KL L2 DON'T CUT", Vector3(0, 0.012, 0), 0.015, Color(0.1, 0.1, 0.15), 32)
+	nl.rotation.x = -PI / 2
+	_rod(k, Vector3(0, 0.36, 0.55), Vector3(0, 0.36, 0.95), 0.055, _mat(0xd01818, 0.4))
+	_box(k, Vector3(0.06, 0.04, 0.06), Vector3(0, 0.36, 0.52), M.chrome)
+
 func _hyper_on(on: bool) -> void:
 	hyper_kit.visible = on
 	for b in sedan_bits: (b as Node3D).visible = not on
@@ -725,6 +858,25 @@ func _build_exterior_lamps() -> void:
 		ext_lamps["head_" + s] = _ext_lamp(Vector3(side * 0.6, 0.62, 2.27), Vector3(0.36, 0.12, 0.03))
 	ext_lamps["brake_C"] = _ext_lamp(Vector3(0, 1.42, -1.4), Vector3(0.3, 0.03, 0.02))
 
+## Move the lamps onto the body of the car you're in (the models differ in length and height):
+## headlamps and front blinkers on its nose, the rest on its tail, the high brake light under the
+## back of its roof.
+func fit_lamps(b: AABB) -> void:
+	var zf := b.end.z + 0.01
+	var zr := b.position.z - 0.01
+	var hx := b.size.x * 0.5
+	var yl := b.position.y + b.size.y * 0.42
+	for side in [-1.0, 1.0]:
+		var s := "L" if side > 0 else "R"
+		ext_lamps["blink_f_" + s].position = Vector3(side * hx * 0.82, yl, zf)
+		ext_lamps["head_" + s].position = Vector3(side * hx * 0.6, yl, zf)
+		ext_lamps["blink_r_" + s].position = Vector3(side * hx * 0.84, yl + 0.1, zr)
+		ext_lamps["brake_" + s].position = Vector3(side * hx * 0.55, yl, zr)
+		ext_lamps["rev_" + s].position = Vector3(side * hx * 0.22, yl, zr)
+		head_spots[0 if side < 0 else 1].position = Vector3(side * hx * 0.6, yl, zf + 0.05)
+	ext_lamps["brake_C"].position = Vector3(0, b.end.y - 0.12, zr + b.size.z * 0.2)
+	ext_lamps["brake_C"].visible = false
+
 func _ext_lamp(pos: Vector3, size: Vector3) -> MeshInstance3D:
 	var m := _box(ext, size, pos, _glow(0x000000))
 	m.material_override = m.material_override.duplicate()
@@ -752,7 +904,15 @@ func attach(c: Vehicle) -> void:
 	visible = true
 	synth.active = true
 	hood_mat.albedo_color = c.paint
-	_hyper_on(c.hyper)
+	_hyper_on(c.hyper or c.rally)
+	hyper_kit.visible = c.hyper
+	rally_kit.visible = c.rally
+	if c.rally:
+		for key in ["dash", "pad", "door"]:
+			(M[key] as StandardMaterial3D).albedo_color = City.hexc(0x2a2c30) if key != "door" else RallyCar.WHITE.darkened(0.1)
+			(M[key] as StandardMaterial3D).roughness = 0.7
+			(M[key] as StandardMaterial3D).metallic = 0.0
+		_trip0 = st.odo
 	_update_transform()
 
 func detach() -> void:
@@ -1010,7 +1170,7 @@ func set_mirror(on: bool) -> void:
 
 func eye_transform(pitch: float, look: float) -> Transform3D:
 	var xf := car.xform()
-	var e := Vector3(-EYE.x, EYE.y - (0.12 if car.hyper else 0.0), -EYE.z)   # cabin space to car space (you sit lower in the hypercar)
+	var e := Vector3(-EYE.x, EYE.y - (0.12 if car.hyper else (0.06 if car.rally else 0.0)), -EYE.z)   # cabin space to car space (you sit lower in the hypercar)
 	return Transform3D(xf.basis * Basis.from_euler(Vector3(pitch, PI + look, 0), EULER_ORDER_YXZ), xf * e)
 
 func update(dt: float, cam: Camera3D) -> void:
@@ -1142,6 +1302,23 @@ func update(dt: float, cam: Camera3D) -> void:
 			var col := 0x30ff60 if i < 3 else (0xffd020 if i < 6 else 0xff2020)
 			if rf > 0.95 and fmod(Time.get_ticks_msec() / 80.0, 2.0) < 1.0: on = true; col = 0x4a8cff
 			((hyper_leds[i] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = City.hexc(col if on else 0x202020)
+	if car.rally:
+		rally_spd.text = str(int(av * 3.6)) if lit else ""
+		rally_gear.text = (g if g != "D" else str(s.ag)) if lit else ""
+		rally_lap.text = ("LAP " + lap_text) if lit else ""
+		rally_trip.text = ("%06.2f" % (s.odo - _trip0)) if lit else ""
+		var rr := clampf(s.rpm / 8000.0, 0.0, 1.0) if run else 0.0
+		rally_rpm.scale = Vector3(maxf(0.001, rr * 0.26), 1, 1)
+		for i in rally_leds.size():
+			var on: bool = run and rr > 0.6 + i * 0.06
+			if rr > 0.95 and fmod(Time.get_ticks_msec() / 70.0, 2.0) < 1.0: on = true
+			((rally_leds[i] as MeshInstance3D).material_override as StandardMaterial3D).albedo_color = City.hexc((0xff2020 if i > 3 else 0xffd020) if on else 0x202020)
+		var hb := Input.is_action_pressed("jump")
+		rally_hb.rotation.x = lerpf(rally_hb.rotation.x, -0.7 if hb else 0.0, minf(1.0, dt * 18.0))
+		if s.ag != _last_ag:
+			rally_shift.rotation.x = 0.3 if s.ag > _last_ag else -0.3
+			_last_ag = s.ag
+		rally_shift.rotation.x = lerpf(rally_shift.rotation.x, 0.0, minf(1.0, dt * 8.0))
 	if lit:
 		var pages := ["ODO %06d km\nTRIP %.1f km" % [int(s.odo), s.trip],
 			"RANGE %d km\nFUEL %d%%" % [int(s.fuel * 50.0 / 0.075), int(s.fuel * 100)],
