@@ -59,7 +59,7 @@ func setup(collision: CityCollision, at: Transform3D) -> void:
 	add_child(synth)
 	_build()
 	cockpit = AlienCockpit.new()
-	cockpit.position = Vector3(0, 1.75, 0)
+	cockpit.position = Vector3(0, 2.6, 0)   # the eye just over the deck, in the dome
 	cockpit.rotation.y = PI          # cabin -Z is the craft's +Z
 	model.add_child(cockpit)
 	cockpit.setup(self)

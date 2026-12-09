@@ -72,8 +72,8 @@ func _chamber() -> void:
 			# leave the window: ahead (-Z, ph near PI), from a little below the eye to well above it
 			var ph := TAU * (i + 0.5) / ns
 			var th := PI * (j + 0.5) / nr
-			var ahead := absf(wrapf(ph - PI, -PI, PI)) < 1.35
-			if ahead and th > 0.42 and th < 1.62: continue
+			var ahead := absf(wrapf(ph - PI, -PI, PI)) < 1.55
+			if ahead and th > 0.4 and th < 2.05: continue
 			var a: Vector3 = pts[j][i]
 			var b: Vector3 = pts[j][i + 1]
 			var cc: Vector3 = pts[j + 1][i + 1]
@@ -89,10 +89,10 @@ func _chamber() -> void:
 	fm.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var fr := []
 	for j in 9:
-		var th := lerpf(0.42, 1.62, float(j) / 8.0)
+		var th := lerpf(0.4, 2.05, float(j) / 8.0)
 		var row := []
 		for i in 17:
-			var ph := PI + lerpf(-1.35, 1.35, float(i) / 16.0)
+			var ph := PI + lerpf(-1.55, 1.55, float(i) / 16.0)
 			var r := 2.15
 			row.append(Vector3(sin(ph) * sin(th) * r * 1.05, cos(th) * r * 0.85 + 0.9, cos(ph) * sin(th) * r))
 		fr.append(row)
@@ -104,12 +104,14 @@ func _chamber() -> void:
 	fmi.mesh = fm.commit()
 	fmi.material_override = film
 	add_child(fmi)
-	# ribs: arched bones over the window and the roof, tapering
+	# ribs: bones framing the window down its sides, and arching over the roof to its top edge
+	# (none across the window itself: you're meant to see out)
 	for k in 5:
-		var ph := PI + lerpf(-1.2, 1.2, k / 4.0)
+		var ph := PI + lerpf(-1.55, 1.55, k / 4.0)
+		var th_end := 2.0 if k == 0 or k == 4 else 0.45
 		var prev := Vector3.ZERO
 		for j in 13:
-			var th := lerpf(0.12, 1.75, j / 12.0)
+			var th := lerpf(0.12, th_end, j / 12.0)
 			var q := Vector3(sin(ph) * sin(th) * 2.08, cos(th) * 1.77 + 0.9, cos(ph) * sin(th) * 1.98)
 			if j > 0: _blob_tube(prev, q, 0.07 - 0.002 * j, skin)
 			prev = q
@@ -231,7 +233,7 @@ func _tendril_mesh(mi: MeshInstance3D, a: Vector3, b: Vector3, t: float) -> void
 # ---------- the instrument ----------
 ## A crystal turning in rings of light, and the two rows of glyphs: height and speed.
 func _instrument() -> void:
-	var hub := node(self, Vector3(0, 1.32, -0.85))
+	var hub := node(self, Vector3(0, 1.52, -0.8))
 	crystal = MeshInstance3D.new()
 	var pm := PrismMesh.new()
 	pm.size = Vector3(0.09, 0.16, 0.09)
@@ -276,7 +278,7 @@ func _instrument() -> void:
 			m.render_priority = 2
 			q.material_override = m
 			var ang := (k - 2) * 0.11
-			q.position = Vector3(sin(ang) * 0.95, 1.55 - row * 0.5, -0.95 * cos(ang) + 0.1)
+			q.position = Vector3(sin(ang) * 0.95, 1.82 - row * 0.3, -0.95 * cos(ang) + 0.1)
 			q.rotation.y = -ang
 			add_child(q)
 			arr.append(m)
@@ -293,7 +295,7 @@ func _instrument() -> void:
 		mm.render_priority = 2
 		mk.material_override = mm
 		var a0 := -3 * 0.11
-		mk.position = Vector3(sin(a0) * 0.95, 1.55 - row * 0.5, -0.95 * cos(a0) + 0.1)
+		mk.position = Vector3(sin(a0) * 0.95, 1.82 - row * 0.3, -0.95 * cos(a0) + 0.1)
 		mk.rotation.y = -a0
 		add_child(mk)
 
