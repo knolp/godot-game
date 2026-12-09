@@ -53,7 +53,7 @@ func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: 
 	else:
 		vx += wx * 5 * dt
 		vz += wz * 5 * dt
-		vy = maxf(-60, vy - GRAVITY * dt)
+		vy = maxf(-60, vy - GRAVITY * City.gravity_k(x, z) * dt)   # (a sixth of it on the Moon)
 	var px0 := x
 	var pz0 := z
 	var stuck := col.hits(x, z, y)

@@ -23,6 +23,7 @@ var intro: Control
 var map: MiniMap
 var dot: ColorRect
 var _toast_t := 0.0
+var map_on := true
 
 class MiniMap extends Control:
 	## A north-up map that scrolls with you over a pre-drawn picture of the whole world.
@@ -248,6 +249,21 @@ const CARD := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 ## Street names from the nearest avenue and street; whichever you are standing on reads first.
 ## Out of town, the signs show the place you are in instead.
 func update_signs(px: float, pz: float, yaw: float, extra: String) -> void:
+	# off the map: in space (far out beyond it) or on the Moon
+	var off := ""
+	if City.on_moon(px, pz):
+		var b: Vector3 = City.moon.base_at()
+		off = "Månbas Ett" if Vector2(px - b.x, pz - b.z).length() < 300.0 else "Månen"
+		sign2.text = "The Moon"
+	elif absf(pz) > 20000.0 or absf(px) > 20000.0:
+		off = "Rymden"
+		sign2.text = "Space"
+	if off != "":
+		sign1.text = off
+		_heading(yaw, extra)
+		map.visible = false
+		return
+	map.visible = map_on
 	if City.arch and City.arch.contains(px, pz):
 		var an: Array = City.arch.place_name(px, pz)
 		sign1.text = an[0]

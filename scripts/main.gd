@@ -182,6 +182,17 @@ func _ready() -> void:
 	add_child(grass)
 	grass.setup(map_img, col)
 	print("  map %d ms" % (Time.get_ticks_msec() - t1))
+	# the Moon's landing country, and space with the globe and the Moon in it
+	moon = MoonLand.new()
+	add_child(moon)
+	moon.build(col)
+	City.moon = moon
+	space = Space.new()
+	add_child(space)
+	space.sun = $Sun
+	space.setup(map_img, env, env.sky.sky_material)
+	space.toast.connect(hud.show_toast)
+	space.earth_far = cam.far
 	_setup_snow()
 	menu = PauseMenu.new()
 	add_child(menu)
@@ -418,6 +429,49 @@ func _dev_args() -> void:
 					break
 		print("ferrytest: calls %s, %d hull samples over land" % [str(calls), hits])
 		for k in spots: print("   ", k, " x", spots[k])
+	if args.has("--spacetest") or args.has("--space") or args.has("--moon"):
+		# up out of the air over the map's middle, across to the Moon, down onto it, back up, home
+		_enter_air(alien)
+		alien.powered = true; alien.charge = 1.0; alien.landing = false; alien.on_ground = false
+		alien.global_position = Vector3(400, 2950, 300)
+		space.carry(alien)
+		print("spacetest: zone %d at %s, %.0f m from the Earth's centre" % [alien.zone, alien.global_position, alien.global_position.distance_to(Space.E)])
+		if args.has("--moon"):
+			alien.global_position = space.M + (space.Fm * Vector3(0.02, 1, 0.03)).normalized() * (Space.RM + 100.0)
+			space.carry(alien)
+			alien.global_position = Vector3(MoonLand.O.x + 60, moon.base_at().y + 40, MoonLand.O.y + 120)
+			alien.yaw = PI
+			print("moontest: zone %d at %s, ground %.1f" % [alien.zone, alien.global_position, City.ground_y(alien.global_position.x, alien.global_position.z)])
+		if args.has("--spacetest"):
+			# steer at the Moon in warp
+			alien.warp = true; alien.warp_k = 1.0
+			var t := 0.0
+			while t < 200.0 and alien.zone == 1:
+				alien.look_dir = (space.M - alien.global_position).normalized()
+				alien.bot = {"f": 1.0}
+				alien.fly(0.05)
+				space.carry(alien)
+				t += 0.05
+			print("spacetest: after %.0f s zone %d at %s (on the moon: %s)" % [t, alien.zone, alien.global_position, City.on_moon(alien.global_position.x, alien.global_position.z)])
+			alien.warp = false
+			alien.bot = {"u": 1.0}
+			t = 0.0
+			while t < 200.0 and alien.zone == 2:
+				alien.fly(0.05)
+				space.carry(alien)
+				t += 0.05
+			print("spacetest: climbed off the moon in %.0f s, zone %d" % [t, alien.zone])
+			alien.warp = true
+			t = 0.0
+			while t < 300.0 and alien.zone == 1:
+				alien.look_dir = (Space.E + Vector3(0, 1500, -2600) - alien.global_position).normalized()
+				alien.bot = {"f": 1.0}
+				alien.fly(0.05)
+				space.carry(alien)
+				t += 0.05
+			print("spacetest: home after %.0f s, zone %d at %s" % [t, alien.zone, alien.global_position])
+			alien.bot = {}
+			alien.warp = false
 	if args.has("--alien"):
 		var ap := alien.global_position
 		player.x = ap.x + 12; player.z = ap.z; player.y = City.ground_y(player.x, player.z)
@@ -1162,6 +1216,8 @@ var inv := Inventory.new()
 var inv_ui: InventoryUI
 var fishing: Fishing
 var herds: Herds
+var moon: MoonLand
+var space: Space
 var rod_prop: Node3D
 var lap_best := INF
 func _lap_timer(car: Vehicle, x0: float, z0: float, dt: float) -> void:
@@ -1366,6 +1422,9 @@ func _process(delta: float) -> void:
 		cam.rotation = Vector3(player.pitch, player.yaw, 0)
 	_update_signals(clock)
 	tod.step(dt)
+	if flying and aircraft == alien: alien.look_dir = -cam.global_basis.z
+	for v in [alien]: space.carry(v)
+	space.update(dt, cam, free_cam.origin if free_cam != null else cam.global_position)
 	var zoom_held: bool = playing and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
 	var zf := player.fov * zoom_k
@@ -1520,12 +1579,14 @@ func _apply_settings(s: Dictionary) -> void:
 	City.set_view(s.view)
 	Flora.set_detail(s.view)
 	cam.far = lerpf(1600.0, 3800.0, clampf((s.view - 0.4) / 0.6, 0.0, 1.0))
+	if space: space.earth_far = cam.far
 	get_viewport().msaa_3d = Viewport.MSAA_2X if s.msaa else Viewport.MSAA_DISABLED
 	# shorter view distance also means cheaper shadows: fewer cascades, not as far
 	var vq := clampf((s.view - 0.4) / 0.6, 0.0, 1.0)
 	$Sun.directional_shadow_max_distance = lerpf(140.0, 260.0, vq)
 	$Sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if s.view >= 0.75 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	hud.map.visible = s.minimap
+	hud.map_on = s.minimap
 	get_viewport().scaling_3d_scale = s.render_scale
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if s.vsync else DisplayServer.VSYNC_DISABLED)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, s.volume)))

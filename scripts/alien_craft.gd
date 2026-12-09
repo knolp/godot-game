@@ -18,7 +18,7 @@ const HOLD := 8                         # how many animals the hold takes
 const R_HULL := 9.0
 const CRUISE := 70.0             # top speed, m/s
 const WARP := 420.0              # in warp
-const CLIMB := 22.0
+const CLIMB := 30.0
 const CEILING := 3000.0
 
 var col: CityCollision
@@ -37,6 +37,9 @@ var warp := false
 var warp_k := 0.0
 var beam := false
 var cargo := {}                  # species -> how many are aboard
+var zone := 0                    # 0 over the Earth's map, 1 in space, 2 over the Moon (space.gd)
+var space_basis := Basis.IDENTITY   # in space: which way is "up" (away from where it left)
+var look_dir := Vector3.FORWARD     # in space, W flies where you're looking (main sets it)
 var on_ground := true
 var occupied := false
 var _exit := Vector3.ZERO
@@ -230,7 +233,9 @@ func _deliver() -> void:
 # ---------- what main.gd asks of a vehicle ----------
 func heading_yaw() -> float: return yaw
 func speed_kmh() -> float: return vel.length() * 3.6
-func altitude() -> float: return global_position.y - maxf(City.land_y(global_position.x, global_position.z), City.WATER_Y)
+func altitude() -> float:
+	if zone == 1: return 9999.0
+	return global_position.y - maxf(City.land_y(global_position.x, global_position.z), City.WATER_Y)
 
 func near(p: Vector3, r := 11.0) -> bool:
 	return Vector2(p.x - global_position.x, p.z - global_position.z).length() < r and absf(p.y - global_position.y) < 5.0
@@ -315,6 +320,9 @@ func fly(dt: float) -> void:
 	# settled and asked to rise (Space): it lifts off, no need to find G first
 	if powered and charge >= 0.6 and landing and on_ground and up > 0.5: toggle_land()
 	var pos := global_position
+	if zone == 1:
+		_fly_space(dt, fwd_in, turn, side, up)
+		return
 	var floor_y := col.floor_y(pos.x, pos.z, pos.y + 1.0)
 	var ground := maxf(City.ground_y(pos.x, pos.z), maxf(floor_y, City.WATER_Y))
 	if charge < 0.6 or on_ground and landing:
@@ -354,8 +362,9 @@ func fly(dt: float) -> void:
 	# (the map's own rectangle: City.in_world is "can you walk or drive here", false over every
 	# lake and the sea, which turned the craft back over water as if it were the edge)
 	var ahead := Vector2(pos.x + vel.x * 1.5, pos.z + vel.z * 1.5)
-	var mid := Vector2(City.WORLD_X0 + City.WORLD_X1, City.WORLD_Z0 + City.WORLD_Z1) * 0.5
-	var half := Vector2(City.WORLD_X1 - City.WORLD_X0, City.WORLD_Z1 - City.WORLD_Z0) * 0.5 - Vector2(80, 80)
+	var bounds := City.bounds_at(pos.x, pos.z)
+	var mid := bounds.get_center()
+	var half := bounds.size * 0.5 - Vector2(80, 80)
 	if absf(ahead.x - mid.x) > half.x or absf(ahead.y - mid.y) > half.y:
 		var c := Vector3(mid.x - pos.x, 0, mid.y - pos.z).normalized()
 		vel = vel.slide(-c) + c * 5.0 if vel.dot(c) < 0.0 else vel
@@ -384,6 +393,25 @@ func fly(dt: float) -> void:
 	global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch_v) * Basis(Vector3.BACK, bank_v), np + Vector3(0, bob, 0))
 	_animate(dt)
 
+## In space: no ground, no edge, no air; it flies relative to space_basis (its "up" when it
+## left), a good deal faster, and faster still in warp.
+func _fly_space(dt: float, fwd_in: float, turn: float, side: float, up: float) -> void:
+	on_ground = false
+	landing = false
+	var B := space_basis
+	var top := (WARP * 3.0) if warp_k > 0.5 else CRUISE * 3.0
+	var fwd := B * Vector3(sin(yaw), 0, cos(yaw))
+	var right := B * Vector3(cos(yaw), 0, -sin(yaw))
+	var upv := B * Vector3.UP
+	# point and go: W/S along where you look, A/D still turn it, Q/E slide, Space/Shift up/down
+	var want := (look_dir.normalized() * fwd_in - right * side) * top + upv * up * CLIMB * 4.0 * (1.0 + 3.0 * warp_k)
+	vel = vel.move_toward(want, (40.0 + 400.0 * warp_k) * dt)
+	yaw_rate = move_toward(yaw_rate, turn * (1.4 - 0.9 * warp_k), dt * 4.0)
+	yaw = wrapf(yaw + yaw_rate * dt, -PI, PI)
+	bank_v = lerpf(bank_v, clampf(yaw_rate * 0.15, -0.15, 0.15), minf(1.0, dt * 3.0))
+	global_transform = Transform3D(B * Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, bank_v), global_position + vel * dt)
+	_animate(dt)
+
 func _animate(dt: float) -> void:
 	var p := charge
 	rim.rotation.y += dt * (0.3 + 2.5 * p + 6.0 * warp_k)
@@ -405,14 +433,16 @@ func _animate(dt: float) -> void:
 
 # ---------- camera and hints ----------
 func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
-	var p := global_position + Vector3(0, 2.5, 0)
+	var B := space_basis if zone == 1 else Basis.IDENTITY
+	var p := global_position + B * Vector3(0, 2.5, 0)
 	if chase:
 		var H := yaw + look
 		var el := clampf(0.3 - pitch_in, -0.1, 1.4)
 		var D := 34.0
-		var c := Vector3(p.x - sin(H) * cos(el) * D, p.y + sin(el) * D, p.z - cos(H) * cos(el) * D)
-		c.y = maxf(c.y, City.ground_y(c.x, c.z) + 1.0)
-		return Transform3D(Basis.looking_at(p - c, Vector3.UP), c)
+		var o := B * Vector3(-sin(H) * cos(el) * D, sin(el) * D, -cos(H) * cos(el) * D)
+		var c := p + o
+		if zone != 1: c.y = maxf(c.y, City.ground_y(c.x, c.z) + 1.0)
+		return Transform3D(Basis.looking_at(p - c, B * Vector3.UP), c)
 	var eye := cockpit.global_transform * AlienCockpit.EYE
 	return Transform3D(cockpit.global_basis * Basis.from_euler(Vector3(pitch_in, look, 0), EULER_ORDER_YXZ), eye)
 
