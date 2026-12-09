@@ -181,6 +181,8 @@ func _move(v, to: Vector3, R: Basis, zone: int) -> void:
 	else:
 		v.global_transform = Transform3D((R * xf.basis).orthonormalized(), to)
 	v.vel = R * v.vel
+	# coming down into the air, or down to the Moon: the field / the air takes most of the speed off
+	if zone != 1: v.vel = v.vel.limit_length(90.0)
 	v.zone = zone
 
 # ---------- the sky for where you are ----------

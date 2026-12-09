@@ -130,6 +130,10 @@ func _ready() -> void:
 	alien.setup(col, north.alien_spawn)
 	alien.toast.connect(hud.show_toast)
 	alien.delivered.connect(_on_delivered)
+	rocket = Rocket.new()
+	add_child(rocket)
+	rocket.setup(col, north.rocket_spawn)
+	rocket.toast.connect(hud.show_toast)
 	# the herds the alien craft comes for; the backpack; the fishing rod
 	herds = Herds.new()
 	add_child(herds)
@@ -193,6 +197,7 @@ func _ready() -> void:
 	space.setup(map_img, env, env.sky.sky_material)
 	space.toast.connect(hud.show_toast)
 	space.earth_far = cam.far
+	rocket.space = space
 	_setup_snow()
 	menu = PauseMenu.new()
 	add_child(menu)
@@ -429,6 +434,51 @@ func _dev_args() -> void:
 					break
 		print("ferrytest: calls %s, %d hull samples over land" % [str(calls), hits])
 		for k in spots: print("   ", k, " x", spots[k])
+	if args.has("--rocket") or args.has("--rockettest"):
+		var rp := rocket.global_position
+		player.x = rp.x + 5; player.z = rp.z; player.y = col.floor_y(player.x, player.z, rp.y + 1.0)
+		_enter_air(rocket)
+		if args.has("--rockettest") or args.has("--fly"):
+			# up off the pad, a pitch-over, and on up into space
+			rocket.engine = true; rocket.spool = 1.0
+			var t := 0.0
+			var out := ""
+			rocket.bot = {"throttle": 0.8}
+			while t < 140.0 and rocket.zone == 0:
+				if t > 6.0 and t < 9.0: rocket.bot = {"throttle": 0.8, "p": 0.3}
+				elif t >= 9.0: rocket.bot = {"throttle": 1.0}
+				rocket.fly(0.05)
+				space.carry(rocket)
+				t += 0.05
+				if int(t * 20) % 200 == 0: out += " %ds alt %d v %d;" % [int(t), int(rocket.altitude()), int(rocket.vel.length())]
+				if args.has("--fly") and t > 8.0: break
+			print("rockettest: lift-off%s zone %d after %.0f s" % [out, rocket.zone, t])
+			if args.has("--rockettest"):
+				# coast to the Moon: point at it, burn, then turn and slow for it
+				var t2 := 0.0
+				while t2 < 200.0 and rocket.zone == 1:
+					var to := (space.M - rocket.global_position)
+					rocket.global_basis = Basis(Quaternion(rocket.global_basis.y, to.normalized()) * rocket.global_basis.get_rotation_quaternion()).orthonormalized()
+					rocket.vel = rocket.vel.slide(to.normalized()) * 0.9 + to.normalized() * rocket.vel.dot(to.normalized())   # (the script's own course corrections)
+					rocket.bot = {"throttle": 1.0 if rocket.vel.dot(to.normalized()) < 400.0 else 0.0}
+					rocket.fly(0.05)
+					space.carry(rocket)
+					t2 += 0.05
+				print("rockettest: reached zone %d after %.0f s at %s, v %d" % [rocket.zone, t2, rocket.global_position, int(rocket.vel.length())])
+				# set down on the Moon: hover-slam by script, upright
+				var t3 := 0.0
+				rocket.global_basis = Basis.IDENTITY
+				rocket.legs = true
+				while t3 < 240.0 and not rocket.on_ground:
+					var alt := rocket.altitude()
+					var want_vs := -clampf(alt * 0.12, 2.0, 60.0)
+					var need := (rocket.gravity() + (want_vs - rocket.vel.y) * 1.5) * Rocket.MASS / Rocket.T_MAX
+					rocket.vel.x *= 0.98; rocket.vel.z *= 0.98
+					rocket.bot = {"throttle": clampf(need, 0.0, 1.0)}
+					rocket.fly(0.05)
+					t3 += 0.05
+				print("rockettest: on the Moon %s after %.0f s at %s (alt %.1f)" % [rocket.on_ground, t3, rocket.global_position, rocket.altitude()])
+			rocket.bot = {}
 	if args.has("--spacetest") or args.has("--space") or args.has("--moon"):
 		# up out of the air over the map's middle, across to the Moon, down onto it, back up, home
 		_enter_air(alien)
@@ -1073,6 +1123,9 @@ func _toggle_car() -> void:
 	if alien.near(me):
 		_enter_air(alien)
 		return
+	if rocket.near(me):
+		_enter_air(rocket)
+		return
 	var car := fleet.nearest(player.x, player.z)
 	if car == null: return
 	_enter_car(car)
@@ -1086,7 +1139,7 @@ func _enter_air(a) -> void:
 	player.pitch = 0.0
 	a.enter()
 	a.set_cockpit(false, cam)
-	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else ("…" if a is AlienCraft else "Speedboat"))))))
+	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat")))))))
 
 func _exit_air() -> void:
 	if aircraft == null or not aircraft.leave(): return
@@ -1217,6 +1270,7 @@ var inv_ui: InventoryUI
 var fishing: Fishing
 var herds: Herds
 var moon: MoonLand
+var rocket: Rocket
 var space: Space
 var rod_prop: Node3D
 var lap_best := INF
@@ -1354,7 +1408,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/area_femtioett.gd", "scripts/racetrack.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
+	for f in ["scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -1380,6 +1434,7 @@ func _process(delta: float) -> void:
 	plane.fly(dt)
 	jet.fly(dt)
 	alien.fly(dt)
+	rocket.fly(dt)
 	speedboat.fly(dt)
 	ferry.fly(dt)
 	for sled in sleds: sled.fly(dt)
@@ -1423,7 +1478,7 @@ func _process(delta: float) -> void:
 	_update_signals(clock)
 	tod.step(dt)
 	if flying and aircraft == alien: alien.look_dir = -cam.global_basis.z
-	for v in [alien]: space.carry(v)
+	for v in [alien, rocket]: space.carry(v)
 	space.update(dt, cam, free_cam.origin if free_cam != null else cam.global_position)
 	var zoom_held: bool = playing and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)

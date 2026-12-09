@@ -319,7 +319,7 @@ helicopter.
 | I | Engine start / stop (it takes a few seconds to spool up) |
 | N | Nozzle: down for hover, aft for wingborne flight (it swings over in about 6 s) |
 | Hover | Space/Shift climb and sink (let go and it holds its height, gently near the ground) · W/S/A/D ask for a ground speed and it tilts to get it · Q/E turn |
-| Flight | W/S pitch · A/D roll · Q/E rudder · Space/Shift throttle (full throttle lights the afterburner) |
+| Flight | W/S pitch · A/D roll · Q/E rudder · Space/Shift throttle (full throttle lights the afterburner: 2.5× the thrust, supersonic, about 1,500 km/h) |
 | G / B / L | Gear (not on the ground) / wheel brakes / lights |
 | V | Cockpit (with a head-up display) or chase view |
 
@@ -371,7 +371,8 @@ Gotland, black-and-white cows on the Skåne farmland, reindeer on the Lapland fe
 saucer in low (under about 60 m) and they scatter from under it; turn on the beam (L) and any caught
 in its light float up, turning slowly, into the hold. Let go of the beam and they drift back down
 and run. The hold takes eight: eight pods along the right wall of the chamber glow pink as they
-fill. Fly home to Area FemtioEtt and settle (G) on the pad, and they're taken away; your tally is
+fill. A round pool in the floor in front of the seat shows the ground straight below the hull, with the
+beam's circle drawn on it, so you can find them from inside. Fly home to Area FemtioEtt and settle (G) on the pad, and they're taken away; your tally is
 in the backpack. Taken animals turn up back in their herd a while later. In warp the whole view swims, splits into colours and
 streaks out from the middle. Buildings don't stop it so much as get shrugged off: its field pushes
 it back.
@@ -418,6 +419,47 @@ Baltic coasts and the archipelago; cod, saithe, mackerel, haddock and the odd sa
 perch, roach, pike, zander, bream and eels in the southern lakes; Arctic char, whitefish, perch and
 grayling through a hole in the ice on the frozen lakes up north; perch, roach and eels in Midtown's
 harbour, along with boots and bicycles. Somewhere there's a giant pike.
+
+## Kiruna rymdbas and Nordstjärnan
+
+Out on the north-western fells, after Esrange (the real range east of Kiruna), is **Kiruna
+rymdbas**: a raised concrete launch pad with its flame trench and yellow-and-black edges, a 34 m
+lattice service tower with three swing arms and a red-and-white crown, lightning masts and
+floodlights, the tall white assembly hall, the blockhouse with its slit windows, a row of radomes,
+two tracking dishes, the fuel farm and the Swedish flag. On the pad stands **Nordstjärnan**, a
+single-stage rocket that takes off and lands upright: 24 m of white with black bands, a dark nose,
+four fins and four landing legs.
+
+| Key | Nordstjärnan |
+| --- | --- |
+| I | Light / stop the engine |
+| Space / Shift | Throttle up / down (it stays where you leave it); X full, Z cut |
+| W/S · A/D · Q/E | Pitch · yaw · roll (a stability system holds it steady when you let go) |
+| G | Landing legs (out to land) |
+| V | Cabin or chase view |
+
+Inside you face the nose through a big round window (on the pad, straight up at the sky). The
+panel has a display of height, climb, speed, throttle and gravity, a navball, and a screen from
+a camera under the engine looking straight down past the legs, to land by. A little diamond on the
+glass points at the Moon (from the Moon, at the Earth). Put it down under 6 m/s, near upright,
+legs out, or it's a write-off and a new one stands on the pad.
+
+## Space, the planet and the Moon
+
+The world itself stays flat, but it's on a planet now. Fly high enough (about 2.9 km) in the
+alien craft or the rocket and the sky darkens to stars on the way up; then you leave the
+atmosphere and are out above the same spot on the **globe**. The globe is painted with the world's
+own map over about a third of it, with ocean, polar ice and drifting cloud everywhere else, and a
+blue rim of air. In space the alien craft flies where you look (W), fast, faster in warp; the
+rocket coasts where its thrust sends it.
+
+The **Moon** floats above the Earth (from the ground you can see it in the sky). Come down on it
+and you're over its own landing country: 6 km of grey regolith, craters with bright rims and
+ejecta, a dark mare with **Månbas Ett** (a lander, a flag, a sign, boulders), the Earth hanging in
+the black sky. Get out and walk: a sixth of the gravity, so you jump high. Climb about 2.4 km
+off it and you're back in space beside it. Fly back into the Earth's air and you come down over
+the matching spot of the map; if that was out over the open ocean, you come down just off the
+coast.
 
 ## The railway
 
@@ -809,6 +851,11 @@ scripts/alien_craft.gd  the alien craft: model, flight and warp
 scripts/racetrack.gd    Skåneringen: the circuit, its levelled site, pits, grandstand, rallycross loop
 scripts/rallycar.gd     the Ulv R4 rally car's model
 scripts/herds.gd        sheep, cows and reindeer that wander, flee and get beamed up
+scripts/space.gd        the globe, space and the Moon in it, carrying craft between them, the sky up there
+scripts/moon_land.gd    the Moon's landing country and Månbas Ett
+scripts/space_center.gd Kiruna rymdbas (after Esrange)
+scripts/rocket.gd       Nordstjärnan: model and flight
+scripts/rocket_cockpit.gd  its cabin: display, navball, down camera, the pointer to the Moon
 scripts/inventory.gd    the backpack's contents, saved between sessions
 scripts/inventory_ui.gd the backpack panel (I)
 scripts/fishing.gd      the rod, casting, the float, bites, reeling, the fish
@@ -858,6 +905,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--jettest` flies the VX-1 by script (hover, transition, flight, back to hover); `--jet [--cabview]` puts you in it.
 `--alien [--fly [--warp]] [--cockpit]` puts you in the alien craft (and flies it out of the hangar, into warp).
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
+`--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes

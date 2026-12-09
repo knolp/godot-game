@@ -58,6 +58,8 @@ var heli_spawn := Transform3D()
 var cessna_spot := Transform3D()
 var jet_spawn := Transform3D()
 var alien_spawn := Transform3D()
+var kiruna := {}         # Kiruna rymdbas's levelled site (SpaceCenter.pick)
+var rocket_spawn := Transform3D()
 var a51 := {}            # Area FemtioEtt's levelled site (AreaFemtioEtt.pick)
 var places: Array = []    # [name, x, z, radius]
 var ski_loop := PackedVector2Array()   # the ski track (latu) round the lake ice, for the skiers
@@ -174,6 +176,7 @@ func build() -> void:
 			var c: Vector2 = st.a + st.u * st.len * 0.5
 			if contains(c.x, c.y): places.append([Railway.PLACE_NAMES.get(st.name, st.name), c.x, c.y, 110.0, "Rautatieasema"])
 	a51 = AreaFemtioEtt.pick(self)
+	kiruna = SpaceCenter.pick(self, a51.c if not a51.is_empty() else Vector2(1e6, 1e6))
 	print("  north terrain %d ms" % (Time.get_ticks_msec() - t0))
 	_terrain_mesh()
 	_road_meshes()
@@ -187,6 +190,7 @@ func build() -> void:
 		for p in town.places: places.append(p)
 	_lapland()
 	alien_spawn = AreaFemtioEtt.build(self, a51)
+	rocket_spawn = SpaceCenter.build(self, kiruna)
 	_forest()
 	_furnish()
 	window_mat = ShaderMaterial.new()
