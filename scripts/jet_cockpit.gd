@@ -1,8 +1,12 @@
 class_name JetCockpit
 extends CockpitKit
 ## The VX-1's cockpit: a head-up display on the combiner glass (speed, height, climb, throttle,
-## nozzle angle, gear), the throttle and nozzle levers by the left hand, the gear handle on the
-## right, a start button and the light switch. Cabin space: +X right, -Z forward.
+## nozzle angle, gear), the instrument panel with the airspeed and altimeter dials either side of
+## a multi-function display (attitude, altitude and radar height, climb, speed, heading, mode:
+## FlightGauges drawn into a SubViewport and shown on the screen), the throttle and nozzle levers
+## by the left hand, the gear handle on the right, a start button and the light switch.
+## Everything you fly by is in here, nothing is drawn over the view. Cabin space: +X right,
+## -Z forward.
 
 const EYE := Vector3(0.0, 3.02, 0.25)
 
@@ -14,6 +18,7 @@ var thr_n: Node3D
 var noz_n: Node3D
 var gear_n: Node3D
 var g := {}
+var mfd_vp: SubViewport
 
 func setup(j: Jet) -> void:
 	jet = j
@@ -29,6 +34,32 @@ func setup(j: Jet) -> void:
 	g.spd = gauge(panel, Vector3(-0.28, 0.02, 0.002), 0.085, 225, 270, 30, 5, [], [0, 200, 400, 600], "KT")
 	g.alt = gauge(panel, Vector3(0.28, 0.02, 0.002), 0.085, 90, 360, 50, 5, [], [0, 2, 4, 6, 8], "ALT x100 m", 1, true)
 	button(panel, Vector3(0.0, -0.14, 0.006), 0.09, 0.05, "START", "Engine start / stop (I)", "START")
+	# the multi-function display between the dials: drawn at twice its size for crisp figures
+	mfd_vp = SubViewport.new()
+	mfd_vp.size = Vector2i(FlightGauges.SIZE * 2.0)
+	mfd_vp.transparent_bg = false
+	mfd_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var fg := FlightGauges.new()
+	fg.jet = j
+	fg.scale = Vector2(2, 2)
+	var bg := ColorRect.new()
+	bg.color = Color(0.03, 0.035, 0.04)
+	bg.size = FlightGauges.SIZE * 2.0
+	mfd_vp.add_child(bg)
+	mfd_vp.add_child(fg)
+	add_child(mfd_vp)
+	box(panel, Vector3(0.38, 0.185, 0.02), Vector3(0, 0.035, 0.0), black)          # the bezel
+	var scr := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.35, 0.35 * FlightGauges.SIZE.y / FlightGauges.SIZE.x)
+	scr.mesh = qm
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_texture = mfd_vp.get_texture()
+	sm.albedo_color = Color(1.1, 1.1, 1.1)
+	scr.material_override = sm
+	scr.position = Vector3(0, 0.035, 0.0115)
+	panel.add_child(scr)
 	# the head-up display: a tilted glass with green figures on it
 	box(self, Vector3(0.22, 0.12, 0.08), Vector3(0, 2.82, -0.72), black)
 	var comb := StandardMaterial3D.new()
@@ -77,6 +108,8 @@ func update(_dt: float) -> void:
 	thr_n.rotation.x = -jet.throttle * 0.8
 	noz_n.rotation.x = -jet.nozzle * 1.2
 	gear_n.rotation.x = 0.0 if jet.gear else -0.8
+	# the display only renders while you are in the cockpit
+	mfd_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
 	if not visible: return
 	hud.text = "%3d KT      %4d M\nVS %+.1f   THR %d%%%s\nNOZ %2d°   %s" % [int(kt), int(jet.altitude()), jet.vel.y, int(jet.throttle * 100), " AB" if jet.burner else "", int(jet.nozzle * 90), "GEAR DN" if jet.gear else "GEAR UP"]
 	if active_view and cam:

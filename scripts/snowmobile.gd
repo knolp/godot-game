@@ -377,4 +377,4 @@ func hint() -> String:
 	if not engine: return "Snowmobile: I starts it. W throttle, S brake (reverse when stopped), A/D steer, L light, H heated grips. F gets off."
 	if fuel <= 0.0: return "Out of fuel."
 	if not snowy(global_position.x, global_position.z): return "No snow here: it will barely move. Find snow or ice."
-	return "W throttle, S brake, A/D steer, L light, B horn, H heated grips. %d km/h" % int(speed_kmh())
+	return "W throttle, S brake, A/D steer, L light, B horn, H heated grips"

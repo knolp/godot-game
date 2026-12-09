@@ -1,6 +1,7 @@
 class_name FlightGauges
 extends Control
-## Head-down flight instruments drawn on the screen while you fly the VX-1 (in both views):
+## The VX-1's multi-function display, in the middle of the cockpit's instrument panel (drawn into
+## a SubViewport by JetCockpit and shown on a screen there, not over the game view):
 ## an attitude indicator (sky and ground, the horizon rolling and moving with the nose, a pitch
 ## ladder every 10°, a bank scale with a pointer, the fixed aircraft symbol) and beside it the
 ## altitude above sea level and above the ground, the climb rate with a little bar, the speed and
@@ -8,11 +9,12 @@ extends Control
 
 var jet: Jet
 const R := 78.0
+const SIZE := Vector2(420, 190)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	anchor_left = 0.5; anchor_right = 0.5; anchor_top = 1.0; anchor_bottom = 1.0
-	offset_left = -210.0; offset_right = 210.0; offset_top = -250.0; offset_bottom = -60.0
+	position = Vector2.ZERO
+	size = SIZE
 
 func _process(_dt: float) -> void:
 	visible = jet != null and jet.occupied

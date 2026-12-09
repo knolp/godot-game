@@ -121,9 +121,7 @@ func _ready() -> void:
 	add_child(jet)
 	jet.setup(col, north.jet_spawn)
 	jet.toast.connect(hud.show_toast)
-	var fg := FlightGauges.new()
-	fg.jet = jet
-	hud.add_child(fg)
+	# (the VX-1's flight instruments are on its instrument panel: JetCockpit)
 	speedboat = Boat.new()
 	add_child(speedboat)
 	speedboat.setup_speedboat(col, arch.speedboat_spawn)
@@ -1091,11 +1089,10 @@ func _process(delta: float) -> void:
 	if absf(cam.fov - zf) > 0.04: cam.fov = zf
 	_update_snow()
 	if _frame % 3 == 0:
+		# speed and height are read off the vehicle's own instruments (speedometer, airspeed,
+		# altimeter, the VX-1's display), not printed over the view
 		var extra := ""
-		if driving: extra = " · %d km/h" % roundi(absf(driving.v) * 3.6)
-		if flying and aircraft is Boat: extra = " · %d kn" % roundi(aircraft.knots())
-		elif flying: extra = " · %d km/h · %d m" % [roundi(aircraft.speed_kmh()), roundi(aircraft.global_position.y)]
-		if on_ferry: extra = " · M/S Tärnan %d kn" % roundi(ferry.knots())
+		if on_ferry: extra = " · M/S Tärnan"
 		var mk := [[Vector2(heli.global_position.x, heli.global_position.z), Color("6fd6ff")],
 			[Vector2(plane.global_position.x, plane.global_position.z), Color("ff9a3c")], [north.pumps[0], Color("3fd07a")],
 			[Vector2(speedboat.global_position.x, speedboat.global_position.z), Color("d84aff")], [Vector2(ferry.global_position.x, ferry.global_position.z), Color("ffe04a")]]

@@ -538,4 +538,4 @@ func hint() -> String:
 	if cockpit and cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
 	if not engine: return "Speedboat: I starts the outboard. W/S throttle, A/D steer, B horn. F gets off at a jetty."
 	if fuel <= 0: return "Out of fuel. Paddle... or fast travel."
-	return "W/S throttle (it stays where you leave it), A/D steer, B horn, L nav lights. %d kn" % int(knots())
+	return "W/S throttle (it stays where you leave it), A/D steer, B horn, L nav lights"

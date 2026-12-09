@@ -514,5 +514,5 @@ func hint() -> String:
 	if not engine: return "VX-1: I starts the engine. Then hold Space to lift off in hover. V: cockpit."
 	if spool < 0.95: return "Spooling up… %d%%" % int(spool * 100)
 	if nozzle_target > 0.5:
-		return "HOVER  ·  Space/Shift climb/sink (let go = hold height) · W/S/A/D tilt · Q/E turn · N: nozzle aft for flight · %d m · %d km/h" % [int(altitude()), int(speed_kmh())]
-	return "FLIGHT  ·  W/S pitch · A/D roll · Q/E rudder · Space/Shift throttle %d%%%s · G gear · N: nozzle down to hover · %d m · %d km/h" % [int(throttle * 100), " AB" if burner else "", int(altitude()), int(speed_kmh())]
+		return "HOVER  ·  Space/Shift climb/sink (let go = hold height) · W/S/A/D tilt · Q/E turn · N: nozzle aft for flight"
+	return "FLIGHT  ·  W/S pitch · A/D roll · Q/E rudder · Space/Shift throttle · G gear · N: nozzle down to hover"

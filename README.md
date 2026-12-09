@@ -322,9 +322,12 @@ helicopter.
 | G / B / L | Gear (not on the ground) / wheel brakes / lights |
 | V | Cockpit (with a head-up display) or chase view |
 
-While you fly it, flight instruments sit at the bottom of the screen in both views: an attitude
-indicator (artificial horizon with pitch ladder and bank scale) and altitude above sea level,
-height above the ground (red when low), climb rate with a bar, speed, heading and mode.
+Everything you fly by is in the cockpit, nothing is drawn over the view: the head-up display on
+the combiner glass, and on the instrument panel the airspeed and altimeter dials either side of a
+multi-function display — an attitude indicator (artificial horizon with pitch ladder and bank
+scale) and altitude above sea level, height above the ground (red when low), climb rate with a
+bar, speed, heading and mode. (Likewise the cars, boats, snowmobile and aircraft show their speed
+and height only on their own instruments; the status line keeps just the place and heading.)
 
 In wingborne flight it flies where it points: turn by rolling (A/D) and pulling (S); the nose
 comes round with the bank and the flight path follows it, so no more skidding or flying backwards.
@@ -439,7 +442,12 @@ The planning tools are in `tools/towns/`:
 - `growth.py` runs the simulation;
 - `render.py` draws the plan, the timeline and the animation;
 - `export.py` writes the game data and checks it against the real road curves;
-- `overlay.py` compares the game's world map with the plan.
+- `overlay.py` compares the game's world map with the plan;
+- `clean_roads.py` tidies the grown street network the way city generators do after growth:
+  stubs poking past a junction are trimmed back to it, ends that stop just short are extended to
+  meet the street, streets lying on top of each other or crossing at a glancing angle give way to
+  the better street (the shared stretch is cut out of the lesser one), loops are cut, scraps
+  dropped and buildings standing on a street removed. Both towns' data has been through it.
 
 `--ortho X Z SIZE` and `--nofog` give a straight-down orthographic view for laying the game over
 the plan.
