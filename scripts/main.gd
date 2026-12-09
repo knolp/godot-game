@@ -30,6 +30,7 @@ var sleds: Array = []
 var rail: Railway
 var train: Train
 var jet: Jet
+var alien: AlienCraft
 var landmarks: Landmarks
 var heli: Helicopter
 var plane: Cessna
@@ -121,6 +122,10 @@ func _ready() -> void:
 	add_child(jet)
 	jet.setup(col, north.jet_spawn)
 	jet.toast.connect(hud.show_toast)
+	alien = AlienCraft.new()
+	add_child(alien)
+	alien.setup(col, north.alien_spawn)
+	alien.toast.connect(hud.show_toast)
 	# (the VX-1's flight instruments are on its instrument panel: JetCockpit)
 	speedboat = Boat.new()
 	add_child(speedboat)
@@ -262,6 +267,27 @@ func _dev_args() -> void:
 					break
 		print("ferrytest: calls %s, %d hull samples over land" % [str(calls), hits])
 		for k in spots: print("   ", k, " x", spots[k])
+	if args.has("--alien"):
+		var ap := alien.global_position
+		player.x = ap.x + 12; player.z = ap.z; player.y = City.ground_y(player.x, player.z)
+		_enter_air(alien)
+		if args.has("--fly"):
+			alien.powered = true; alien.charge = 1.0
+			alien.toggle_land()
+			alien.bot = {"u": 0.3}
+			for f in 30: alien.fly(1.0 / 30.0)
+			alien.bot = {"f": 0.5}
+			for f in 180:
+				alien.fly(1.0 / 30.0)
+				if f % 30 == 0: print("  alien out: alt %.1f at (%.0f, %.0f)" % [alien.altitude(), alien.global_position.x, alien.global_position.z])
+			alien.bot = {"u": 1.0, "f": 1.0}
+			for f in 150: alien.fly(1.0 / 30.0)
+			if args.has("--warp"):
+				alien.toggle_warp()
+				alien.bot = {"f": 1.0}
+				for f in 60: alien.fly(1.0 / 30.0)
+			alien.bot = {}
+			print("alien dev fly: alt %.0f, speed %.0f, at (%.0f, %.0f)" % [alien.altitude(), alien.vel.length(), alien.global_position.x, alien.global_position.z])
 	if args.has("--jet"):
 		var jp := jet.global_position
 		player.x = jp.x + 4; player.z = jp.z; player.y = City.ground_y(player.x, player.z)
@@ -813,6 +839,9 @@ func _toggle_car() -> void:
 	if jet.near(me):
 		_enter_air(jet)
 		return
+	if alien.near(me):
+		_enter_air(alien)
+		return
 	var car := fleet.nearest(player.x, player.z)
 	if car == null: return
 	_enter_car(car)
@@ -826,7 +855,7 @@ func _enter_air(a) -> void:
 	player.pitch = 0.0
 	a.enter()
 	a.set_cockpit(false, cam)
-	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else "Speedboat")))))
+	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else ("…" if a is AlienCraft else "Speedboat"))))))
 
 func _exit_air() -> void:
 	if aircraft == null or not aircraft.leave(): return
@@ -1019,7 +1048,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
+	for f in ["scripts/area_femtioett.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -1044,6 +1073,7 @@ func _process(delta: float) -> void:
 	heli.fly(dt)
 	plane.fly(dt)
 	jet.fly(dt)
+	alien.fly(dt)
 	speedboat.fly(dt)
 	ferry.fly(dt)
 	for sled in sleds: sled.fly(dt)
@@ -1220,6 +1250,7 @@ func _apply_settings(s: Dictionary) -> void:
 	post.visible = s.effects
 	env.ssr_enabled = s.effects
 	if grass: grass.visible = s.effects
+	interior.set_mirror(s.get("mirror", true))
 	Flora.terrain_mat().set_shader_parameter("grass", 1.0 if s.effects else 0.0)
 	env.fog_enabled = s.fog and not has_meta("nofog")
 	City.set_view(s.view)

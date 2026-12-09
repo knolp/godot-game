@@ -55,6 +55,11 @@ var head_spots: Array = []
 var ext_lamps := {}
 var mirror_vp: SubViewport
 var mirror_cam: Camera3D
+var mirror_face: MeshInstance3D
+var mirror_live_mat: StandardMaterial3D
+var mirror_dull_mat: StandardMaterial3D
+var mirror_on := true             # the live rear-view mirror renders the world a second time:
+                                  # the "Live rear-view mirror" setting can turn it off
 
 # materials
 var M := {}
@@ -674,6 +679,13 @@ func _build_mirror() -> void:
 	face.material_override = m
 	face.position = Vector3(0, 0, 0.006)
 	mp.add_child(face)
+	mirror_face = face
+	mirror_live_mat = m
+	# with the live mirror off: plain silvered glass catching the light
+	mirror_dull_mat = StandardMaterial3D.new()
+	mirror_dull_mat.albedo_color = Color(0.32, 0.35, 0.38)
+	mirror_dull_mat.metallic = 0.9
+	mirror_dull_mat.roughness = 0.15
 
 func _build_wipers() -> void:
 	# both arms pivot at the base of the windshield and sweep across the glass
@@ -985,9 +997,16 @@ func set_cockpit(on: bool, cam: Camera3D) -> void:
 	cockpit = on
 	cab.visible = on
 	car.hidden = on
-	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on and mirror_on else SubViewport.UPDATE_DISABLED
 	if not on: _set_hover({})
 	cam.near = 0.03 if on else 0.15
+
+## Turn the live rear-view mirror on or off (the setting): off, it's plain silvered glass and the
+## world isn't drawn a second time.
+func set_mirror(on: bool) -> void:
+	mirror_on = on
+	if mirror_face: mirror_face.material_override = mirror_live_mat if on else mirror_dull_mat
+	if mirror_vp: mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on and cockpit and visible else SubViewport.UPDATE_DISABLED
 
 func eye_transform(pitch: float, look: float) -> Transform3D:
 	var xf := car.xform()

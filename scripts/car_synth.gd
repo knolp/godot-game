@@ -33,11 +33,13 @@ var washer := false
 var heli := 0.0           # helicopter rotor speed 0..1 (0 in cars)
 var turbine := 0.0        # helicopter gas producer speed 0..1
 var stall := false        # aircraft stall warning horn
+var alien := 0.0          # the alien craft's hum, 0..1 (its field's strength)
+var alien_pitch := 0.0    # 0..1, rises with speed; 2 in warp
 
 var _ev: Array = []          # one-shots: [kind, age]
 var _t := 0.0
 var _rt := 0.0
-var _ph := PackedFloat64Array([0.0, 0.0, 0.0, 0.0])
+var _ph := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 var _lp := PackedFloat64Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 var _seed := 22222
 var _midi := PackedFloat32Array()
@@ -108,6 +110,15 @@ func _sample() -> float:
 		var nz := _n()
 		_lp[4] += (nz - _lp[4]) * (0.05 + 0.1 * load)
 		out += _lp[4] * (0.3 + 1.4 * slap) * heli * (0.6 + 0.6 * load)
+	if alien > 0.01:
+		# a theremin-like hum: a low fundamental swimming in vibrato, a fifth and an octave above
+		# drifting against it, and a glassy shimmer that rises with speed
+		var f := 68.0 + 90.0 * alien_pitch + 4.0 * sin(_t * 5.3) + 2.0 * sin(_t * 0.7)
+		_ph[4] = fmod(_ph[4] + f * dt, 1.0)
+		_ph[5] = fmod(_ph[5] + f * 1.502 * dt, 1.0)
+		_ph[6] = fmod(_ph[6] + f * (4.01 + 0.03 * sin(_t * 0.9)) * dt, 1.0)
+		out += (sin(TAU * _ph[4]) * 0.11 + sin(TAU * _ph[5]) * 0.05 * (0.5 + 0.5 * sin(_t * 0.37))
+			+ sin(TAU * _ph[6]) * 0.025 * minf(1.0, alien_pitch * 1.5)) * alien
 	if stall:
 		out += (_sq(_t * 430.0) * 0.5 + _saw(_t * 437.0) * 0.5) * 0.07
 	if horn:

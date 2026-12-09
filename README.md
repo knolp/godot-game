@@ -70,7 +70,8 @@ visors and the door handle (gets you out).
 
 The cluster has a rev counter and speedometer, fuel and engine-temperature gauges, telltales
 (blinkers, low and high beam, parking brake, seatbelt, engine, battery, low fuel, locks), the
-gear in use (D1–D5) and a trip computer. The rear-view mirror shows a live view behind the car.
+gear in use (D1–D5) and a trip computer. The rear-view mirror shows a live view behind the car (Settings → Live rear-view mirror turns
+it into plain dull glass, which saves a whole second render of the world every frame).
 Headlights light the road, and brake, reverse and blinker lamps work outside. The engine, horn,
 blinker relay, chimes, wind, fan and six radio stations are all synthesised in code.
 
@@ -336,6 +337,36 @@ Fly off the edge of the map and it turns you back.
 To take off: I, wait for the spool, hold Space to about 50 m, N, a little forward stick while it
 speeds up, then fly. To land: slow down, N (it brakes to a hover by itself), G for the gear,
 then Shift to sink onto the ground.
+
+## The craft at Area FemtioEtt
+
+Somewhere in the fells of the far north, as far from any road as the land allows and on no map,
+is **Area FemtioEtt**: a fenced compound on a levelled patch of fell with warning signs in Swedish
+and Finnish (FÖRBJUDET OMRÅDE · KIELLETTY ALUE), a locked gate and guard hut, a radar dome on a
+lattice tower, two dishes, a mast with a red light, floodlights, a barracks, and a half-buried
+concrete arch hangar marked 51, its doors open. Inside, on a striped containment pad among crates
+and a scaffold, sits a flying saucer: a liquid-metal hull that shifts through oil-slick colours,
+a glowing dome and a rim of turning lights. It isn't on the minimap either; you have to find it.
+
+| Key | Alien craft |
+| --- | --- |
+| I | Wake it / let it sleep (it won't sleep in the air) |
+| W/S · A/D · Q/E | Forward/back · turn · slide sideways (inertial dampers: it stops dead when you let go) |
+| Space/Shift | Rise / sink (it keeps a cushion over the ground and the sea) |
+| G | Settle onto the ground / rise again |
+| X | Warp (in the air only): about 420 m/s, and your sight tunnels |
+| L | The beam underneath |
+| V | Inside or chase view |
+
+Inside it is nothing like a cockpit: a lumpy egg of pearly, breathing flesh with glowing veins,
+ribs and a soap-film membrane over a wide window. You sit in a cupped hand. Four orbs float on
+tendrils that sway up from the floor (teal power, amber settle, violet warp, white beam — click
+them, or use the keys); a crystal hangs ahead with three rings that tilt with the craft, and two
+rows of alien numerals give the height and speed (a legend on the left wall teaches you to read
+them, if you care to). An eye on a stalk follows where you look, and a heart throbs behind you,
+faster as you go. It hums like a theremin. In warp the whole view swims, splits into colours and
+streaks out from the middle. Buildings don't stop it so much as get shrugged off: its field pushes
+it back.
 
 ## The railway
 
@@ -691,7 +722,7 @@ The world is big now, so the far away is cheaper than the near:
   station and the taxis. It takes about 20 s to draw the first time and is cached after that. Mouse wheel zooms, drag pans, click sets a waypoint (shown on the minimap too),
   right-click clears it. On foot you can fast travel to any named place or to the waypoint.
 - **Settings** (saved automatically): mouse sensitivity, invert Y, field of view, render scale,
-  shadows, effects (ambient occlusion, bloom, reflections, grass), fog, snowfall, minimap, VSync, volume.
+  shadows, effects (ambient occlusion, bloom, reflections, grass), live rear-view mirror, fog, snowfall, minimap, VSync, volume.
 - **Controls:** every key for walking, the car, the helicopter, the Cessna and the boats.
 
 ## Layout
@@ -722,6 +753,9 @@ scripts/train_cockpit.gd the driving cab
 scripts/supercar.gd     the Vind RS model (lofted body, canopy, wing, wheels)
 scripts/jet.gd          the VX-1 VTOL jet: model and hover/flight model
 scripts/jet_cockpit.gd  the VX-1 cockpit and head-up display
+scripts/area_femtioett.gd  Area FemtioEtt: the hidden base in the fells, and its levelled site
+scripts/alien_craft.gd  the alien craft: model, flight and warp
+scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
 scripts/norway.gd       Norway: terrain, fjords, roads, villages, farms, waterfalls, Reinvik, Sápmi
 scripts/archipelago.gd  the eastern islands: terrain, bridges, old town, funfair, village, red cabins, lighthouse, ferry route
@@ -765,6 +799,7 @@ renders for a few seconds, saves a PNG and quits. `--selftest` presses every cab
 a start-up and drive-away, printing the result. `--norwaytest` checks every Norwegian road (grade, ground, obstacles) and `--norwaydrive`
 lets a robot driver go from Midtown along the E16 and over Trollvegen into Finland.
 `--jettest` flies the VX-1 by script (hover, transition, flight, back to hover); `--jet [--cabview]` puts you in it.
+`--alien [--fly [--warp]] [--cockpit]` puts you in the alien craft (and flies it out of the hangar, into warp).
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes
 and reports every call and any time the hull touches land. `--cam` fixes the camera for aerial shots; `--cams FILE` renders a list of them in one run (lines of `name x y z yaw pitch [time]`, saved as `name.png` beside the `--shot` path). `--roadpts` prints every road's line, for placing cameras. Useful for checking changes without playing.
