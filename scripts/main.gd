@@ -329,7 +329,8 @@ func _dev_args() -> void:
 		_enter_air(alien)
 		if args.has("--fly"):
 			alien.powered = true; alien.charge = 1.0
-			alien.toggle_land()
+			alien.bot = {"u": 1.0}      # Space alone lifts it off
+			for f in 20: alien.fly(1.0 / 30.0)
 			alien.bot = {"u": 0.3}
 			for f in 30: alien.fly(1.0 / 30.0)
 			alien.bot = {"f": 0.5}
@@ -340,6 +341,7 @@ func _dev_args() -> void:
 			for f in 150: alien.fly(1.0 / 30.0)
 			if args.has("--warp"):
 				alien.toggle_warp()
+				print("alien dev warp: ", alien.warp)
 				alien.bot = {"f": 1.0}
 				for f in 60: alien.fly(1.0 / 30.0)
 			alien.bot = {}

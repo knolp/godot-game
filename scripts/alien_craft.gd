@@ -242,7 +242,7 @@ func toggle_land() -> void:
 
 func toggle_warp() -> void:
 	if not powered or on_ground:
-		toast.emit("Rise first.")
+		toast.emit("Rise first: Space or G lifts it off the ground.")
 		return
 	warp = not warp
 	toast.emit("WARP" if warp else "Out of warp")
@@ -279,6 +279,8 @@ func fly(dt: float) -> void:
 		if Input.is_physical_key_pressed(KEY_E): side += 1
 		if Input.is_physical_key_pressed(KEY_Q): side -= 1
 		up = (1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("run") else 0.0)
+	# settled and asked to rise (Space): it lifts off, no need to find G first
+	if powered and charge >= 0.6 and landing and on_ground and up > 0.5: toggle_land()
 	var pos := global_position
 	var floor_y := col.floor_y(pos.x, pos.z, pos.y + 1.0)
 	var ground := maxf(City.ground_y(pos.x, pos.z), maxf(floor_y, City.WATER_Y))
@@ -309,6 +311,7 @@ func fly(dt: float) -> void:
 		var clear := 2.2 if not landing else 0.0
 		if pos.y + vel.y * dt < ground + clear and not landing:
 			vel.y = maxf(vel.y, (ground + clear - pos.y) * 4.0)
+		if not landing and pos.y > ground + 0.5: on_ground = false
 		if landing and pos.y <= ground + 0.08:
 			on_ground = true
 			vel = Vector3.ZERO
@@ -383,7 +386,7 @@ func hint() -> String:
 	if cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  touch (click)"
 	if not powered: return "It's asleep. I (or the orb) wakes it. V: go inside."
 	if charge < 0.6: return "It's waking…"
-	if on_ground and landing: return "G rises · I sleeps"
+	if on_ground and landing: return "Space or G rises · I sleeps"
 	return "W/S forward/back · A/D turn · Q/E slide · Space/Shift rise/sink · X warp · G settle · L beam"
 
 ## Whether the hull, at p, would be inside anything built: the rim's reach round, checked from
