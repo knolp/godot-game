@@ -314,13 +314,22 @@ func fly(dt: float) -> void:
 			vel = Vector3.ZERO
 			pos.y = ground
 	# the edge of the world and the ceiling
-	if not City.in_world(pos.x + vel.x * 2.0, pos.z + vel.z * 2.0, 60.0):
-		var c := Vector3(-pos.x, 0, -pos.z).normalized()
-		vel = Vector3(vel.x, vel.y, vel.z).slide(-c) + c * 5.0
+	# (the map's own rectangle: City.in_world is "can you walk or drive here", false over every
+	# lake and the sea, which turned the craft back over water as if it were the edge)
+	var ahead := Vector2(pos.x + vel.x * 1.5, pos.z + vel.z * 1.5)
+	var mid := Vector2(City.WORLD_X0 + City.WORLD_X1, City.WORLD_Z0 + City.WORLD_Z1) * 0.5
+	var half := Vector2(City.WORLD_X1 - City.WORLD_X0, City.WORLD_Z1 - City.WORLD_Z0) * 0.5 - Vector2(80, 80)
+	if absf(ahead.x - mid.x) > half.x or absf(ahead.y - mid.y) > half.y:
+		var c := Vector3(mid.x - pos.x, 0, mid.y - pos.z).normalized()
+		vel = vel.slide(-c) + c * 5.0 if vel.dot(c) < 0.0 else vel
 		if _bump_t <= 0.0:
-			toast.emit("Something out there turns it back.")
+			toast.emit("The edge of the world: something out there turns it back.")
 			_bump_t = 3.0
-	if pos.y > CEILING: vel.y = minf(vel.y, 0.0)
+	if pos.y > CEILING:
+		vel.y = minf(vel.y, 0.0)
+		if _bump_t <= 0.0:
+			toast.emit("The air gives out: it will climb no higher.")
+			_bump_t = 4.0
 	var np := pos + vel * dt
 	# anything built in the way: the field pushes it back, no crash
 	if not on_ground and _blocked(np) and not _blocked(pos):
