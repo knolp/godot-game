@@ -551,7 +551,7 @@ static func hassja(B: GeoBuilder, a: Vector3, b: Vector3, ground: Callable) -> v
 		var t0 := p0 + Vector3(0, 1.65, 0)
 		var t1 := q + Vector3(0, 1.65, 0)
 		# each span hung in strips of hay, ragged along the bottom, some greener, some sun-bleached
-		var strips := 4
+		var strips := 8
 		for e: float in [-1.0, 1.0]:
 			for j in strips:
 				var hs := absi(hash(Vector3i(int(q.x * 10.0), int(q.z * 10.0), j + int(e) * 10)))
@@ -560,8 +560,8 @@ static func hassja(B: GeoBuilder, a: Vector3, b: Vector3, ground: Callable) -> v
 				var c := City.finish(hay.lerp(lin(0x6a7a3a), float(hs % 5) / 9.0).lerp(lin(0xc8b880), float((hs / 7) % 3) / 8.0).darkened(float((hs / 5) % 4) * 0.06), "boards")
 				var a0 := t0.lerp(t1, u0)
 				var a1 := t0.lerp(t1, u1)
-				var drop0 := 0.18 + float((hs / 20) % 10) / 40.0
-				var drop1 := 0.18 + float((hs / 200) % 10) / 40.0
+				var drop0 := 0.12 + float((hs / 20) % 10) / 25.0
+				var drop1 := 0.12 + float((hs / 200) % 10) / 25.0
 				var b0 := p0.lerp(q, u0) + s * e * (0.55 + float(hs % 3) * 0.03) + Vector3(0, drop0, 0)
 				var b1 := p0.lerp(q, u1) + s * e * (0.55 + float((hs / 3) % 3) * 0.03) + Vector3(0, drop1, 0)
 				var nv := (s * e + Vector3(0, 0.6, 0)).normalized()
@@ -621,8 +621,8 @@ static func barn(B: GeoBuilder, p: Vector3, yaw: float, seed: int) -> Rect2:
 ## with lichen. r is its rough radius.
 static func boulder(B: GeoBuilder, p: Vector3, r: float, seed: int) -> void:
 	var rr := R.new(seed)
-	var ns := 12
-	var nr := 7
+	var ns := 16
+	var nr := 9
 	var rad := []
 	for j in nr + 1:
 		var row := []
@@ -637,19 +637,24 @@ static func boulder(B: GeoBuilder, p: Vector3, r: float, seed: int) -> void:
 		var ph := TAU * float(i % ns) / ns + yaw
 		var k: float = rad[j][i % ns] * r
 		return p + Vector3(cos(ph) * sin(th) * k * stretch, cos(th) * k * squash + r * squash * 0.35, sin(ph) * sin(th) * k)
+	var centre := p + Vector3(0, r * squash * 0.35, 0)
+	# smooth-shaded: each corner's normal points out from the middle (squashed like the stone)
+	var nv := func(q: Vector3) -> Vector3:
+		var d := q - centre
+		return Vector3(d.x / (stretch * stretch), d.y / (squash * squash), d.z).normalized()
 	for j in nr:
 		for i in ns:
 			var a: Vector3 = pt.call(i, j)
 			var b: Vector3 = pt.call(i + 1, j)
 			var c: Vector3 = pt.call(i + 1, j + 1)
 			var d: Vector3 = pt.call(i, j + 1)
-			var nrm := ((a + b + c + d) * 0.25 - (p + Vector3(0, r * squash * 0.35, 0))).normalized()
+			var out := ((a + b + c + d) * 0.25 - centre).normalized()
 			var hs := absi(hash(Vector3i(seed, i, j)))
-			var c0: Color = base.darkened(0.12 * (hs % 3) / 2.0)
-			if j < 3 and hs % 4 == 0: c0 = c0.lerp(lin(0x9a9a68), 0.4)         # yellow-green lichen on top
-			elif j < 3 and hs % 4 == 1: c0 = c0.lerp(lin(0xb0aca0), 0.3)       # pale grey lichen
-			elif j >= 4: c0 = c0.darkened(0.25).lerp(lin(0x3a4a26), 0.3)       # moss low down
-			B.face([a, b, c, d], nrm, City.finish(c0, "stone"))
+			var c0: Color = base.darkened(0.08 * (hs % 3) / 2.0)
+			if j >= nr - 3: c0 = c0.darkened(0.15).lerp(lin(0x3a4a26), 0.25)      # damp and mossy low down
+			c0 = City.finish(c0, "rock")
+			B.smooth_tri(a, b, c, nv.call(a), nv.call(b), nv.call(c), out, c0)
+			B.smooth_tri(a, c, d, nv.call(a), nv.call(c), nv.call(d), out, c0)
 
 # ---------- Finnish Lapland ----------
 ## A reindeer (poro): grey-brown with a pale neck and belly, antlers branching up and forward.

@@ -2,11 +2,11 @@
 // vertex colour's red channel, animated here: legs and arms swing from the hip and shoulder as
 // they walk, or pedal when riding a bike. INSTANCE_CUSTOM carries each person's look:
 //   x  phase of the stride (0..1)
-//   y  shirt colour + 16 * trousers colour (/ 256)
+//   y  shirt colour + 16 * trousers colour (/ 256), + 0.5 when the right hand holds a dog's lead
 //   z  skin + 8 * hair colour (/ 64); in winter the hair is a knitted hat
 //   w  stride speed when walking (above 9.5 they are jogging), or a pose:
 //      -1 riding a bike, -2 sitting, -3 standing about, -4 sitting at a table (forearms on it),
-//      -5 skiing (classic: kick and glide, poling with both arms)
+//      -5 skiing (kick and glide, hands on the poles), -6 standing holding a handlebar (musher)
 // Parts: 0 torso, 1 head and neck, 2 hair, 3/4 thighs, 11/12 shins, 7/8 shoes, 5/6 arms, 9/10 hands
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
@@ -55,10 +55,17 @@ void vertex() {
 			float th = left_leg ? 0.35 * k : -0.35 * k;
 			if (shin) VERTEX = rot_x(VERTEX, knee, 0.25);
 			if (left_leg || right_leg) VERTEX = rot_x(VERTEX, hip, th - 0.12);
-			float pole = -0.5 + 0.7 * sin(TIME * 3.2 + look.x * 6.2832 + 1.2);
-			if (left_arm || right_arm) VERTEX = rot_x(VERTEX, sho, pole);
-			VERTEX = rot_x(VERTEX, vec3(0.0), -0.15);
+			// the hands stay on the pole grips (the poles are drawn with the skis, so they must)
+			if (left_arm || right_arm) VERTEX = rot_x(VERTEX, sho, -0.35);
+			VERTEX = rot_x(VERTEX, vec3(0.0), 0.15);
 			VERTEX.y += 0.03;
+		} else if (pose == 6) {
+			// on the sled's runners, both hands on the handlebar, knees soft, bobbing with the ride
+			if (left_arm || right_arm) VERTEX = rot_x(VERTEX, sho, -0.9);
+			if (shin) VERTEX = rot_x(VERTEX, knee, 0.25);
+			if (left_leg || right_leg) VERTEX = rot_x(VERTEX, hip, -0.12);
+			VERTEX = rot_x(VERTEX, vec3(0.0), 0.12);
+			VERTEX.y += 0.015 * sin(TIME * 7.0 + look.x * 6.2832);
 		} else if (pose == 1) {
 			// riding: thighs forward, shins pedalling round; arms reaching for the handlebars
 			float sw = sin(TIME * 6.0 + look.x * 6.2832);
@@ -104,9 +111,11 @@ void vertex() {
 		if (left_leg || right_leg) VERTEX = rot_x(VERTEX, hip, th);
 		float ab = jog ? -0.7 : 0.0;
 		float aa = jog ? 0.55 : 0.38;
+		bool lead = look.y > 0.5;
 		if (left_arm) VERTEX = rot_x(VERTEX, sho, ab - aa * sw);
-		if (right_arm) VERTEX = rot_x(VERTEX, sho, ab + aa * sw);
-		if (jog) VERTEX = rot_x(VERTEX, vec3(0.0), -0.08);
+		// holding a lead: the right hand stays put, a little forward, where the lead is tied
+		if (right_arm) VERTEX = rot_x(VERTEX, sho, lead ? -0.35 : ab + aa * sw);
+		if (jog) VERTEX = rot_x(VERTEX, vec3(0.0), 0.08);
 		VERTEX.y += abs(cos(t)) * (jog ? 0.08 : 0.035);
 	}
 }

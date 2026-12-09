@@ -135,78 +135,24 @@ static func _build(cells: Dictionary, root: Node) -> void:
 			root.add_child(mi)
 
 # ---------- the plants ----------
-## Vertex colour: rgb is the leaf/stem green, or white with alpha 0 where the bloom takes the
-## instance colour.
+## Each plant is a few crossed alpha-cutout cards with a painted sprite (assets/flora/flowers.png,
+## made by tools/flowers/make_flowers.py), the way most games draw small plants: cheaper and far
+## more natural than modelled petals. The normals point mostly up so both faces light evenly.
 static func _init_meshes() -> void:
 	if not _meshes.is_empty(): return
 	_mat = ShaderMaterial.new()
 	_mat.shader = preload("res://shaders/flowers.gdshader")
-	_meshes = [_lupin(), _parsley(), _buttercup()]
+	_mat.set_shader_parameter("atlas", preload("res://assets/flora/flowers.png"))
+	_meshes = [_cards(0, 0.62, 1.24, 3), _cards(1, 0.78, 1.56, 2), _cards(2, 0.4, 0.8, 2)]
 
-static func _stem(B: GeoBuilder, x: float, z: float, h: float, r: float, c: Color) -> void:
-	B.box(x - r, 0.0, z - r, x + r, h, z + r, c)
-
-static func _leaf(B: GeoBuilder, p: Vector3, dir: Vector2, len: float, wid: float, c: Color) -> void:
-	var d := Vector3(dir.x, 0.25, dir.y).normalized()
-	var s := Vector3(-dir.y, 0, dir.x) * wid
-	var tip := p + d * len
-	B.face([p - s, p + s, tip + s * 0.3, tip - s * 0.3], Vector3.UP, c)
-	B.face([p + s, p - s, tip - s * 0.3, tip + s * 0.3], Vector3.DOWN, c)
-
-static func _lupin() -> ArrayMesh:
+## `n` cards crossing at the middle, w x h metres, showing atlas cell `cell` (of 3).
+static func _cards(cell: int, w: float, h: float, n: int) -> ArrayMesh:
 	var B := GeoBuilder.new()
-	var green := City.col(0x3c5a26)
-	var bloom := Color(1, 1, 1, 0)
-	var spots := [Vector3(0, 0, 0), Vector3(0.18, 0, 0.1), Vector3(-0.15, 0, 0.14), Vector3(0.05, 0, -0.18), Vector3(-0.2, 0, -0.08)]
-	for k in spots.size():
-		var p: Vector3 = spots[k]
-		var h := 0.75 + 0.07 * ((k * 5) % 4)
-		_stem(B, p.x, p.z, h - 0.3, 0.012, green)
-		# palmate leaves low on the stem
-		for j in 5:
-			_leaf(B, p + Vector3(0, 0.3 + 0.04 * (j % 2), 0), Vector2.from_angle(TAU * j / 5 + k), 0.14, 0.025, green.lightened(0.05 * (j % 2)))
-		# the spike: stacked tapering tiers of flowers, the top still in bud (darker green tip)
-		for j in 7:
-			var y0 := h - 0.36 + j * 0.05
-			var rr := 0.038 * (1.0 - j / 8.0) + 0.01
-			B.box(p.x - rr, y0, p.z - rr, p.x + rr, y0 + 0.045, p.z + rr, bloom)
-		B.box(p.x - 0.012, h - 0.01, p.z - 0.012, p.x + 0.012, h + 0.06, p.z + 0.012, green.darkened(0.2))
-	return B.to_mesh()
-
-static func _parsley() -> ArrayMesh:
-	var B := GeoBuilder.new()
-	var green := City.col(0x4a6a2c)
-	var bloom := Color(1, 1, 1, 0)
-	for k in 3:
-		var p := Vector3([0.0, 0.22, -0.18][k], 0, [0.0, 0.12, 0.15][k])
-		var h := 1.0 + 0.12 * k
-		_stem(B, p.x, p.z, h, 0.01, green)
-		for j in 3:
-			_leaf(B, p + Vector3(0, 0.2 + j * 0.15, 0), Vector2.from_angle(j * 2.4 + k), 0.22 - j * 0.05, 0.06, green.lightened(0.04 * j))
-		# the umbel: a flat white lacy head, with a couple of smaller ones beside it
-		for u in 3:
-			var off := Vector3(0, 0, 0) if u == 0 else Vector3(cos(u * 2.5 + k) * 0.12, -0.12 * u, sin(u * 2.5 + k) * 0.12)
-			var c := p + off + Vector3(0, h, 0)
-			var rad := 0.09 if u == 0 else 0.055
-			var top := c + Vector3(0, rad * 0.35, 0)
-			for j in 8:
-				var a0 := TAU * j / 8
-				var a1 := TAU * (j + 1) / 8
-				var e0 := c + Vector3(cos(a0), 0, sin(a0)) * rad
-				var e1 := c + Vector3(cos(a1), 0, sin(a1)) * rad
-				B.face([top, e1, e0], Vector3.UP, bloom)
-				B.face([c - Vector3(0, 0.02, 0), e0, e1], Vector3.DOWN, green.lightened(0.1))
-	return B.to_mesh()
-
-static func _buttercup() -> ArrayMesh:
-	var B := GeoBuilder.new()
-	var green := City.col(0x4a7030)
-	var bloom := Color(1, 1, 1, 0)
-	for k in 7:
-		var a := k * 2.4
-		var p := Vector3(cos(a), 0, sin(a)) * (0.05 + 0.03 * k)
-		var h := 0.28 + 0.04 * (k % 3)
-		_stem(B, p.x, p.z, h, 0.006, green)
-		_leaf(B, p + Vector3(0, 0.05, 0), Vector2.from_angle(a + 1.0), 0.1, 0.03, green)
-		B.box(p.x - 0.022, h, p.z - 0.022, p.x + 0.022, h + 0.02, p.z + 0.022, bloom)
+	var u0 := cell / 3.0 + 0.002
+	var u1 := (cell + 1) / 3.0 - 0.002
+	for k in n:
+		var a := PI * k / n + 0.3
+		var d := Vector3(cos(a), 0, sin(a)) * w * 0.5
+		var nrm := (Vector3(-d.z, 0, d.x).normalized() * 0.35 + Vector3.UP).normalized()
+		B.quad(-d, d, d + Vector3(0, h, 0), -d + Vector3(0, h, 0), nrm, u0, -1.0, u1, 0.0, Color.WHITE)
 	return B.to_mesh()

@@ -1356,37 +1356,75 @@ func _lapland() -> void:
 
 ## A spruce buried in crown snow (tykky): a leaning column of lumpy white heaps, the odd dark
 ## green branch tip showing, a bent white top. Drawn up close and far (it is cheap).
-func _tykky_mesh() -> ArrayMesh:
+func _tykky_mesh(seed: int) -> ArrayMesh:
+	# One continuous lumpy surface turned round a bending spine (like a lathe), not a stack of
+	# balls: real tykky is a single white figure, fat and bulging low down where the loaded
+	# branches sag, tapering to a hood that bows over to one side.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var snow := _c(0xeef3f6)
-	var shade := _c(0xc8d4de)
+	var shade := _c(0xb4c2ce)
 	var green := _c(0x2e4a36)
-	var rr := Rng.new(77)
-	var lean := Vector3(0.25, 0, 0.1)
-	var n := 7
-	for k in n:
-		var t := float(k) / (n - 1)
-		var y := 0.6 + t * 7.4
-		var c := Vector3(0, y, 0) + lean * t * t * 2.0 + Vector3(rr.next() - 0.5, 0, rr.next() - 0.5) * 0.35
-		var r := lerpf(1.9, 0.45, t) * (0.85 + rr.next() * 0.3)
-		var hgt := lerpf(1.6, 1.0, t)
-		_blob(st, c, Vector3(r, hgt, r * (0.85 + rr.next() * 0.3)), snow, shade, rr)
-		# a few heaps bulging out from the column
-		for j in 2:
-			var a := rr.next() * TAU
-			var o := c + Vector3(cos(a), (rr.next() - 0.3) * 0.5, sin(a)) * r * 0.8
-			_blob(st, o, Vector3(r, hgt, r) * (0.45 + rr.next() * 0.2), snow, shade, rr)
-	# the bent top, like a hood
-	_blob(st, Vector3(0, 8.6, 0) + lean * 2.2, Vector3(0.35, 0.8, 0.35), snow, shade, rr)
-	_blob(st, Vector3(0, 9.0, 0) + lean * 2.8 + Vector3(0.3, 0, 0), Vector3(0.3, 0.35, 0.3), snow, shade, rr)
-	# dark branch tips peeking out
-	for k in 6:
-		var a := rr.next() * TAU
-		var y := 1.0 + rr.next() * 6.0
-		var r := lerpf(1.95, 0.6, (y - 1.0) / 6.0)
-		var q := Vector3(cos(a) * r, y, sin(a) * r) + lean * pow((y - 0.6) / 7.4, 2.0) * 2.0
-		_blob(st, q, Vector3(0.22, 0.12, 0.22), green, green, rr)
+	var rr := Rng.new(77 + seed * 131)
+	var lean := Vector3(rr.next() - 0.5, 0, rr.next() - 0.5).normalized() * (0.4 + rr.next() * 0.5)
+	var tall := 7.0 + rr.next() * 2.2
+	var ns := 14
+	var nr := 26
+	# lumps: a handful of bulges, each at a height and an angle, with a size
+	var lumps := []
+	for k in 26:
+		lumps.append([rr.next() * 0.9, rr.next() * TAU, 0.18 + rr.next() * 0.5, 0.035 + rr.next() * 0.07])
+	var rings := []
+	var bulge := []
+	for j in nr + 1:
+		var t := float(j) / nr
+		var y := t * tall
+		var spine := lean * t * t * 2.4
+		# the profile: wide and round at the foot, a slow taper, rounding over at the top
+		var base := lerpf(1.7, 0.35, pow(t, 1.15)) * (1.0 - 0.75 * pow(maxf(0.0, (t - 0.9) / 0.1), 2.0))
+		if j == 0: base *= 0.8
+		var row := []
+		for i in ns:
+			var a := TAU * i / ns
+			var r := base
+			# layered sagging tiers, a little offset round the tree, and the lumps
+			r *= 1.0 + 0.12 * sin(t * tall * 1.9 + a * 1.0 + seed)
+			for l in lumps:
+				var dt: float = (t - l[0]) / l[3]
+				var da := wrapf(a - l[1], -PI, PI) / 0.9
+				r += float(l[2]) * base * exp(-(dt * dt + da * da))
+			var q := Vector3(cos(a) * r, y, sin(a) * r) + spine
+			row.append(q)
+			bulge.append(r / maxf(base, 0.01))
+		rings.append(row)
+	var top := Vector3(0, tall + 0.25, 0) + lean * 2.4
+	# shade the creases between the heaps (where the surface sits in from the profile) a little
+	# blue-grey, the heaps themselves bright: baked occlusion, the cheap way
+	var shade_at := func(j: int, i: int) -> Color:
+		var k: float = bulge[j * ns + i]
+		var crease := clampf((1.12 - k) * 2.2, 0.0, 1.0)
+		return snow.lerp(shade, 0.08 + 0.5 * crease + 0.2 * (1.0 - float(j) / nr))
+	for j in nr:
+		for i in ns:
+			var c0: Color = shade_at.call(j, i)
+			var c1: Color = shade_at.call(j + 1, i)
+			var a: Vector3 = rings[j][i]
+			var b: Vector3 = rings[j][(i + 1) % ns]
+			var cc: Vector3 = rings[j + 1][(i + 1) % ns]
+			var d: Vector3 = rings[j + 1][i]
+			# (wound so the faces look outward: Godot's front faces are clockwise)
+			var cb: Color = shade_at.call(j, (i + 1) % ns)
+			var ccc: Color = shade_at.call(j + 1, (i + 1) % ns)
+			for v in [[d, c1], [b, cb], [cc, ccc], [d, c1], [a, c0], [b, cb]]:
+				st.set_color(v[1])
+				st.add_vertex(v[0])
+	for i in ns:
+		var a: Vector3 = rings[nr][i]
+		var b: Vector3 = rings[nr][(i + 1) % ns]
+		for v in [top, a, b]:
+			st.set_color(snow)
+			st.add_vertex(v)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -1400,7 +1438,7 @@ func _blob(st: SurfaceTool, c: Vector3, rad: Vector3, top: Color, under: Color, 
 		for i in ns:
 			var th := PI * float(j) / nr
 			var ph := TAU * float(i) / ns
-			var w := 1.0 + (rr.next() - 0.5) * 0.25
+			var w := 1.0 + (rr.next() - 0.5) * 0.25 if j > 0 and j < nr else 1.0
 			row.append(c + Vector3(cos(ph) * sin(th) * rad.x * w, cos(th) * rad.y * w, sin(ph) * sin(th) * rad.z * w))
 		pts.append(row)
 	for j in nr:
@@ -1409,10 +1447,12 @@ func _blob(st: SurfaceTool, c: Vector3, rad: Vector3, top: Color, under: Color, 
 			var b: Vector3 = pts[j][(i + 1) % ns]
 			var cc: Vector3 = pts[j + 1][(i + 1) % ns]
 			var d: Vector3 = pts[j + 1][i]
-			var col: Color = top.lerp(under, float(j) / nr)
-			for v in [a, cc, b, a, d, cc]:
-				st.set_color(col)
-				st.add_vertex(v)
+			# colour by row, so neighbouring faces share their vertices (smooth when indexed)
+			var c0: Color = top.lerp(under, float(j) / nr)
+			var c1: Color = top.lerp(under, float(j + 1) / nr)
+			for v in [[a, c0], [cc, c1], [b, c0], [a, c0], [d, c1], [cc, c1]]:
+				st.set_color(v[1])
+				st.add_vertex(v[0])
 
 ## Low versions for the distance: one cone each.
 func spruce_far() -> ArrayMesh:
@@ -1449,8 +1489,8 @@ func _forest() -> void:
 	var cnx := int(ceil((TX1 - TX0) / CH))
 	var cnz := int(ceil((TZ1 - TZ0) / CH))
 	var chunks := []
-	for i in cnx * cnz: chunks.append([[], [], []])
-	var tykky := _tykky_mesh()
+	for i in cnx * cnz: chunks.append([[], [], [], [], []])
+	var tykkys := [_tykky_mesh(0), _tykky_mesh(1), _tykky_mesh(2)]
 	var tmat := StandardMaterial3D.new()
 	tmat.vertex_color_use_as_albedo = true
 	tmat.roughness = 0.9
@@ -1495,7 +1535,7 @@ func _forest() -> void:
 				var kind := 1 if is_birch else 0
 				if not is_birch and (h > 27.0 or World.tundra(px, pz) > 0.1):
 					var hh := absi(hash(Vector2i(int(px * 10.0), int(pz * 10.0))))
-					if hh % 5 < 3 + int(h > 33.0): kind = 2
+					if hh % 5 < 3 + int(h > 33.0): kind = 2 + (hh / 5) % 3
 
 				chunks[cj * cnx + ci][kind].append(xf)
 				col.add_circle(px, pz, 0.35 * s, h - 1, h + 9 * s)
@@ -1524,20 +1564,20 @@ func _forest() -> void:
 			count += 1
 	var nt := 0
 	for c in chunks:
-		nt += c[2].size()
-		for kind in 3:
+		nt += c[2].size() + c[3].size() + c[4].size()
+		for kind in 5:
 			var list: Array = c[kind]
 			if list.is_empty(): continue
 			for lod in 2:
-				if kind == 2 and lod == 1: continue
+				if kind >= 2 and lod == 1: continue
 				var mm := MultiMesh.new()
 				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = tykky if kind == 2 else ((birch if kind == 1 else spruce) if lod == 0 else (birch_lo if kind == 1 else spruce_lo))
+				mm.mesh = tykkys[kind - 2] if kind >= 2 else ((birch if kind == 1 else spruce) if lod == 0 else (birch_lo if kind == 1 else spruce_lo))
 				mm.instance_count = list.size()
 				for i in list.size(): mm.set_instance_transform(i, list[i])
 				var mi := MultiMeshInstance3D.new()
 				mi.multimesh = mm
-				if kind == 2:
+				if kind >= 2:
 					mi.material_override = tmat
 					City.vis(mi, 1500.0)
 					root.add_child(mi)

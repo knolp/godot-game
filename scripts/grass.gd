@@ -68,7 +68,8 @@ func _green(mc: Color) -> bool:
 
 func _on_road(x: float, z: float) -> bool:
 	if City.north and City.north.contains(x, z): return City.north.mask_at(x, z) & (NorthLand.M_ROAD | NorthLand.M_PAD) != 0
-	if City.norway and City.norway.contains(x, z): return City.norway.mask_at(x, z) & NorwayLand.M_ROAD != 0
+	# (and no grass on the decks: quays, or up on Prekestolen and Trollstunga's bare rock)
+	if City.norway and City.norway.contains(x, z): return City.norway.mask_at(x, z) & NorwayLand.M_ROAD != 0 or City.norway.deck_y(x, z) > -90.0
 	if City.south and City.south.contains(x, z): return City.south.mask_at(x, z) & NorwayLand.M_ROAD != 0
 	return false
 

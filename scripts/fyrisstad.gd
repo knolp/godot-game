@@ -26,6 +26,7 @@ var river_end := LAKE_LEVEL - 0.05
 var snow_roofs := false
 var sign_set := "sweden"       # which shop signs (Signs): Swedish here, Finnish/Swedish in Åbo
 var span_margin := 4.0           # a bridge reaches this far past the water's edge
+var bridge_spans: Array = []     # [distance along the river, headroom under the deck in m]
 var era_col: Dictionary = ERA_COL
 var ok := false
 var D: Dictionary
@@ -858,9 +859,12 @@ func _bridges(A, col: CityCollision) -> void:
 		var k := 0
 		while k < pts.size() - 1:
 			var crosses := false
+			var at_s := 0.0
 			for j in river.size() - 1:
-				if Geometry2D.segment_intersects_segment(pts[k], pts[k + 1], river[j], river[j + 1]) != null:
+				var hit = Geometry2D.segment_intersects_segment(pts[k], pts[k + 1], river[j], river[j + 1])
+				if hit != null:
 					crosses = true
+					at_s = river_s[j] + river[j].distance_to(hit)
 					break
 			if not crosses:
 				k += 1
@@ -871,6 +875,9 @@ func _bridges(A, col: CityCollision) -> void:
 			var i1 := k + 1
 			while i1 < pts.size() - 1 and river_q(pts[i1].x, pts[i1].y).x < RW * 0.5 + span_margin: i1 += 1
 			_bridge_span(A, col, pts, rh, w, i0, i1, stone)
+			var low := 1e9
+			for i in range(i0, i1 + 1): low = minf(low, rh[i])
+			bridge_spans.append([at_s, low + 0.12 - 1.4 - water_y(at_s)])
 			n_br += 1
 			k = i1
 	print("  %s: %d bridges over the river" % [area, n_br])

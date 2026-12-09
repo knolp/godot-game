@@ -56,6 +56,7 @@ var cur: Node3D
 var foliage: ArrayMesh
 var trunk: ArrayMesh
 var foliage_far: ArrayMesh
+var rock_mat: ShaderMaterial
 var tree_mat: StandardMaterial3D
 const TREE_NEAR := 300.0     # full crowns this close, single blobs beyond
 const TREE_FAR := 1300.0
@@ -1005,6 +1006,12 @@ func _plant() -> void:
 	for path in model_lists:
 		var near := 420.0 if path.contains("Rock") or path.contains("Bush") else MODEL_NEAR
 		_mm_one(ModelLib.flat(path), model_lists[path], 0.0, near)
+		if path.contains("Rock"):
+			# granite, not the model's flat pale grey (shaders/rock.gdshader)
+			if rock_mat == null:
+				rock_mat = ShaderMaterial.new()
+				rock_mat.shader = preload("res://shaders/rock.gdshader")
+			(cur.get_child(cur.get_child_count() - 1) as MultiMeshInstance3D).material_override = rock_mat
 	var cones := far_only.filter(func(e): return e[0].basis.y.length() > e[0].basis.x.length() * 2.0)
 	var balls := far_only.filter(func(e): return e[0].basis.y.length() <= e[0].basis.x.length() * 2.0)
 	if not cones.is_empty(): _mm_one(_far_cone(), cones, MODEL_NEAR, TREE_FAR)

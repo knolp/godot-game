@@ -480,6 +480,25 @@ func _dev_args() -> void:
 			if int(t / 20.0) != int((t - dt) / 20.0):
 				print("  t=%.0f idx %d/%d at (%.0f,%.0f) v %.1f off %.1f" % [t, idx, rpath.size(), car.x, car.z, car.v, sqrt(best)])
 		print("norwaydrive: reached point %d of %d (%.0f%%) in %.0f s, at (%.0f, %.0f) y %.1f, %d bumps, max off-line %.1f m%s" % [idx, rpath.size(), 100.0 * idx / rpath.size(), t, car.x, car.z, car.y, bumps, worst, " STUCK" if stuck > 6.0 else ""])
+	if args.has("--rocktest"):
+		# walk out along Prekestolen and Trollstunga from the hillside behind them to the edge:
+		# you must be able to stand all the way (ground continuous, nothing blocking)
+		for spec in [["Prekestolen", Vector2(-2082, 481), Vector2(-1, 0), 28.5], ["Trollstunga", Vector2(-2400, -1058), Vector2(0, -1), 19.5]]:
+			var a: Vector2 = spec[1]
+			var d: Vector2 = spec[2]
+			var bad := []
+			var prev := City.ground_y(a.x, a.y)
+			var line := ""
+			var t := 0.0
+			while t <= float(spec[3]):
+				var p := a + d * t
+				var gy := City.ground_y(p.x, p.y)
+				var hit := col.hits(p.x, p.y, gy, 0.3, null)
+				if hit or absf(gy - prev) > 0.6: bad.append("%.0f m: y %.1f%s" % [t, gy, " hit" if hit else " step %.1f" % (gy - prev)])
+				if int(t) % 5 == 0: line += "%d:%.1f " % [t, gy]
+				prev = gy
+				t += 0.5
+			print("rocktest %s: %d bad samples %s | %s" % [spec[0], bad.size(), str(bad.slice(0, 8)), line])
 	if args.has("--bridgetest"):
 		# walk and drive the line of every archipelago bridge and report where you'd be stopped
 		for br in arch.bridges:

@@ -73,8 +73,11 @@ func setup() -> void:
 	for e: float in [-0.1, 0.1]:
 		sb.box(e - 0.04, 0.0, -0.9, e + 0.04, 0.03, 1.0, Color(0.75, 0.12, 0.1))
 		sb.box(e - 0.04, 0.03, 0.95, e + 0.04, 0.07, 1.05, Color(0.75, 0.12, 0.1))
-	for e: float in [-0.34, 0.34]:
-		Props.bar(sb, Vector3(e * 0.9, 0.02, -0.55), Vector3(e * 0.8, 0.86, 0.1), 0.012, Color(0.1, 0.1, 0.11))
+	# the poles, from the hands (held still on the grips: arms at -0.35 rad, body leaning 0.15)
+	# back to the baskets in the snow
+	for e: float in [-0.25, 0.25]:
+		Props.bar(sb, Vector3(e * 1.3, 0.02, -0.45), Vector3(e, 0.85, 0.33), 0.012, Color(0.1, 0.1, 0.11))
+		sb.box(e * 1.3 - 0.05, 0.06, -0.5, e * 1.3 + 0.05, 0.08, -0.4, Color(0.1, 0.1, 0.11))
 	ski_mm = MultiMesh.new()
 	ski_mm.transform_format = MultiMesh.TRANSFORM_3D
 	ski_mm.mesh = sb.to_mesh()
@@ -111,12 +114,13 @@ func _husky_teams(m: Material) -> void:
 	var red := City.col(0xa82a22)
 	# the sled: runners curving up at the front, a slatted bed with a red sled bag, the handlebar
 	for e: float in [-0.3, 0.3]:
-		B.box(e - 0.03, 0.0, -1.2, e + 0.03, 0.05, 0.5, City.col(0x2a2a2c))
+		B.box(e - 0.03, 0.0, -1.75, e + 0.03, 0.05, 0.5, City.col(0x2a2a2c))
+		B.box(e - 0.06, 0.05, -1.75, e + 0.06, 0.07, -1.3, City.col(0x1a1a1a))       # foot pads
 		Props.bar(B, Vector3(e, 0.03, 0.5), Vector3(e, 0.35, 0.75), 0.025, City.col(0x2a2a2c))
-		Props.bar(B, Vector3(e, 0.05, -0.9), Vector3(e, 1.05, -1.05), 0.025, wood)
+		Props.bar(B, Vector3(e, 0.05, -0.9), Vector3(e, 1.12, -1.05), 0.025, wood)
 	B.box(-0.32, 0.3, -0.8, 0.32, 0.36, 0.6, wood)
 	B.box(-0.28, 0.36, -0.6, 0.28, 0.75, 0.5, red)
-	Props.bar(B, Vector3(-0.32, 1.05, -1.05), Vector3(0.32, 1.05, -1.05), 0.025, wood)
+	Props.bar(B, Vector3(-0.32, 1.12, -1.05), Vector3(0.32, 1.12, -1.05), 0.025, wood)
 	# the gangline out to the lead dogs
 	Props.bar(B, Vector3(0, 0.35, 0.75), Vector3(0, 0.4, 3.0 + 2.5 + 0.4), 0.012, City.col(0x1a5aa8))
 	for k in 3:
@@ -139,24 +143,46 @@ func _river_boats(m: Material) -> void:
 	for k in tw.river.size(): pts.append(Vector3(tw.river[k].x, tw.water_y(tw.river_s[k]), tw.river[k].y))
 	var r := {"pts": pts, "cum": tw.river_s, "len": tw.river_len}
 	if tw.river_len < 200.0: return
+	# the bridges with too little headroom for a boat (about 2 m with its people) split the river
+	# into stretches; each boat keeps to one stretch, turning short of the bridges at its ends
+	var cuts := [0.0]
+	for bs in tw.bridge_spans:
+		if float(bs[1]) < 2.3: cuts.append(float(bs[0]))
+	cuts.append(tw.river_len)
+	cuts.sort()
+	var stretches := []
+	for i in range(1, cuts.size()):
+		var a: float = cuts[i - 1] + (14.0 if i > 1 else 25.0)
+		var b: float = cuts[i] - (14.0 if i < cuts.size() - 1 else 25.0)
+		if b - a > 90.0: stretches.append([a, b])
+	if stretches.is_empty(): return
+	stretches.sort_custom(func(x, y): return x[1] - x[0] > y[1] - y[0])
 	for k in 6:
 		var B := GeoBuilder.new()
-		Props.boat(B, Vector3.ZERO, Vector3(0, 0, 1), Props.R.new(9000 + k * 17))
+		# motor boats and little cabin cruisers (a rowing boat would need someone rowing)
+		var want := 1 + k % 2
+		var seed := 9000 + k * 977
+		while Props.R.new(seed).i(3) != want: seed += 1
+		var kind := want
+		Props.boat(B, Vector3.ZERO, Vector3(0, 0, 1), Props.R.new(seed))
 		var mi := MeshInstance3D.new()
 		mi.mesh = B.to_mesh()
 		mi.material_override = m
 		add_child(mi)
 		var hs := absi(hash(k * 7919 + 11))
 		var v := (1.6 + float(hs % 20) / 10.0) * (1.0 if k % 2 else -1.0)
-		boats.append({"node": mi, "r": r, "s": 30.0 + (tw.river_len - 60.0) * float(k) / 6.0, "v": v, "off": tw.RW * 0.17})
+		var st: Array = stretches[k % stretches.size()]
+		var s0: float = st[0] + (st[1] - st[0]) * float((hs / 20) % 100) / 100.0
+		boats.append({"node": mi, "r": r, "s": s0, "v": v, "off": tw.RW * 0.17, "lo": st[0], "hi": st[1], "kind": kind, "id": k})
+	print("  river boats: %d stretches between low bridges, %s" % [stretches.size(), str(stretches)])
 
 func _move_boats(dt: float, cp: Vector3) -> void:
 	for b in boats:
 		var r: Dictionary = b.r
 		b.s += b.v * dt
-		if b.s > r.len - 25.0 or b.s < 25.0:
+		if b.s > b.hi or b.s < b.lo:
 			b.v = -b.v
-			b.s = clampf(b.s, 25.0, r.len - 25.0)
+			b.s = clampf(b.s, b.lo, b.hi)
 		var at := _at(r, b.s)
 		var dir: Vector3 = at[1] * signf(b.v)
 		var pos: Vector3 = at[0] + Vector3(-dir.z, 0, dir.x) * b.off
@@ -330,6 +356,18 @@ func update(dt: float, cp: Vector3) -> void:
 			mm.set_instance_transform(n, xf)
 			mm.set_instance_custom_data(n, w.look)
 			n += 1
+	# someone in each boat: rowing (facing the stern), at the outboard's tiller, or standing at
+	# the wheel behind the little cabin
+	for b in boats:
+		var node: MeshInstance3D = b.node
+		if not node.visible or n >= MAX + SIT_MAX: continue
+		var bk: int = b.kind
+		var seat_at: Vector3 = [Vector3(0, -0.24, 0.05), Vector3(0, -0.02, -0.95), Vector3(0, 0.33, -1.45)][bk]
+		var pxf := node.transform.translated_local(seat_at)
+		if bk == 0: pxf = pxf.rotated_local(Vector3.UP, PI)
+		mm.set_instance_transform(n, pxf)
+		mm.set_instance_custom_data(n, Color(0.2 + b.id * 0.13, float((b.id * 37) % 128) / 256.0 + 0.001, float((b.id * 11) % 48) / 64.0 + 0.001, -3.0 if bk == 2 else -2.0))
+		n += 1
 	# the husky teams: six dogs in pairs on the gangline, the sled, the musher on the runners
 	for sl in sleds:
 		var r: Dictionary = sl.r
@@ -351,8 +389,10 @@ func update(dt: float, cp: Vector3) -> void:
 				dog_mm.set_instance_custom_data(nd, Color(float(k) * 0.17 + sl.s * 0.01, [4, 5, 7, 4, 0, 2][(k + sl.id) % 6] / 8.0 + 0.01, 1.0, 2.2))
 				nd += 1
 		if nw < MAX + SIT_MAX:
-			mm_w.set_instance_transform(nw, xf.translated_local(Vector3(0, 0.12, -1.05)))
-			mm_w.set_instance_custom_data(nw, Color(0.3 + sl.id * 0.2, (3 + 16 * 1) / 256.0 + 0.001, (2 + 8 * (sl.id + 1)) / 64.0 + 0.001, -3.0))
+			# hands on the handlebar: arms at -0.9 rad put them 0.47 m ahead of and 1.05 m above
+			# the feet (0.59 m with the 0.12 lean), so the musher stands at -1.62
+			mm_w.set_instance_transform(nw, xf.translated_local(Vector3(0, 0.07, -1.62)))
+			mm_w.set_instance_custom_data(nw, Color(0.3 + sl.id * 0.2, (3 + 16 * 1) / 256.0 + 0.001, (2 + 8 * (sl.id + 1)) / 64.0 + 0.001, -6.0))
 			nw += 1
 	mm.visible_instance_count = n
 	mm_w.visible_instance_count = nw
@@ -426,7 +466,7 @@ func _respawn(cp: Vector3) -> void:
 				elif hx % 9 == 1:
 					dog = (hx / 9) % 8
 					speed = minf(speed, 1.25)
-			var look := Color(float(hs % 100) / 100.0, float((hs / 100) % 128) / 256.0 + 0.001, float((hs / 12800) % 48) / 64.0 + 0.001,
+			var look := Color(float(hs % 100) / 100.0, float((hs / 100) % 128) / 256.0 + 0.001 + (0.5 if dog >= 0 else 0.0), float((hs / 12800) % 48) / 64.0 + 0.001,
 				-1.0 if r.bike else (-5.0 if ski else speed * 4.4))
 			if ring:
 				# hand in hand round the pole, evenly spaced, all one way
@@ -501,5 +541,6 @@ func _dog_mesh() -> ArrayMesh:
 	B.box(0.035, 0.52, 0.24, 0.075, 0.6, 0.3, p.call(8))
 	B.box(-0.025, 0.4, -0.42, 0.025, 0.45, -0.28, p.call(5))
 	# the lead: from the collar back up to the hand (owner 0.45 m to the left, 1.1 m behind)
-	Props.bar(B, Vector3(0, 0.42, 0.24), Vector3(-0.2, 0.82, -1.1), 0.008, p.call(6))
+	# (the owner's right hand, held still a little forward: see people.gdshader)
+	Props.bar(B, Vector3(0, 0.42, 0.24), Vector3(-0.2, 0.85, -0.89), 0.008, p.call(6))
 	return B.to_mesh()

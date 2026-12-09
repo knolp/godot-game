@@ -585,7 +585,9 @@ The landscape aims at a photo look rather than flat colour:
   - **Wild flowers** (`scripts/meadow.gd`, `shaders/flowers.gdshader`): drifts of lupins along the
     road verges of Sweden and Norway and the island paths — purple, pink, now and then white, a
     patch keeping to a colour or two — with frothy cow parsley (hundkäx) and buttercups between.
-    Clumps of a few stems swaying in the wind, drawn in 200 m cells out to ~240 m. Not in winter.
+    Each clump is two or three crossed alpha-cutout cards with a painted sprite
+    (`assets/flora/flowers.png`, painted by `tools/flowers/make_flowers.py`), the blooms tinted
+    per clump, swaying in the wind; drawn in 200 m cells out to ~240 m. Not in winter.
   - **Midsummer in Ekeby:** a midsommarstång wound with leaves and flowers, two wreaths on its
     crossbar and blue and yellow ribbons, on a flower meadow kept clear of trees; a ring of people
     walking round it hand in hand (`Props.RINGS`), and the long table laid with herring, new
@@ -595,7 +597,8 @@ The landscape aims at a photo look rather than flat colour:
     and big glacial **flyttblock** with lichen and moss lying in the pastures.
 - **Finnish Lapland** (after the iconic pictures: crown snow, glass igloos, huskies, reindeer):
   - **Tykky:** up on the hilltops and towards the fells most spruces are buried in crown snow —
-    leaning white columns of lumpy heaps with a branch tip showing here and there.
+    one continuous lumpy surface turned round a bending spine (three variants), fat low down,
+    tapering to a hood bowed over to one side, the creases between the heaps shaded blue-grey.
   - **The camp on the far shore of Kuusijärvi:** a kota (a cone of split logs, smoke from the top),
     a laavu (an open lean-to) facing the lake with a log bench and a crackling fire in a ring of
     stones, firewood and a chopping block, and a reindeer pen with the herd in and around it.
@@ -606,10 +609,24 @@ The landscape aims at a photo look rather than flat colour:
 - **Norway's postcards** (after the iconic pictures: Preikestolen, Trolltunga, turf roofs):
   - **Prekestolen:** a square-cut block of rock standing out from the wall of Aurlandsfjorden, a
     flat top with a crack across it and a sheer, ledged face straight down towards the water.
+    You can walk out on it, and on Trollstunga: their tops are decks (`decks`, `deck_y`), so the
+    player stands on the rock, not the slope under it (`--rocktest` walks both to the edge).
   - **Trollstunga:** a thin tongue of rock sticking out into the air high above Nordfjorden,
     with someone standing out at the tip and Reinvik's rorbuer far below.
-  - People stand at the edges and one sits with his legs over the drop; a hiking trail of cairns
-    (varder) with the red T leads up to each, and hikers walk it (`Props.TRAILS`).
+  - People stand at the edges and one sits with his legs over the drop. A hiking trail leads up
+    to each from the nearest road, picking the gentlest way: a worn earth path you can see and
+    follow, cairns (varder) with the red T, and hikers on it (`Props.TRAILS`).
+- **Rock:** a natural-rock finish in the city shader (`City.finish(c, "rock")`): triplanar noise
+  from the three world planes weighted by the normal (no stretching on cliffs), warped strata,
+  ridged cracks, lichen and moss on the faces that look up. The rock models (boulders) use the
+  same idea in `shaders/rock.gdshader` instead of their flat pale grey; the glacial boulders are
+  smooth-shaded (`GeoBuilder.smooth_tri`).
+- **Held things stay in hands:** a dog walker's right hand holds still where the lead is tied,
+  skiers' hands stay on the pole grips, and the musher stands on the runners with both hands on
+  the handlebar (pose -6) — the poles, leads and handlebar are placed where the hands are.
+- **River boats** are motor boats and little cabin cruisers with someone aboard (at the tiller,
+  or standing at the wheel); bridges with less than 2.3 m headroom split Fyrisån into stretches
+  and each boat keeps to one, so none sails through a bridge.
   - **Turf roofs** (torvtak): every green roof is grass now in the city shader — tufted, patchy,
     gone straw-coloured in places, with a few flowers — no tiles or seams.
   - **Stabbur:** the storehouse on stone-footed posts with its jutting upper floor and turf

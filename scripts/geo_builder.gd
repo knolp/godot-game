@@ -38,6 +38,19 @@ func face(pts: Array, out: Vector3, colr: Color) -> void:
 	if pts.size() == 3: tri(pts[0], pts[1], pts[2], nrm, colr)
 	else: quad(pts[0], pts[1], pts[2], pts[3], nrm, 0, 0, 1, 1, colr)
 
+## A triangle with its own normal at each corner (smooth shading on curved things: boulders),
+## turned to face `out` like face().
+func smooth_tri(a: Vector3, b: Vector3, cc: Vector3, na: Vector3, nb: Vector3, nc: Vector3, out: Vector3, colr: Color) -> void:
+	if (b - a).cross(cc - a).dot(out) < 0:
+		var t := b; b = cc; cc = t
+		var tn := nb; nb = nc; nc = tn
+	var s := p.size()
+	p.append(a); p.append(b); p.append(cc)
+	n.append(na); n.append(nb); n.append(nc)
+	for k in 3:
+		c.append(colr); u.append(Vector2.ZERO)
+	idx.append(s); idx.append(s + 2); idx.append(s + 1)
+
 ## A pitched roof over the rectangle, ridge along x (or z), with gable ends in the wall colour.
 func gable(x0: float, z0: float, x1: float, z1: float, y: float, h: float, ov: float, roof: Color, wall: Color, along_x: bool) -> void:
 	# roofs get the tiles / sheet-metal finish of the city shader unless the caller chose another

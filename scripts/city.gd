@@ -148,7 +148,7 @@ static func col(hex: int) -> Color:
 ## box and the shader draws the boards, tiles or bricks. Kinds: "boards" (vertical panel),
 ## "clapboard" (horizontal panel), "roof" (tiles if red, else standing-seam metal), "render",
 ## "brick", "stone". The alpha is otherwise unused by the city shader.
-const FINISH := {"boards": 0.5, "clapboard": 0.55, "roof": 0.7, "render": 0.8, "brick": 0.85, "stone": 0.9}
+const FINISH := {"boards": 0.5, "clapboard": 0.55, "roof": 0.7, "render": 0.8, "brick": 0.85, "stone": 0.9, "rock": 0.95}
 static func finish(c: Color, kind: String) -> Color:
 	return Color(c.r, c.g, c.b, FINISH[kind])
 

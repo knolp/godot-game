@@ -121,6 +121,26 @@ void fragment() {
 			vec3 brick = c * (0.82 + 0.36 * gh(vec2(floor(bx), br)));
 			c = mix(c, mix(vec3(0.5, 0.48, 0.44), brick, mj), fine * 0.85 + 0.15);
 			hgt = mj;
+		} else if (tag > 0.93) {
+			// natural rock (City.finish "rock"): triplanar noise from the three world planes,
+			// weighted by the normal, so no face stretches; warped strata, dark ridged cracks,
+			// pale lichen and moss settling on the faces that look up
+			vec3 bw = pow(abs(wn), vec3(4.0));
+			bw /= (bw.x + bw.y + bw.z);
+			float n0 = gvn(wpos.zy * 0.35) * bw.x + gvn(wpos.xz * 0.35) * bw.y + gvn(wpos.xy * 0.35) * bw.z;
+			float n1 = gvn(wpos.zy * 1.9 + 5.0) * bw.x + gvn(wpos.xz * 1.9 + 5.0) * bw.y + gvn(wpos.xy * 1.9 + 5.0) * bw.z;
+			float n2 = gvn(wpos.zy * 7.0) * bw.x + gvn(wpos.xz * 7.0) * bw.y + gvn(wpos.xy * 7.0) * bw.z;
+			float strata = sin((wpos.y + n0 * 3.0) * 2.1) * 0.5 + 0.5;
+			float crk = 1.0 - abs(gvn(vec2(s * 0.45, wpos.y * 0.12) + n0 * 2.0) * 2.0 - 1.0);
+			crk = smoothstep(0.86, 0.97, crk) * (1.0 - bw.y);
+			float lichen = smoothstep(0.62, 0.8, gvn(wpos.xz * 0.6 + wpos.y * 0.3 + 9.0)) * (0.35 + 0.65 * smoothstep(0.2, 0.9, wn.y));
+			float moss = smoothstep(0.55, 0.9, wn.y) * smoothstep(0.6, 0.8, n0);
+			c *= (0.72 + 0.4 * n0) * (0.88 + 0.22 * n1) * (0.94 + 0.12 * n2) * (0.9 + 0.12 * strata);
+			c *= 1.0 - 0.55 * crk;
+			c = mix(c, vec3(0.58, 0.58, 0.5), lichen * 0.22);
+			c = mix(c, vec3(0.2, 0.24, 0.13), moss * 0.22);
+			hgt = n1 * 0.6 + n2 * 0.4 - crk;
+			rough = 0.95;
 		} else if (tag < 0.93 && wall) {
 			// rough stone: random blocks, dark joints
 			float by = wpos.y / 0.32;

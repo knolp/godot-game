@@ -160,6 +160,13 @@ func ground(x: float, z: float) -> float:
 		if x >= dk[0] and x <= dk[2] and z >= dk[1] and z <= dk[3]: h = maxf(h, dk[4])
 	return h
 
+## The height of a deck you can stand on at (x, z) (quays, Prekestolen, Trollstunga), or -99.
+func deck_y(x: float, z: float) -> float:
+	var y := -99.0
+	for dk in decks:
+		if x >= dk[0] and x <= dk[2] and z >= dk[1] and z <= dk[3]: y = maxf(y, dk[4])
+	return y
+
 ## How wintry it is here, 0..1 (shared: the vidda, and Finland's snow over the border).
 func winter_at(x: float, z: float) -> float:
 	return World.winter(x, z)
@@ -1741,8 +1748,8 @@ func _pulpit(back: Vector2, dir: Vector2, out: float) -> void:
 	var top := terrain(back.x, back.y) - 0.4
 	var side := Vector2(-dir.y, dir.x)
 	var hw := 14.0
-	var stone := City.col(0x5e5b58)
-	var dark := City.col(0x55524e)
+	var stone := City.finish(City.col(0x6a6560), "rock")
+	var dark := City.finish(City.col(0x5c5853), "rock")
 	# the outline: the back edge into the hill, then a ragged front, chamfered at the corners
 	var outline := [back - side * hw]
 	var nf := 7
@@ -1761,7 +1768,7 @@ func _pulpit(back: Vector2, dir: Vector2, out: float) -> void:
 	for k in outline.size():
 		var a2: Vector2 = outline[k]
 		var b2: Vector2 = outline[(k + 1) % outline.size()]
-		B.face([v3.call(mid, top), v3.call(a2, top), v3.call(b2, top)], Vector3.UP, City.col(0x76726c).darkened(0.05 * (k % 3)))
+		B.face([v3.call(mid, top), v3.call(a2, top), v3.call(b2, top)], Vector3.UP, City.finish(City.col(0x7a756e).darkened(0.03 * (k % 3)), "rock"))
 	# a crack running across it, parallel to the front
 	var cr0 := back + dir * out * 0.4
 	for k in 8:
@@ -1784,7 +1791,11 @@ func _pulpit(back: Vector2, dir: Vector2, out: float) -> void:
 			var y1 := lerpf(foot, top, float(j + 1) / bands)
 			var cj: Color = (stone if j % 3 else dark).darkened(0.04 * ((k + j) % 3))
 			B.face([v3.call(p0, y0), v3.call(p1, y0), v3.call(p1, y1), v3.call(p0, y1)], Vector3(n2.x, 0, n2.y), cj)
-	col.add_box(minf(corners[0].x, corners[2].x), minf(corners[0].y, corners[2].y), maxf(corners[0].x, corners[2].x), maxf(corners[0].y, corners[2].y), foot, top)
+	col.add_box(minf(corners[0].x, corners[2].x), minf(corners[0].y, corners[2].y), maxf(corners[0].x, corners[2].x), maxf(corners[0].y, corners[2].y), foot, top - 0.35)
+	# and you can walk out on it: a deck at the top (inside the ragged edge)
+	var d0 := back + dir * (out - 2.8) - side * (hw - 3.4)
+	var d1 := back - dir * 1.0 + side * (hw - 3.4)
+	decks.append([minf(d0.x, d1.x), minf(d0.y, d1.y), maxf(d0.x, d1.x), maxf(d0.y, d1.y), top])
 	_stamp(back.x + dir.x * out * 0.5, back.y + dir.y * out * 0.5, out * 0.75 + hw * 0.5, M_CLEAR)
 	# the people out on it: standing near the edge looking out, and one sat with legs over the drop
 	var yaw := atan2(dir.x, dir.y)
@@ -1802,7 +1813,7 @@ func _tongue(root_pt: Vector2, dir: Vector2) -> void:
 	var side := Vector2(-dir.y, dir.x)
 	var L := 19.0
 	var B: GeoBuilder = A.P
-	var stone := City.col(0x5e5b58)
+	var stone := City.finish(City.col(0x6a6560), "rock")
 	var n := 8
 	var pts := []
 	for k in n + 1:
@@ -1828,8 +1839,8 @@ func _tongue(root_pt: Vector2, dir: Vector2) -> void:
 		var br := Vector3(b0.x, 0, b0.y) + s3 * bw
 		var ua := Vector3(0, float(a[2]) - float(a[3]), 0)
 		var ub := Vector3(0, float(b[2]) - float(b[3]), 0)
-		B.face([al + ta, ar + ta, br + tb, bl + tb], Vector3.UP, City.col(0x6e6a66).darkened(0.05 * (k % 2)))
-		B.face([ar + ua, al + ua, bl + ub, br + ub], Vector3.DOWN, City.col(0x4a4644))
+		B.face([al + ta, ar + ta, br + tb, bl + tb], Vector3.UP, City.finish(City.col(0x7a756e).darkened(0.04 * (k % 2)), "rock"))
+		B.face([ar + ua, al + ua, bl + ub, br + ub], Vector3.DOWN, City.finish(City.col(0x4a4644), "rock"))
 		B.face([ar + ta, ar + ua, br + ub, br + tb], Vector3(side.x, 0, side.y), stone)
 		B.face([al + ua, al + ta, bl + tb, bl + ub], -Vector3(side.x, 0, side.y), stone)
 	var tip: Array = pts[n]
@@ -1842,7 +1853,15 @@ func _tongue(root_pt: Vector2, dir: Vector2) -> void:
 	B.face([tl + Vector3(0, ty1, 0), tr + Vector3(0, ty1, 0), tr + Vector3(0, ty0, 0), tl + Vector3(0, ty0, 0)], Vector3(dir.x, 0, dir.y), stone)
 	for k in n:
 		var c: Vector2 = pts[k][0]
-		col.add_circle(c.x, c.y, float(pts[k][1]), float(pts[k][2]) - float(pts[k][3]), float(pts[k][2]))
+		var c1: Vector2 = pts[k + 1][0]
+		var wd := minf(float(pts[k][1]), float(pts[k + 1][1])) * 0.85
+		var yk := (float(pts[k][2]) + float(pts[k + 1][2])) * 0.5
+		col.add_circle(c.x, c.y, float(pts[k][1]), float(pts[k][2]) - float(pts[k][3]), yk - 0.35)
+		# walkable along its top, out to the tip
+		var s2 := Vector2(-dir.y, dir.x) * wd
+		var lo := Vector2(minf(minf(c.x, c1.x) - absf(s2.x), c.x - absf(s2.x)), minf(c.y, c1.y) - absf(s2.y))
+		var hi := Vector2(maxf(c.x, c1.x) + absf(s2.x), maxf(c.y, c1.y) + absf(s2.y))
+		decks.append([lo.x, lo.y, hi.x, hi.y, yk])
 	_stamp(root_pt.x + dir.x * 6.0, root_pt.y + dir.y * 6.0, 14.0, M_CLEAR)
 	# someone out at the very tip, arms... well, standing proud; a friend taking the picture
 	var yaw := atan2(dir.x, dir.y)
@@ -1853,21 +1872,65 @@ func _tongue(root_pt: Vector2, dir: Vector2) -> void:
 	_trail(root_pt - dir * 6.0, -dir, 220.0)
 	places.append(["Trollstunga", tc.x, tc.y, 30.0, "Nordfjorden"])
 
-## A trail of cairns from `start` heading off roughly `dir` up the slope, for People to hike.
-func _trail(start: Vector2, dir: Vector2, length: float) -> void:
-	var pts := PackedVector2Array()
+## A hiking trail from `start` down to the nearest road: a worn earth path you can see and walk,
+## cairns (varder) with the red T every so often, and hikers on it (Props.TRAILS).
+func _trail(start: Vector2, _dir: Vector2, _length: float) -> void:
+	# the nearest point on a road (not the forest tracks)
+	var goal := Vector2.INF
+	var best := 1e9
+	for r in roads:
+		if r.kind == "track": continue
+		var rp: PackedVector2Array = r.pts
+		for k in range(1, rp.size()):
+			var a: Vector2 = rp[k - 1]
+			var ab: Vector2 = rp[k] - a
+			var t := clampf((start - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+			var q := a + ab * t
+			var d := q.distance_to(start)
+			if d < best:
+				best = d
+				goal = q + (start - q).normalized() * (r.w + 1.5)
+	if goal == Vector2.INF or best > 1500.0: return
+	# wander down towards it, picking each step the way that keeps the slope gentlest
+	var pts := PackedVector2Array([start])
 	var q := start
-	var d := dir
 	var k := 0
-	while k * 6.0 < length:
+	while q.distance_to(goal) > 7.0 and k < 400:
+		var to := (goal - q).normalized()
+		var bestd := to
+		var bests := 1e9
+		var hq := terrain(q.x, q.y)
+		for j in 7:
+			var dd := to.rotated((j - 3) * 0.28)
+			var nq := q + dd * 6.0
+			var score := absf(terrain(nq.x, nq.y) - hq) + absf(float(j - 3)) * 0.35
+			if mask_at(nq.x, nq.y) & M_ROAD and nq.distance_to(goal) > 10.0: score += 50.0
+			if score < bests:
+				bests = score
+				bestd = dd
+		q += bestd * 6.0
 		pts.append(q)
-		if k % 4 == 2:
-			var cq := q + Vector2(-d.y, d.x) * 1.4
-			Props.cairn(A.P, Vector3(cq.x, terrain(cq.x, cq.y), cq.y), 1.0 + float(absi(hash(k * 31 + int(q.x))) % 5) / 10.0, int(q.x * 7 + q.y))
-		d = d.rotated(sin(k * 0.6 + q.x) * 0.25).normalized()
-		q += d * 6.0
 		k += 1
-	Props.TRAILS.append([pts, Callable(self, "terrain")])
+	pts.append(goal)
+	# the path itself: a strip of trodden earth and stones laid on the ground, a bit narrow
+	var earth := City.col(0x6a5a44)
+	for i in range(1, pts.size()):
+		var a: Vector2 = pts[i - 1]
+		var b: Vector2 = pts[i]
+		var n := maxi(1, int(a.distance_to(b) / 1.5))
+		var side := (b - a).normalized().orthogonal() * 0.45
+		for j in n:
+			var p0 := a.lerp(b, float(j) / n)
+			var p1 := a.lerp(b, float(j + 1) / n)
+			var y0 := ground(p0.x, p0.y) + 0.07
+			var y1 := ground(p1.x, p1.y) + 0.07
+			var c := earth.darkened(0.08 * ((i + j) % 3))
+			A.P.face([Vector3(p0.x - side.x, y0, p0.y - side.y), Vector3(p0.x + side.x, y0, p0.y + side.y),
+				Vector3(p1.x + side.x, y1, p1.y + side.y), Vector3(p1.x - side.x, y1, p1.y - side.y)], Vector3.UP, c)
+		if i % 4 == 2:
+			var cq := a + side * 3.2
+			Props.cairn(A.P, Vector3(cq.x, terrain(cq.x, cq.y), cq.y), 1.0 + float(absi(hash(i * 31 + int(a.x))) % 5) / 10.0, int(a.x * 7 + a.y))
+	Props.TRAILS.append([pts, Callable(self, "ground")])
 
 ## Urnes-style stave church: tiers of tarred shingle roofs and dragon heads on the gables.
 func _stave(p: Vector2) -> void:
