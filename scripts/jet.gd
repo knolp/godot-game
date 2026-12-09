@@ -39,6 +39,9 @@ var on_ground := true
 var occupied := false
 var lights := true
 var burner := false
+var ab_k := 0.0                  # how far the afterburner's push has come in, 0..1
+var vapor: MeshInstance3D        # the cone of vapour round it at the speed of sound
+var _boom := false
 var _crash_t := 0.0
 var _warn_t := 0.0
 var _exit := Vector3.ZERO
@@ -222,6 +225,14 @@ func _build() -> void:
 	flame_mat.albedo_color = Color(1.0, 0.55, 0.2, 0.7)
 	flame = _cyl(nozzle_n, 0.42, 0.05, 4.0, Vector3(0, 0, -3.2), flame_mat, Vector3(-PI / 2, 0, 0))
 	flame.visible = false
+	# the vapour cone: a pale shroud from the cockpit back, seen only right at the speed of sound
+	var vm := StandardMaterial3D.new()
+	vm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	vm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	vm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	vm.albedo_color = Color(1, 1, 1, 0.0)
+	vapor = _cyl(model, 0.3, 3.4, 7.0, Vector3(0, y0 + 0.3, -0.8), vm, Vector3(-PI / 2, 0, 0))
+	vapor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# landing gear: nose leg and two mains, wheels touching the ground at y = 0
 	for spec in [[Vector3(0, 0, 5.2), 0.32], [Vector3(1.35, 0, -1.2), 0.42], [Vector3(-1.35, 0, -1.2), 0.42]]:
 		var gn := Node3D.new()
@@ -369,7 +380,10 @@ func fly(dt: float) -> void:
 		thrust = throttle * T_MAX * spool
 		if nozzle > 0.12: thrust = maxf(thrust, t_hold)
 	burner = not hover and throttle > 0.97 and spool > 0.95
-	if burner: thrust *= 1.4
+	# the afterburner (full throttle): two and a half times the dry thrust, and the airframe is
+	# cleared to go supersonic, so the wall of drag sits much further out
+	ab_k = move_toward(ab_k, 1.0 if burner else 0.0, dt * 0.8)
+	if burner: thrust *= 2.5
 	var force := tdir * thrust + Vector3(0, -MASS * G, 0)
 	# wings
 	var q := 0.5 * RHO * v * v
@@ -382,7 +396,8 @@ func fly(dt: float) -> void:
 		if absf(alpha) > 0.42: cl *= 0.45
 		var lift_dir := (upv - vd * upv.dot(vd))
 		if lift_dir.length() > 0.01: force += lift_dir.normalized() * q * WING_S * cl * (1.0 if vf > 0 else 0.2)
-		var cd := 0.045 + 0.09 * cl * cl + 0.035 * gear_pos + 0.6 * pow(maxf(0.0, (v - 215.0) / 70.0), 2.0)
+		var vmax := lerpf(215.0, 520.0, ab_k)
+		var cd := 0.045 + 0.09 * cl * cl + 0.035 * gear_pos + 0.6 * pow(maxf(0.0, (v - vmax) / 70.0), 2.0)
 		force -= vd * q * WING_S * cd
 		# the fuselage resists sliding sideways and falling flat
 		var vside := vel.dot(left)
@@ -424,12 +439,14 @@ func fly(dt: float) -> void:
 		cmd.y += -_bank() * 0.6 * (1.0 - nozzle)
 		# beyond the edge of the map the flight computer brings you round towards the middle
 		var c := Vector2(City.WORLD_X0 + City.WORLD_X1, City.WORLD_Z0 + City.WORLD_Z1) * 0.5
-		var out := maxf(absf(pos.x - c.x) - (City.WORLD_X1 - City.WORLD_X0) * 0.5, absf(pos.z - c.y) - (City.WORLD_Z1 - City.WORLD_Z0) * 0.5)
+		# (judged a few seconds ahead, so even on afterburner it comes round before it's far out)
+		var ahead := pos + vel * 5.0
+		var out := maxf(absf(ahead.x - c.x) - (City.WORLD_X1 - City.WORLD_X0) * 0.5, absf(ahead.z - c.y) - (City.WORLD_Z1 - City.WORLD_Z0) * 0.5)
 		if out > 400.0:
 			var to_c := Vector2(c.x - pos.x, c.y - pos.z)
 			var hf := Vector2(fwd.x, fwd.z)
 			var ang := hf.angle_to(to_c)
-			cmd.y += clampf(-ang, -0.6, 0.6)
+			cmd.y += clampf(-ang, -1.0, 1.0)
 			if _warn_t <= 0.0:
 				toast.emit("Leaving the map: turning back")
 				_warn_t = 6.0
@@ -478,8 +495,17 @@ func _animate(dt: float) -> void:
 	for gn in gear_nodes: (gn as Node3D).scale = Vector3(1, maxf(0.02, gear_pos), 1)
 	for gn in gear_nodes: (gn as Node3D).visible = gear_pos > 0.05
 	flame.visible = burner or (nozzle > 0.5 and spool > 0.6)
-	flame.scale = Vector3(1, 1.0 if burner else 0.45, 1)
-	flame_mat.albedo_color = Color(1.0, 0.55, 0.2, 0.75) if burner else Color(0.6, 0.7, 1.0, 0.35)
+	flame.scale = Vector3(1.0 + 0.25 * ab_k, (1.0 + 0.8 * ab_k + 0.08 * sin(Time.get_ticks_msec() * 0.05)) if burner else 0.45, 1.0 + 0.25 * ab_k)
+	flame_mat.albedo_color = Color(1.0, 0.55, 0.2, 0.75).lerp(Color(1.0, 0.85, 0.6, 0.85), ab_k * 0.5) if burner else Color(0.6, 0.7, 1.0, 0.35)
+	# the sound barrier: a vapour cone flickers on as it goes through, and a boom
+	var mach := vel.length() / 340.0
+	var va := clampf(1.0 - absf(mach - 1.0) / 0.06, 0.0, 1.0) * 0.45
+	(vapor.material_override as StandardMaterial3D).albedo_color.a = va * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.03))
+	vapor.visible = va > 0.01
+	if mach > 1.0 and not _boom:
+		_boom = true
+		toast.emit("Mach 1. Somewhere below, a sonic boom rattles the windows.")
+	elif mach < 0.95: _boom = false
 	var blink := fmod(Time.get_ticks_msec() / 1000.0, 1.2) < 0.08
 	for n in nav: n.visible = lights and (blink or true)
 	landing.visible = lights and gear
