@@ -614,7 +614,7 @@ func _dev_args() -> void:
 		var out := ""
 		var k := gi + 1
 		while k + 1 < args.size() and args[k].is_valid_float():
-			out += "(%s,%s)=%.1f " % [args[k], args[k + 1], City.ground_y(float(args[k]), float(args[k + 1]))]
+			out += "(%s,%s)=%.2f/land %.2f " % [args[k], args[k + 1], City.ground_y(float(args[k]), float(args[k + 1])), City.land_y(float(args[k]), float(args[k + 1]))]
 			k += 2
 		print("groundat ", out)
 	if args.has("--norwaydrive"):
@@ -1509,7 +1509,10 @@ func _apply_settings(s: Dictionary) -> void:
 	env.ssao_enabled = s.effects
 	env.glow_enabled = s.effects
 	post.visible = s.effects
-	env.ssr_enabled = s.effects
+	# screen-space reflections: the shore mirrored in the water, but on some GPUs (and at a reduced
+	# render scale) they break up over open water into pale blocky patches, so they're their own
+	# setting, off unless asked for
+	env.ssr_enabled = s.effects and s.get("ssr", false)
 	if grass: grass.visible = s.effects
 	interior.set_mirror(s.get("mirror", true))
 	Flora.terrain_mat().set_shader_parameter("grass", 1.0 if s.effects else 0.0)

@@ -14,7 +14,7 @@ const CFG := "user://settings.cfg"
 const DEFAULTS := {
 	"sensitivity": 1.0, "invert_y": false, "fov": 70.0, "render_scale": 1.0, "shadows": true,
 	"effects": true, "fog": true, "snow": true, "minimap": true, "vsync": true, "volume": 0.8,
-	"view": 1.0, "msaa": true, "mirror": true,
+	"view": 1.0, "msaa": true, "mirror": true, "ssr": false,
 }
 ## Lighter settings for laptops and integrated graphics.
 const LOW_END := {"effects": false, "msaa": false, "view": 0.6, "render_scale": 0.85, "mirror": false}
@@ -321,6 +321,7 @@ func _settings_page() -> Control:
 	_check(grid, "Antialiasing (MSAA)", "msaa")
 	_check(grid, "Effects: shading, bloom, grass", "effects")
 	_check(grid, "Live rear-view mirror in cars (costly)", "mirror")
+	_check(grid, "Shore reflections in water (can show patches on some GPUs)", "ssr")
 	_check(grid, "Fog", "fog")
 	_check(grid, "Snowfall up north", "snow")
 	_check(grid, "Minimap", "minimap")
