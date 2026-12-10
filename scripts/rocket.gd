@@ -4,8 +4,8 @@ extends Node3D
 ## and lands upright on its own legs. 24 m tall, white with black bands, a dark ogive nose with
 ## the crew cabin's windows below it, four black fins and four landing legs at the base, one big
 ## engine. It flies on its thrust: point it with W/S (pitch), A/D (yaw) and Q/E (roll), set the
-## throttle with Space/Shift (it stays where you leave it; Z cuts it, X is full), I lights or
-## stops the engine, G the legs. A stability system holds its attitude when you let go. Over the
+## throttle with Space/Shift (it stays where you leave it; Z cuts it, X is full; opening it lights
+## the engine), I lights or stops the engine, G the legs. A stability system holds its attitude when you let go. Over the
 ## Earth it feels the Earth's gravity and air, over the Moon a sixth of the gravity and no air,
 ## in space neither (space.gd carries it between them). Touch down gently (under 6 m/s, near
 ## upright, legs out) or it's a write-off and a new one stands on the pad.
@@ -192,7 +192,7 @@ func near(p: Vector3, r := 7.0) -> bool:
 func enter() -> void:
 	occupied = true
 	synth.active = true
-	if not engine: toast.emit("Nordstjärnan: I lights the engine, Space opens the throttle. V: inside.")
+	if not engine: toast.emit("Nordstjärnan: Space opens the throttle and lights the engine (X: full). V: inside.")
 
 func leave() -> bool:
 	if not on_ground or vel.length() > 1.0:
@@ -245,6 +245,7 @@ func key(code: int, pressed: bool) -> bool:
 			return true
 		KEY_X:
 			throttle = 1.0
+			if not engine: start_stop()      # opening the throttle lights it, too
 			return true
 		KEY_Q, KEY_E:
 			return true
@@ -271,6 +272,7 @@ func fly(dt: float) -> void:
 		if Input.is_physical_key_pressed(KEY_E): roll += 1
 		if Input.is_physical_key_pressed(KEY_Q): roll -= 1
 		thr = (1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if Input.is_action_pressed("run") else 0.0)
+		if thr > 0.0 and not engine and _crash_t <= 0.0: start_stop()     # opening the throttle lights it, too
 	throttle = clampf(throttle + thr * 0.5 * dt, 0.0, 1.0)
 	spool = move_toward(spool, 1.0 if engine else 0.0, dt * (0.8 if engine else 2.0))
 	legs_pos = move_toward(legs_pos, 1.0 if legs else 0.0, dt * 0.6)
@@ -358,6 +360,6 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 
 func hint() -> String:
 	if cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
-	if not engine: return "Nordstjärnan: I lights the engine · Space/Shift throttle (X full, Z cut) · V: inside"
+	if not engine: return "Nordstjärnan: Space opens the throttle (and lights the engine) · X full, Z cut · I engine on/off · V: inside"
 	if on_ground: return "Space opens the throttle; past about 40% it lifts off · W/S pitch · A/D yaw · Q/E roll · G legs"
 	return "THR %d%% · W/S pitch · A/D yaw · Q/E roll · Space/Shift throttle · X full · Z cut · G legs (out to land)" % int(throttle * 100)

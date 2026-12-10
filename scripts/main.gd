@@ -807,6 +807,19 @@ func _dev_args() -> void:
 		var rp := rocket.global_position
 		player.x = rp.x + 5; player.z = rp.z; player.y = col.floor_y(player.x, player.z, rp.y + 1.0)
 		_enter_air(rocket)
+		if args.has("--rocketkeys"):
+			# the real input path: I, then X, as a player would press them
+			for code in ([KEY_X] if args.has("--xonly") else [KEY_I, KEY_X]):
+				await get_tree().create_timer(1.5).timeout
+				var ev := InputEventKey.new()
+				ev.physical_keycode = code; ev.keycode = code; ev.pressed = true
+				Input.parse_input_event(ev)
+				await get_tree().process_frame
+				var up := ev.duplicate(); up.pressed = false
+				Input.parse_input_event(up)
+				print("rocketkeys after %s: engine %s spool %.2f throttle %.2f flying %s aircraft %s" % [OS.get_keycode_string(code), rocket.engine, rocket.spool, rocket.throttle, flying, aircraft == rocket])
+			await get_tree().create_timer(6.0).timeout
+			print("rocketkeys 6 s later: alt %.1f v %.1f engine %s spool %.2f throttle %.2f on_ground %s" % [rocket.altitude(), rocket.vel.length(), rocket.engine, rocket.spool, rocket.throttle, rocket.on_ground])
 		if args.has("--rockettest") or args.has("--fly"):
 			# up off the pad, a pitch-over, and on up into space
 			rocket.engine = true; rocket.spool = 1.0
