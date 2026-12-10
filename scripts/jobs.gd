@@ -41,12 +41,13 @@ func _init(i: Inventory) -> void:
 
 func _draw() -> void:
 	var have := []
+	inv.jobs = inv.jobs.filter(func(j): return j.id != "moon")
 	for j in inv.jobs: have.append(j.id)
 	var pool := []
 	for id in POOL:
 		if id in have: continue
 		if id == "sheep" and inv.delivered.is_empty(): continue
-		if id == "moon" and inv.marks.has("moon"): continue
+		if id == "moon": continue          # (the Moon is parked for now)
 		pool.append(id)
 	if pool.is_empty(): return
 	var id: String = pool[_rng.randi() % pool.size()]

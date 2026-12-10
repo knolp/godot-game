@@ -47,6 +47,7 @@ static func gravity_k(x: float, z: float) -> float:
 
 ## The edges a flyer is turned back at: the Earth's map, or the Moon's patch.
 static func bounds_at(x: float, z: float) -> Rect2:
+	if Planet.far: return Rect2(-1e6, -1e6, 2e6, 2e6)
 	if on_moon(x, z): return moon.rect()
 	return Rect2(WORLD_X0, WORLD_Z0, WORLD_X1 - WORLD_X0, WORLD_Z1 - WORLD_Z0)
 
@@ -93,6 +94,7 @@ static func st_band(z: float) -> bool:
 ## Height of the ground at x,z: road or sidewalk on the island, the bridge, the northern
 ## countryside (terrain, roads, lake ice), or open water.
 static func ground_y(x: float, z: float) -> float:
+	if Planet.far: return Planet.ground(x, z)
 	if moon and moon.contains(x, z): return moon.ground(x, z)
 	if rail:
 		var py: float = rail.platform_y(x, z)
@@ -113,6 +115,7 @@ static func ground_y(x: float, z: float) -> float:
 
 ## Can someone stand here (with margin m)? Island, bridge deck or dry northern land.
 static func in_world(x: float, z: float, m: float) -> bool:
+	if Planet.far: return true            # out at sea, round the planet: swim where you like
 	if moon and moon.contains(x, z): return moon.contains(x, z, m)
 	# the north, west and south edges run straight on into land, so only the east side
 	# (the archipelago) keeps a margin
@@ -134,6 +137,7 @@ static func in_world(x: float, z: float, m: float) -> bool:
 ## Height of the land itself, ignoring bridges and jetties (for boats: anything above the water
 ## surface is a shore to run into).
 static func land_y(x: float, z: float) -> float:
+	if Planet.far: return Planet.land(x, z)
 	if moon and moon.contains(x, z): return moon.ground(x, z)
 	if x >= XMIN and x <= XMAX and z >= ZMIN and z <= ZMAX: return 0.0
 	if north and north.contains(x, z): return north.terrain(x, z)
@@ -144,6 +148,7 @@ static func land_y(x: float, z: float) -> float:
 
 ## How much grip the surface gives a tyre: 1 on city tarmac, less on snow and much less on ice.
 static func grip(x: float, z: float) -> float:
+	if Planet.far: return 1.0
 	if moon and moon.contains(x, z): return 0.7
 	if north and z < ZMIN - 2 and north.bridge_y(x, z) < -90: return north.grip(x, z)
 	if arch and x > XMAX + 1 and arch.contains(x, z): return arch.grip(x, z)

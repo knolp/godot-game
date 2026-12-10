@@ -146,7 +146,7 @@ func setup(collision: CityCollision, at: Transform3D) -> void:
 	reset()
 
 func reset() -> void:
-	global_transform = spawn
+	global_transform = Planet.to_chart(spawn)
 	vel = Vector3.ZERO
 	omega = Vector3.ZERO
 	throttle = 0.0
@@ -353,6 +353,7 @@ func fly(dt: float) -> void:
 		up = 1.0 if Input.is_action_pressed("jump") else 0.0
 		dn = 1.0 if Input.is_action_pressed("run") else 0.0
 		brakes = Input.is_physical_key_pressed(KEY_B)
+		if up > 0.0 and not engine: start_stop()      # opening the throttle starts it, too
 	spool = move_toward(spool, 1.0 if engine else 0.0, dt * (0.25 if engine else 0.35))
 	nozzle = move_toward(nozzle, nozzle_target, dt * 0.16)
 	gear_pos = move_toward(gear_pos, 1.0 if gear else 0.0, dt * 0.6)
@@ -437,19 +438,6 @@ func fly(dt: float) -> void:
 		if v > 30.0: cmd.y += vel.dot(left) / v * 3.0       # weathervane into the airflow
 		# banked, the nose comes round with the turn (coordinated, the way the flight computer flies it)
 		cmd.y += -_bank() * 0.6 * (1.0 - nozzle)
-		# beyond the edge of the map the flight computer brings you round towards the middle
-		var c := Vector2(City.WORLD_X0 + City.WORLD_X1, City.WORLD_Z0 + City.WORLD_Z1) * 0.5
-		# (judged a few seconds ahead, so even on afterburner it comes round before it's far out)
-		var ahead := pos + vel * 5.0
-		var out := maxf(absf(ahead.x - c.x) - (City.WORLD_X1 - City.WORLD_X0) * 0.5, absf(ahead.z - c.y) - (City.WORLD_Z1 - City.WORLD_Z0) * 0.5)
-		if out > 400.0:
-			var to_c := Vector2(c.x - pos.x, c.y - pos.z)
-			var hf := Vector2(fwd.x, fwd.z)
-			var ang := hf.angle_to(to_c)
-			cmd.y += clampf(-ang, -1.0, 1.0)
-			if _warn_t <= 0.0:
-				toast.emit("Leaving the map: turning back")
-				_warn_t = 6.0
 	omega = omega.lerp(cmd, minf(1.0, dt * 4.0))
 	if on_ground:
 		omega.x = 0.0; omega.z = 0.0
@@ -537,7 +525,7 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 
 func hint() -> String:
 	if cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
-	if not engine: return "VX-1: I starts the engine. Then hold Space to lift off in hover. V: cockpit."
+	if not engine: return "VX-1: hold Space to start the engine and lift off in hover (I: engine on/off). V: cockpit."
 	if spool < 0.95: return "Spooling up… %d%%" % int(spool * 100)
 	if nozzle_target > 0.5:
 		return "HOVER  ·  Space/Shift climb/sink (let go = hold height) · W/S/A/D tilt · Q/E turn · N: nozzle aft for flight"

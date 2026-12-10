@@ -637,10 +637,11 @@ func _sig_set(unit: Mesh, list: Array, sc: Vector3) -> Array:
 
 func _water() -> void:
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(9000, 9000)
+	plane.size = Vector2(9600, 9600)       # the map's flat circle (planet.gd), and a little over
+	plane.subdivide_width = 0
 	var mi := MeshInstance3D.new()
 	mi.mesh = plane
 	mi.material_override = water_mat
-	mi.position.y = City.WATER_Y
+	mi.position = Vector3(-300.0, City.WATER_Y, 300.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)

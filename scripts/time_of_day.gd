@@ -16,6 +16,9 @@ var idx := 0
 var cur := {}
 var night := 0.0          # 0 by day .. 1 at night (for the aurora and other night things)
 var fog_mult := 1.0       # eased by main: thinner haze out in the mountains
+## The planet (planet.gd): the sun is fixed to the planet, so out at sea, far round the world, it
+## stands somewhere else in your sky, or has set. This is the chart's rotation from the planet's.
+var frame_basis := Basis.IDENTITY
 
 var env: Environment
 var sun: DirectionalLight3D
@@ -45,18 +48,34 @@ func step(dt: float, snap := false) -> void:
 	for key in tg:
 		cur[key] = lerp(cur[key], tg[key], k)
 	var sd: Vector3 = cur["sun_dir"].normalized()
-	sky_mat.set_shader_parameter("top_color", cur["top"])
-	sky_mat.set_shader_parameter("hor_color", cur["hor"])
+	var v := cur
+	if frame_basis != Basis.IDENTITY:
+		# out at sea, round the planet: one real sun, fixed to the planet (where it stands for
+		# home's day, low for dusk, under the world for night), and the sky here goes by how high
+		# it stands in this sky: day, dusk or night, whatever home's clock says
+		var ds: Vector3 = ENV["Day"]["sun_dir"]
+		var true_sun: Vector3 = {"Day": ds, "Dusk": ENV["Dusk"]["sun_dir"], "Night": -ds}[ORDER[idx]]
+		var lsun: Vector3 = (frame_basis * true_sun).normalized()
+		var e := lsun.y
+		var wd := smoothstep(0.06, 0.35, e)
+		var wn := smoothstep(0.04, -0.14, e)
+		var wk := maxf(0.0, 1.0 - wd - wn)
+		v = cur.duplicate()
+		for key in ["top", "hor", "sun_col", "sun_i", "glow", "amb", "amb_i", "star", "fog_far"]:
+			v[key] = ENV["Day"][key] * wd + ENV["Dusk"][key] * wk + ENV["Night"][key] * wn
+		sd = lsun.lerp(ENV["Night"]["sun_dir"], wn).normalized()
+	sky_mat.set_shader_parameter("top_color", v["top"])
+	sky_mat.set_shader_parameter("hor_color", v["hor"])
 	sky_mat.set_shader_parameter("sun_dir", sd)
-	sky_mat.set_shader_parameter("sun_color", cur["sun_col"] * cur["glow"])
-	sky_mat.set_shader_parameter("star", cur["star"])
-	sky_mat.set_shader_parameter("cloud_bright", cur["sun_i"])
-	env.fog_light_color = (cur["hor"] as Color).lerp(cur["top"], 0.25)
-	env.fog_density = 1.7 / cur["fog_far"] * fog_mult
-	env.ambient_light_color = cur["amb"]
-	env.ambient_light_energy = cur["amb_i"] * 1.1
-	sun.light_color = cur["sun_col"]
-	sun.light_energy = cur["sun_i"] * 1.25
+	sky_mat.set_shader_parameter("sun_color", v["sun_col"] * v["glow"])
+	sky_mat.set_shader_parameter("star", v["star"])
+	sky_mat.set_shader_parameter("cloud_bright", v["sun_i"])
+	env.fog_light_color = (v["hor"] as Color).lerp(v["top"], 0.25)
+	env.fog_density = 1.7 / v["fog_far"] * fog_mult
+	env.ambient_light_color = v["amb"]
+	env.ambient_light_energy = v["amb_i"] * 1.1
+	sun.light_color = v["sun_col"]
+	sun.light_energy = v["sun_i"] * 1.25
 	sun.look_at_from_position(sd * 100.0, Vector3.ZERO, Vector3.UP if absf(sd.y) < 0.99 else Vector3.FORWARD)
 	city.water_mat.set_shader_parameter("albedo", cur["water"])
 	var emis: float = cur["emis"]

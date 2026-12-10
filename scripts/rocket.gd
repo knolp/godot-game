@@ -17,7 +17,7 @@ const MASS := 30000.0
 const T_MAX := 760000.0            # about 2.6 g of thrust over the Earth's gravity
 const H := 24.0
 const RAD := 1.8
-const VMAX_SPACE := 1600.0
+const VMAX_SPACE := 2500.0
 
 var col: CityCollision
 var synth: CarSynth
@@ -27,6 +27,7 @@ var vel := Vector3.ZERO
 var omega := Vector3.ZERO           # body rates (rad/s) about its own x (pitch), y (roll), z (yaw)
 var throttle := 0.0
 var engine := false
+var assist := true                  # flight assist (J): bleed off sideways drift while the engine burns
 var spool := 0.0
 var legs := true
 var legs_pos := 1.0
@@ -59,7 +60,7 @@ func setup(collision: CityCollision, at: Transform3D) -> void:
 	reset()
 
 func reset() -> void:
-	global_transform = spawn
+	global_transform = Planet.to_chart(spawn)
 	vel = Vector3.ZERO
 	omega = Vector3.ZERO
 	throttle = 0.0
@@ -240,6 +241,11 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_G:
 			toggle_legs()
 			return true
+		KEY_J:
+			assist = not assist
+			toast.emit("Flight assist on: it goes where it points." if assist else "Flight assist off: pure Newton. Turning the nose won't turn your path; burn against the drift.")
+			synth.play("click")
+			return true
 		KEY_Z:
 			throttle = 0.0
 			return true
@@ -294,15 +300,16 @@ func fly(dt: float) -> void:
 		var v := vel.length()
 		if v > 0.1: acc -= vel / v * 0.5 * rho * v * v * 0.35 * PI * RAD * RAD / MASS
 	vel += acc * dt
-	if zone == 1 and vel.length() > VMAX_SPACE: vel = vel.normalized() * VMAX_SPACE
+	# the flight assist: while it burns, sideways drift is bled off, so it goes where it points
+	# (J turns it off: then it's pure Newton, and turning the nose doesn't turn your path)
+	if assist and not on_ground and thrust > 0.0:
+		var side := vel - up * vel.dot(up)
+		vel -= side * minf(1.0, dt * 0.6 * throttle * spool)
+	vel = vel.limit_length(VMAX_SPACE)
 	var p := global_position + vel * dt
 	# the ground (and the pad's deck), the edges
 	if zone != 1:
 		var gy := col.floor_y(p.x, p.z, global_position.y + 1.0)
-		var bounds := City.bounds_at(p.x, p.z)
-		if not bounds.grow(-60.0).has_point(Vector2(p.x, p.z)):
-			var c3 := Vector3(bounds.get_center().x - p.x, 0, bounds.get_center().y - p.z).normalized()
-			if vel.dot(c3) < 0.0: vel = vel.slide(-c3)
 		if p.y <= gy + 0.02:
 			var tilt := rad_to_deg(acos(clampf(B.y.dot(Vector3.UP), -1.0, 1.0)))
 			var hard := vel.length() > (6.0 if legs_pos > 0.9 else 2.0) or tilt > 20.0
@@ -362,4 +369,4 @@ func hint() -> String:
 	if cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
 	if not engine: return "Nordstjärnan: Space opens the throttle (and lights the engine) · X full, Z cut · I engine on/off · V: inside"
 	if on_ground: return "Space opens the throttle; past about 40% it lifts off · W/S pitch · A/D yaw · Q/E roll · G legs"
-	return "THR %d%% · W/S pitch · A/D yaw · Q/E roll · Space/Shift throttle · X full · Z cut · G legs (out to land)" % int(throttle * 100)
+	return "THR %d%% · W/S pitch · A/D yaw · Q/E roll · Space/Shift throttle · X full · Z cut · G legs · J assist %s" % [int(throttle * 100), "on" if assist else "off"]

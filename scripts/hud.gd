@@ -36,9 +36,48 @@ class MiniMap extends Control:
 	var tex: Texture2D
 	var markers: Array = []   # [Vector2 world, Color]
 	var lines: Array = []     # [Vector2 from, Vector2 to, Color]: the receiver's bearings
+	## Out at sea (planet.gd): a radar instead, with home and the islands; those beyond its
+	## range sit on its rim, pointing the way, with how far.
+	var radar: Array = []     # [Vector2 (chart x, z), name, km]
+	var planet_mode := false
+	func _draw_radar() -> void:
+		var font := ThemeDB.fallback_font
+		draw_rect(Rect2(Vector2.ZERO, size), Color("0f2436"))
+		var c := size / 2
+		var rr := minf(size.x, size.y) * 0.46
+		var m_px := 30000.0 / (rr * 2.0)
+		for k in [0.33, 0.66, 1.0]:
+			draw_arc(c, rr * k, 0, TAU, 48, Color(1, 1, 1, 0.1), 1.0, true)
+		for r in radar:
+			var rel: Vector2 = (r[0] as Vector2) - Vector2(px, pz)
+			var d := rel.length() / m_px
+			var on_rim := d > rr
+			var q := c + (rel.normalized() * minf(d, rr) if rel.length() > 0.1 else Vector2.ZERO)
+			var col := Color("f6c21c") if r[1] != "Home" else Color("7fe0a0")
+			if on_rim:
+				var dir := rel.normalized()
+				var tri := PackedVector2Array([q + dir * 6.0, q - dir * 4.0 + dir.orthogonal() * 5.0, q - dir * 4.0 - dir.orthogonal() * 5.0])
+				draw_colored_polygon(tri, col)
+			else:
+				draw_circle(q, 4.0, col)
+			var lab: String = "%s %.0f km" % [r[1], r[2]] if r[2] >= 1.0 else r[1]
+			var tw := font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			var lp := q + Vector2(-tw * 0.5, -8.0)
+			lp.x = clampf(lp.x, 2.0, size.x - tw - 2.0)
+			lp.y = clampf(lp.y, 10.0, size.y - 2.0)
+			draw_string(font, lp, lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.85))
+		var xf := Transform2D(-yaw, c)
+		var pts := PackedVector2Array([Vector2(0, -9), Vector2(6, 7), Vector2(0, 3.5), Vector2(-6, 7)])
+		var wp := PackedVector2Array()
+		for p in pts: wp.append(xf * p)
+		draw_colored_polygon(wp, Color.WHITE)
+		draw_rect(Rect2(Vector2.ZERO, size), LINE, false, 1.0)
 	func _p(x: float, z: float) -> Vector2:
 		return size / 2 + Vector2(x - px, z - pz) / VIEW_M
 	func _draw() -> void:
+		if planet_mode:
+			_draw_radar()
+			return
 		draw_rect(Rect2(Vector2.ZERO, size), Color("16324a"))
 		if tex:
 			var src_size := size * VIEW_M / TEX_M
@@ -252,7 +291,21 @@ const CARD := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 ## Street names from the nearest avenue and street; whichever you are standing on reads first.
 ## Out of town, the signs show the place you are in instead.
 func update_signs(px: float, pz: float, yaw: float, extra: String) -> void:
-	# off the map: in space (far out beyond it) or on the Moon
+	# out at sea, round the planet (planet.gd): the nearest island, or open ocean
+	if Planet.far:
+		sign1.text = "Open ocean"
+		sign2.text = "%.0f km from home" % (Planet.where(Vector3(px, 0, pz)).x / 1000.0)
+		if Planet.me and Planet.me.islands:
+			var t := Planet.to_true(Vector3(px, 0, pz))
+			for isl in Planet.me.islands.list:
+				if ((isl.pose as Transform3D).origin as Vector3).distance_to(t) < isl.size + 1500.0:
+					sign1.text = isl.name
+		_heading(yaw, extra)
+		map.visible = map_on
+		map.px = px; map.pz = pz; map.yaw = yaw
+		map.queue_redraw()
+		return
+	# off the map: on the Moon
 	var off := ""
 	if City.on_moon(px, pz):
 		var b: Vector3 = City.moon.base_at()

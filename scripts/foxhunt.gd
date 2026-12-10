@@ -46,8 +46,8 @@ const STORY := {
 		"A concrete face in the hillside, a green steel door, and on it, painted over in the eighties and showing through: FÖRSVARSMAKTEN · TILLTRÄDE FÖRBJUDET. A long wire runs between two poles up the slope and down to the door: an aerial for the 80-metre band.\n\nThrough the grille: a tape machine turning on a car battery, a music-box tune and then numbers, five at a time, read out as pips. Someone's been changing the battery.\n\nOn the table, under the dust, a logbook, the last page in pencil, 1971:\n\n    Svarar på 432,100 när fyren på Fyrskär är tänd.\n\nThey answer on 432.100 when the lighthouse on Fyrskär is lit. Fyrskär is out at the edge of the archipelago, east of Midtown. The lamp only burns at night.",
 		"(Masten radioklubb: 4 000 kr. \"And we're telling nobody about the door.\")"],
 	"lighthouse": ["Fyrskär",
-		"At the foot of the lighthouse, by the door, a grey box that's on no plan of the light, with a cable up to the gallery and a little aerial there pointing straight up at the sky. It keys every time the lamp flashes. It isn't talking to anything on Earth.\n\nInside the lid, in the keeper's hand, 1969:\n\n    Det svarar. 2287,5. Det kommer från månen.\n\nIt answers. 2287.5. It comes from the Moon.\n\n2287.5 MHz is the frequency Apollo talked home on. The club has posted you a helix aerial for 13 cm. From here you can hear it only when the Moon's up, and only if you point at it. To find it you'll have to go there: the rocket at Kiruna, or the craft.",
-		"(Masten radioklubb: 5 000 kr, and a helix aerial for 2.3 GHz.)"],
+		"At the foot of the lighthouse, by the door, a grey box that's on no plan of the light, with a cable up to the gallery and a little aerial there pointing straight up at the sky. It keys every time the lamp flashes. It isn't talking to anything on Earth.\n\nInside the lid, in the keeper's hand, 1969:\n\n    Det svarar. 2287,5. Det kommer från månen.\n\nIt answers. 2287.5. It comes from the Moon.\n\n2287.5 MHz is the frequency Apollo talked home on. You stand under the lamp a long time, looking up.",
+		"(Masten radioklubb: 5 000 kr. \"The Moon. Well. One day, perhaps.\")"],
 	"moon": ["What was answering",
 		"In a crater well away from Månbas Ett, half buried in the grey dust: a ring of something like glass, taller than you, round a slowly turning rod. No seams, no bolts, no writing. It has been sending the same few notes since before the radiosonde, before the bunker, before the lighthouse; everyone who ever heard it built something to answer it.\n\nYou stand in front of it. The notes stop. The rod stops turning, pointing at you. Then the ring goes dark, and when you look up at the Earth, you could swear that something, very far away, out past everything, has just heard that somebody came.\n\nA sliver of the glass has broken off and lies in the dust. You take it.",
 		"(Masten radioklubb: 10 000 kr. \"Britt says you've to come to the club and tell it properly.\")"],
@@ -148,7 +148,7 @@ func unlocked() -> Array:
 	var u := [0, 1]
 	if inv.marks.has("radio_sonde"): u.append(2)
 	if inv.marks.has("radio_bunker"): u.append(3)
-	if inv.marks.has("radio_lighthouse"): u.append(4)
+	if inv.marks.has("radio_lighthouse") and on_channel(4).size() > 0: u.append(4)
 	return u
 
 ## Where the story's got to, for the backpack: [lines]
@@ -167,7 +167,8 @@ func lead() -> String:
 	if not inv.marks.has("radio_sonde"): return "the warbler on 403.500 MHz. Strongest from up by the mast, Britt said."
 	if not inv.marks.has("radio_bunker"): return "3.585 MHz, \"north, the mountains\". Listen at night to get the drift of it; take bearings by day within a couple of kilometres."
 	if not inv.marks.has("radio_lighthouse"): return "432.100 when Fyrskär is lit: at night, out at the edge of the archipelago east of Midtown."
-	if not inv.marks.has("radio_moon"): return "2287.500 MHz. It comes from the Moon. Point at it from here; go there to find it."
+	if not inv.marks.has("radio_moon") and on_channel(4).size() > 0: return "2287.500 MHz. It comes from the Moon. Point at it from here; go there to find it."
+	if not inv.marks.has("radio_moon"): return "the Moon, one day. For now the foxes at the mast still send, for practice."
 	return "nothing. The ring is dark. The foxes at the mast still send, for practice."
 
 # ---------- finding ----------

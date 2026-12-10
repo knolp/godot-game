@@ -42,6 +42,10 @@ class WorldMap extends Control:
 	var player := Vector3.ZERO      # x, z, yaw
 	var waypoint: Variant = null
 	var fitted := false
+	## Out at sea (planet.gd): the whole planet instead, as a disc round home (distance over the
+	## surface from the middle of the map, bearing as on the map), with the islands and you.
+	var planet_view := false
+	var planet_info := {}            # {me: Vector2 (rho, phi), dir: Vector2 (screen heading), islands: [[name, rho, phi]]}
 	var _drag := false
 	var _moved := 0.0
 	signal clicked(world: Vector2)
@@ -77,7 +81,55 @@ class WorldMap extends Control:
 			_moved += e.relative.length()
 			queue_redraw()
 
+	func _draw_planet() -> void:
+		var font := ThemeDB.fallback_font
+		draw_rect(Rect2(Vector2.ZERO, size), Color("070b14"))
+		var c := size * 0.5
+		var full: float = 2.0 * Planet.D0 + PI * Planet.R
+		var rad := minf(size.x, size.y) * 0.46
+		var k := rad / full
+		draw_circle(c, rad, Color("16324a"))
+		# rings every 25 km over the surface; the far side's middle at the rim
+		var km := 25
+		while km * 1000.0 < full:
+			draw_arc(c, km * 1000.0 * k, 0, TAU, 96, Color(1, 1, 1, 0.08), 1.0, true)
+			draw_string(font, c + Vector2(4, -km * 1000.0 * k - 2), "%d km" % km, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.3))
+			km += 25
+		draw_arc(c, rad, 0, TAU, 128, Color(1, 1, 1, 0.25), 1.5, true)
+		var far_lab := "the far side"
+		# home: the map itself, small, in the middle
+		if tex:
+			var hs := Vector2(City.WORLD_X1 - City.WORLD_X0, City.WORLD_Z1 - City.WORLD_Z0) * k
+			var o := c + (Vector2(City.WORLD_X0, City.WORLD_Z0) - Planet.C) * k
+			draw_texture_rect(tex, Rect2(o, hs), false)
+		draw_string(font, c + Vector2(10, 18), "Home", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.9))
+		for isl in planet_info.get("islands", []):
+			if isl[1] > full * 0.97:
+				# exactly opposite home: that's the whole rim of this map
+				draw_arc(c, rad, 0, TAU, 128, Color("f6c21c"), 2.0, true)
+				far_lab = isl[0] + ": the far side (all round the rim)"
+				continue
+			var q: Vector2 = c + Vector2(cos(isl[2]), sin(isl[2])) * isl[1] * k
+			draw_circle(q, 5.0, Color("f6c21c"))
+			draw_circle(q, 5.0, Color.BLACK, false, 1.0)
+			draw_string(font, q + Vector2(8, 5), isl[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("f6e7b0"))
+		var fw := font.get_string_size(far_lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		draw_string(font, c + Vector2(-fw * 0.5, rad + 18), far_lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("f6e7b0"))
+		var me: Vector2 = planet_info.get("me", Vector2.ZERO)
+		var mq := c + Vector2(cos(me.y), sin(me.y)) * me.x * k
+		var d: Vector2 = planet_info.get("dir", Vector2(0, -1))
+		var a := d.angle() + PI * 0.5
+		var xf := Transform2D(a, mq)
+		var pts := PackedVector2Array([Vector2(0, -11), Vector2(7, 8), Vector2(0, 4), Vector2(-7, 8)])
+		var wp := PackedVector2Array()
+		for p in pts: wp.append(xf * p)
+		draw_colored_polygon(wp, Color("ff4fd8"))
+		draw_string(font, Vector2(16, 26), "The planet, out from home over the surface (%.0f km round). You're %.0f km out." % [full * 2.0 / 1000.0, me.x / 1000.0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
+
 	func _draw() -> void:
+		if planet_view:
+			_draw_planet()
+			return
 		draw_rect(Rect2(Vector2.ZERO, size), Color("16324a"))
 		if tex:
 			var tl := w2s(Vector2(City.WORLD_X0, City.WORLD_Z0))

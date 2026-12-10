@@ -19,7 +19,7 @@ const R_HULL := 9.0
 const CRUISE := 70.0             # top speed, m/s
 const WARP := 420.0              # in warp
 const CLIMB := 30.0
-const CEILING := 3000.0
+const CEILING := 150000.0
 
 var col: CityCollision
 var synth: CarSynth
@@ -74,8 +74,8 @@ func setup(collision: CityCollision, at: Transform3D) -> void:
 	reset()
 
 func reset() -> void:
-	global_transform = spawn
-	yaw = atan2(spawn.basis.z.x, spawn.basis.z.z)
+	global_transform = Planet.to_chart(spawn)
+	yaw = atan2(global_basis.z.x, global_basis.z.z)
 	vel = Vector3.ZERO
 	yaw_rate = 0.0
 	landing = true
@@ -300,6 +300,12 @@ func key(code: int, pressed: bool) -> bool:
 	return true
 
 # ---------- flight: it is held, not flown ----------
+## The planet's chart moved (planet.gd): carry it across, keeping its own heading.
+func planet_move(D: Transform3D) -> void:
+	global_transform = D * global_transform
+	vel = D.basis * vel
+	yaw += atan2(-D.basis.x.z, D.basis.x.x)
+
 func fly(dt: float) -> void:
 	_t += dt
 	_bump_t -= dt
@@ -333,7 +339,8 @@ func fly(dt: float) -> void:
 		if not on_ground and charge < 0.6: vel.y -= 9.8 * dt
 		yaw_rate = 0.0
 	else:
-		var top := WARP if warp_k > 0.5 else CRUISE
+		# in warp it goes faster the higher it is (the thinner the air): round the world in minutes
+		var top := (WARP * clampf(1.0 + (pos.y - ground) / 2500.0, 1.0, 7.0)) if warp_k > 0.5 else CRUISE
 		var fwd := Vector3(sin(yaw), 0, cos(yaw))
 		var right := Vector3(cos(yaw), 0, -sin(yaw))
 		var want := (fwd * fwd_in - right * side) * top * lerpf(1.0, 1.0, warp_k)
@@ -358,19 +365,7 @@ func fly(dt: float) -> void:
 			vel = Vector3.ZERO
 			_deliver()
 			pos.y = ground
-	# the edge of the world and the ceiling
-	# (the map's own rectangle: City.in_world is "can you walk or drive here", false over every
-	# lake and the sea, which turned the craft back over water as if it were the edge)
-	var ahead := Vector2(pos.x + vel.x * 1.5, pos.z + vel.z * 1.5)
-	var bounds := City.bounds_at(pos.x, pos.z)
-	var mid := bounds.get_center()
-	var half := bounds.size * 0.5 - Vector2(80, 80)
-	if absf(ahead.x - mid.x) > half.x or absf(ahead.y - mid.y) > half.y:
-		var c := Vector3(mid.x - pos.x, 0, mid.y - pos.z).normalized()
-		vel = vel.slide(-c) + c * 5.0 if vel.dot(c) < 0.0 else vel
-		if _bump_t <= 0.0:
-			toast.emit("The edge of the world: something out there turns it back.")
-			_bump_t = 3.0
+	# the ceiling: a long way up (high enough to see the whole planet)
 	if pos.y > CEILING:
 		vel.y = minf(vel.y, 0.0)
 		if _bump_t <= 0.0:

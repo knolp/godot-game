@@ -233,18 +233,7 @@ func _ready() -> void:
 	add_child(grass)
 	grass.setup(map_img, col)
 	print("  map %d ms" % (Time.get_ticks_msec() - t1))
-	# the Moon's landing country, and space with the globe and the Moon in it
-	moon = MoonLand.new()
-	add_child(moon)
-	moon.build(col)
-	City.moon = moon
-	space = Space.new()
-	add_child(space)
-	space.sun = $Sun
-	space.setup(map_img, env, env.sky.sky_material)
-	space.toast.connect(hud.show_toast)
-	space.earth_far = cam.far
-	rocket.space = space
+	# (the Moon is parked for now: MoonLand and the old space.gd stay in the tree for later)
 	# rävjakt: the transmitters out in the world and the story they tell, the receiver, its face,
 	# and the paper the story comes on
 	RadioProp.col = col
@@ -252,13 +241,10 @@ func _ready() -> void:
 	add_child(foxhunt)
 	foxhunt.setup(inv)
 	var tf0 := Time.get_ticks_msec()
-	foxhunt.build(col, arch, moon)
+	foxhunt.build(col, arch, null)
 	print("  foxhunt %d ms" % (Time.get_ticks_msec() - tf0))
 	foxhunt.clear_grass()
 	foxhunt.lit_fn = func() -> bool: return arch.lighthouse_light != null and arch.lighthouse_light.visible
-	foxhunt.moon_dir_fn = func(from: Vector3) -> Vector3:
-		var d: Vector3 = space.moon_dir(from)
-		return d if d.y > 0.0 else Vector3.ZERO
 	foxhunt.toast.connect(hud.show_toast)
 	note_ui = NoteUI.new()
 	hud.add_child(note_ui)
@@ -281,6 +267,14 @@ func _ready() -> void:
 	menu.travel.connect(_fast_travel)
 	menu.waypoint_set.connect(func(w): waypoint = w)
 	menu.resumed.connect(func(): hud.visible = true)
+	# the planet: the ocean all the way round, the islands, the sky as you climb; the map is
+	# collected as one piece the first time you leave it
+	planet = Planet.new()
+	add_child(planet)
+	planet.setup(env, env.sky.sky_material, tod, city.water_mat)
+	planet.toast.connect(hud.show_toast)
+	planet.recentered.connect(_on_recentered)
+	planet.keep_fn = _planet_keep
 	_apply_settings(menu.settings)
 	print("Midtown built in %d ms: %d boxes, %d trees, %d cars" % [Time.get_ticks_msec() - t0, col.boxes.size() / 6, city.trees.size(), fleet.cars.size()])
 	_dev_args()
@@ -615,6 +609,14 @@ func _dev_args() -> void:
 			foxhunt.t = 20.0 * tr.get("slot", 0) + 0.05
 			if args.has("--radiomap"):
 				call_deferred("_open_map_for_shot")
+	if args.has("--shadertest"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(1, 0, 0)
+		var code := RenderingServer.shader_get_code(m.get_shader_rid())
+		print("shadertest code len ", code.length())
+		print(code)
+		print("shadertest albedo ", RenderingServer.material_get_param(m.get_rid(), "albedo"))
+		get_tree().quit()
 	if args.has("--noteshot"):
 		inv.save_enabled = false
 		inv.marks.erase("radio_intro")
@@ -662,9 +664,7 @@ func _dev_args() -> void:
 					for k in 8:
 						var a := k * TAU / 8.0
 						var q: Vector2 = Vector2(tr.find.x, tr.find.z) + Vector2(cos(a), sin(a)) * r
-						if tr.get("world", "") == "moon":
-							if not moon.contains(q.x, q.y, 50.0): continue
-						elif City.ground_y(q.x, q.y) < 0.5: continue
+						if City.ground_y(q.x, q.y) < 0.5: continue
 						var rx := Vector3(q.x, City.ground_y(q.x, q.y) + 1.6, q.y)
 						tot += 1
 						var b: Array = receiver.sweep(rx, tr)
@@ -821,89 +821,127 @@ func _dev_args() -> void:
 			await get_tree().create_timer(6.0).timeout
 			print("rocketkeys 6 s later: alt %.1f v %.1f engine %s spool %.2f throttle %.2f on_ground %s" % [rocket.altitude(), rocket.vel.length(), rocket.engine, rocket.spool, rocket.throttle, rocket.on_ground])
 		if args.has("--rockettest") or args.has("--fly"):
-			# up off the pad, a pitch-over, and on up into space
+			# up off the pad, a pitch-over, and on up, high enough to see the planet curve
 			rocket.engine = true; rocket.spool = 1.0
 			var t := 0.0
 			var out := ""
 			rocket.bot = {"throttle": 0.8}
-			while t < 140.0 and rocket.zone == 0:
+			while t < 160.0 and rocket.altitude() < 40000.0:
 				if t > 6.0 and t < 9.0: rocket.bot = {"throttle": 0.8, "p": 0.3}
 				elif t >= 9.0: rocket.bot = {"throttle": 1.0}
 				rocket.fly(0.05)
-				space.carry(rocket)
+				var rp2 := rocket.global_position
+				player.x = rp2.x; player.y = rp2.y; player.z = rp2.z
+				planet.update(0.05, rp2, cam)
 				t += 0.05
 				if int(t * 20) % 200 == 0: out += " %ds alt %d v %d;" % [int(t), int(rocket.altitude()), int(rocket.vel.length())]
 				if args.has("--fly") and t > 8.0: break
-			print("rockettest: lift-off%s zone %d after %.0f s" % [out, rocket.zone, t])
-			if args.has("--rockettest"):
-				# coast to the Moon: point at it, burn, then turn and slow for it
-				var t2 := 0.0
-				while t2 < 200.0 and rocket.zone == 1:
-					var to := (space.M - rocket.global_position)
-					rocket.global_basis = Basis(Quaternion(rocket.global_basis.y, to.normalized()) * rocket.global_basis.get_rotation_quaternion()).orthonormalized()
-					rocket.vel = rocket.vel.slide(to.normalized()) * 0.9 + to.normalized() * rocket.vel.dot(to.normalized())   # (the script's own course corrections)
-					rocket.bot = {"throttle": 1.0 if rocket.vel.dot(to.normalized()) < 400.0 else 0.0}
-					rocket.fly(0.05)
-					space.carry(rocket)
-					t2 += 0.05
-				print("rockettest: reached zone %d after %.0f s at %s, v %d" % [rocket.zone, t2, rocket.global_position, int(rocket.vel.length())])
-				# set down on the Moon: hover-slam by script, upright
-				var t3 := 0.0
-				rocket.global_basis = Basis.IDENTITY
-				rocket.legs = true
-				while t3 < 240.0 and not rocket.on_ground:
-					var alt := rocket.altitude()
-					var want_vs := -clampf(alt * 0.12, 2.0, 60.0)
-					var need := (rocket.gravity() + (want_vs - rocket.vel.y) * 1.5) * Rocket.MASS / Rocket.T_MAX
-					rocket.vel.x *= 0.98; rocket.vel.z *= 0.98
-					rocket.bot = {"throttle": clampf(need, 0.0, 1.0)}
-					rocket.fly(0.05)
-					t3 += 0.05
-				print("rockettest: on the Moon %s after %.0f s at %s (alt %.1f)" % [rocket.on_ground, t3, rocket.global_position, rocket.altitude()])
+			print("rockettest: lift-off%s; far %s, %.0f km from home" % [out, Planet.far, Planet.where(rocket.global_position).x / 1000.0])
 			rocket.bot = {}
-	if args.has("--spacetest") or args.has("--space") or args.has("--moon"):
-		# up out of the air over the map's middle, across to the Moon, down onto it, back up, home
+	if args.has("--planetshot"):
+		# a camera anywhere on the planet: --planetshot rho_km phi alt_m yaw pitch
+		var k := args.find("--planetshot")
+		var rho := float(args[k + 1]) * 1000.0
+		var P := Planet.pose(rho, float(args[k + 2]))
+		var B := P.basis * Basis.from_euler(Vector3(float(args[k + 5]), float(args[k + 4]), 0), EULER_ORDER_YXZ)
+		free_cam = Transform3D(B, P.origin + P.basis.y * (float(args[k + 3]) - Planet.SEA))
+		player.x = free_cam.origin.x; player.y = free_cam.origin.y; player.z = free_cam.origin.z
+		hud.visible = false
+		if args.has("--noocean"): planet.patch.visible = false
+	if args.has("--islandwalk"):
+		# land the alien craft on an island, get out, walk up the beach
+		var which: String = args[args.find("--islandwalk") + 1]
+		var isl: Dictionary = {}
+		for il in planet.islands.list:
+			if il.name == which: isl = il
+		var P: Transform3D = isl.pose
+		var spot: Vector3 = P * Islands.lay(P, isl.size * 0.55, 30.0, (isl.height as Callable).call(isl.size * 0.55, 30.0) + 30.0)
 		_enter_air(alien)
 		alien.powered = true; alien.charge = 1.0; alien.landing = false; alien.on_ground = false
-		alien.global_position = Vector3(400, 2950, 300)
-		space.carry(alien)
-		print("spacetest: zone %d at %s, %.0f m from the Earth's centre" % [alien.zone, alien.global_position, alien.global_position.distance_to(Space.E)])
-		if args.has("--moon"):
-			alien.global_position = space.M + (space.Fm * Vector3(0.02, 1, 0.03)).normalized() * (Space.RM + 100.0)
-			space.carry(alien)
-			alien.global_position = Vector3(MoonLand.O.x + 60, moon.base_at().y + 40, MoonLand.O.y + 120)
-			alien.yaw = PI
-			print("moontest: zone %d at %s, ground %.1f" % [alien.zone, alien.global_position, City.ground_y(alien.global_position.x, alien.global_position.z)])
-		if args.has("--spacetest"):
-			# steer at the Moon in warp
-			alien.warp = true; alien.warp_k = 1.0
-			var t := 0.0
-			while t < 200.0 and alien.zone == 1:
-				alien.look_dir = (space.M - alien.global_position).normalized()
-				alien.bot = {"f": 1.0}
-				alien.fly(0.05)
-				space.carry(alien)
-				t += 0.05
-			print("spacetest: after %.0f s zone %d at %s (on the moon: %s)" % [t, alien.zone, alien.global_position, City.on_moon(alien.global_position.x, alien.global_position.z)])
-			alien.warp = false
-			alien.bot = {"u": 1.0}
-			t = 0.0
-			while t < 200.0 and alien.zone == 2:
-				alien.fly(0.05)
-				space.carry(alien)
-				t += 0.05
-			print("spacetest: climbed off the moon in %.0f s, zone %d" % [t, alien.zone])
-			alien.warp = true
-			t = 0.0
-			while t < 300.0 and alien.zone == 1:
-				alien.look_dir = (Space.E + Vector3(0, 1500, -2600) - alien.global_position).normalized()
-				alien.bot = {"f": 1.0}
-				alien.fly(0.05)
-				space.carry(alien)
-				t += 0.05
-			print("spacetest: home after %.0f s, zone %d at %s" % [t, alien.zone, alien.global_position])
-			alien.bot = {}
-			alien.warp = false
+		alien.global_transform = Transform3D(P.basis, spot)
+		player.x = spot.x; player.y = spot.y; player.z = spot.z
+		planet.update(0.0, spot, cam)
+		print("islandwalk: far %s, alien at %s, ground %.1f" % [Planet.far, alien.global_position, City.ground_y(alien.global_position.x, alien.global_position.z)])
+		alien.toggle_land()
+		for f in 240:
+			alien.fly(1.0 / 30.0)
+			var ap := alien.global_position
+			player.x = ap.x; player.y = ap.y; player.z = ap.z
+			planet.update(1.0 / 30.0, ap, cam)
+			if alien.on_ground: break
+		print("islandwalk: landed %s at %s, ground %.1f" % [alien.on_ground, alien.global_position, City.ground_y(alien.global_position.x, alien.global_position.z)])
+		_toggle_car()
+		print("islandwalk: on foot %s at (%.1f, %.1f, %.1f), ground %.1f" % [not flying, player.x, player.y, player.z, City.ground_y(player.x, player.z)])
+		# face the middle of the island and walk a bit
+		var mid: Vector3 = Planet.X * P.origin
+		player.yaw = atan2(-(mid.x - player.x), -(mid.z - player.z))
+		player.pitch = -0.05
+		for f in 90:
+			player.update(1.0 / 30.0, 1.0, 0.0, false, false, cam)
+			planet.update(1.0 / 30.0, Vector3(player.x, player.y, player.z), cam)
+		print("islandwalk: walked to (%.1f, %.1f, %.1f), ground %.1f, far %s" % [player.x, player.y, player.z, City.ground_y(player.x, player.z), Planet.far])
+		# what the ocean shader does under the player, worked through here
+		var pc := Vector3(player.x, 0, player.z)
+		var tp := Planet.Xi * pc
+		var ss := Planet.surface(tp)
+		var oc: Vector3 = Planet.X * ((ss[0] as Vector3) - (ss[1] as Vector3) * 0.06)
+		var lp := P.affine_inverse() * (ss[0] as Vector3)
+		var hh: float = (isl.height as Callable).call(lp.x, lp.z)
+		var node_y: float = ((isl.node as Node3D).transform * Islands.lay(P, lp.x, lp.z, hh)).y
+		print("islanddbg: ocean y %.3f, island h %.2f at local (%.1f, %.1f), island mesh y %.3f, Xi.origin %s" % [oc.y, hh, lp.x, lp.z, node_y, str(Planet.Xi.origin)])
+	if args.has("--jetout"):
+		# the VX-1 wingborne at 600 m, flat out east across the edge of the map and on 20 km out
+		var jp := Vector3(1500, 600, 300)
+		player.x = jp.x; player.z = jp.z; player.y = jp.y
+		_enter_air(jet)
+		jet.engine = true; jet.spool = 1.0; jet.nozzle = 0.0; jet.nozzle_target = 0.0; jet.gear = false; jet.gear_pos = 0.0
+		jet.global_transform = Transform3D(Basis(Vector3.UP, PI * 0.5), jp)
+		jet.vel = jet.global_basis.z * 220.0
+		jet.throttle = 1.0
+		var t := 0.0
+		var log := ""
+		while t < 120.0:
+			jet.bot = {"up": 1.0, "ein": clampf((600.0 - jet.altitude()) * -0.004 + jet.vel.y * 0.02, -0.4, 0.4)}
+			jet.fly(1.0 / 30.0)
+			var p3 := jet.global_position
+			player.x = p3.x; player.y = p3.y; player.z = p3.z
+			planet.update(1.0 / 30.0, p3, cam)
+			t += 1.0 / 30.0
+			if int(t * 30) % 450 == 0: log += " %ds %.1f km alt %.0f v %.0f far %s;" % [int(t), Planet.where(p3).x / 1000.0, jet.altitude(), jet.vel.length(), Planet.far]
+		print("jetout:", log, " last chart move %.1f ms" % planet._cost)
+	if args.has("--planettest"):
+		# round the world in the alien craft's warp: out east from the map, all the way round,
+		# home again from the west; the chart's moves, the islands' ground, the sun
+		_enter_air(alien)
+		alien.powered = true; alien.charge = 1.0; alien.landing = false; alien.on_ground = false
+		alien.global_position = Vector3(1500, 300, 300)
+		alien.yaw = PI * 0.5
+		alien.warp = true; alien.warp_k = 1.0
+		var t := 0.0
+		var moves := 0
+		planet.recentered.connect(func(_d): moves += 1)
+		var log := []
+		var was_far := false
+		var left := false
+		while t < 3000.0:
+			alien.bot = {"f": 1.0}
+			alien.fly(0.1)
+			var ap := alien.global_position
+			player.x = ap.x; player.y = ap.y; player.z = ap.z
+			planet.update(0.1, ap, cam)
+			tod.step(0.1)
+			t += 0.1
+			if Planet.far != was_far:
+				was_far = Planet.far
+				log.append("%.0fs %s at %s" % [t, "out" if was_far else "home", str(Vector2i(Planet.where(ap)))])
+				if was_far: left = true
+				elif left: break
+			if int(t * 10) % 600 == 0:
+				var w := Planet.where(ap)
+				log.append("%.0fs rho %.1f km phi %.2f, chart (%d, %d, %d), alt %.0f, sun %.2f" % [t, w.x / 1000.0, w.y, ap.x, ap.y, ap.z, planet.alt, tod.sun.global_basis.z.y])
+		for l in log: print("planettest ", l)
+		print("planettest: %d chart moves in %.0f s; home %s at (%.0f, %.0f)" % [moves, t, not Planet.far, alien.global_position.x, alien.global_position.z])
+		get_tree().quit()
 	if args.has("--alien"):
 		var ap := alien.global_position
 		player.x = ap.x + 12; player.z = ap.z; player.y = City.ground_y(player.x, player.z)
@@ -1641,6 +1679,59 @@ func _inv_changed() -> void:
 	Stuga.refresh(inv)
 
 # ---------- the hunting life ----------
+# ---------- the planet ----------
+## For the planet map and the radar: where you are, which way you're heading, the islands.
+func _planet_info() -> Dictionary:
+	var me3 := Vector3(player.x, player.y, player.z)
+	var w := Planet.where(me3)
+	var t := Planet.to_true(me3)
+	var f := Planet.Xi.basis * (-cam.global_basis.z)
+	var a0: Vector3 = Planet.at(w.x, w.y)[0]
+	var ur := ((Planet.at(w.x + 5.0, w.y)[0] as Vector3) - a0).normalized()
+	var up := ((Planet.at(w.x, w.y + 0.001)[0] as Vector3) - a0).normalized()
+	var dr := f.dot(ur)
+	var dp := f.dot(up)
+	var dir := Vector2(cos(w.y), sin(w.y)) * dr + Vector2(-sin(w.y), cos(w.y)) * dp
+	var isl := []
+	for i in planet.islands.list:
+		var o: Vector3 = (i.pose as Transform3D).origin
+		var s := Planet.surface(o)
+		isl.append([i.name, s[2], s[3]])
+	return {"me": w, "dir": dir.normalized() if dir.length() > 0.01 else Vector2(0, -1), "islands": isl, "true": t}
+
+## Does this vehicle's flight model run? At home, all but any left out at sea; out at sea, only
+## the ones out there with you (and near enough for the chart to be flat under them).
+func _runs(v) -> bool:
+	if not Planet.far: return not v in _out
+	if not v in _out: return false
+	var p: Vector3 = v.global_position
+	return Vector2(p.x, p.z).length() < 3000.0
+
+## What isn't part of the map when the chart moves: you, your vehicles out at sea, the camera,
+## the UI, the things in your hands.
+func _planet_keep() -> Array:
+	if flying and aircraft and not aircraft in _out: _out.append(aircraft)
+	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu] + _out
+
+## The chart moved (planet.gd): carry you and everything with you across to the new one.
+func _on_recentered(D: Transform3D) -> void:
+	var yaw_d := atan2(-D.basis.x.z, D.basis.x.x)
+	var p := D * Vector3(player.x, player.y, player.z)
+	player.x = p.x; player.y = p.y; player.z = p.z
+	player.yaw += yaw_d
+	var pv := D.basis * Vector3(player.vx, player.vy, player.vz)
+	player.vx = pv.x; player.vy = pv.y; player.vz = pv.z
+	for v in _out:
+		if v.has_method("planet_move"): v.planet_move(D)
+		else:
+			v.global_transform = D * v.global_transform
+			if "vel" in v: v.vel = D.basis * v.vel
+	cam.global_transform = D * cam.global_transform
+	if free_cam != null: free_cam = D * free_cam
+	if not Planet.far:
+		# home: anything that came back inside the map's circle is part of the map again
+		_out = _out.filter(func(v): return Planet.rho_of(v.global_position) > Planet.D0)
+
 func _open_map_for_shot() -> void:
 	await get_tree().create_timer(1.0).timeout
 	menu.open("map")
@@ -1847,14 +1938,12 @@ var inv := Inventory.new()
 var inv_ui: InventoryUI
 var fishing: Fishing
 var herds: Herds
-var moon: MoonLand
 var gear: Gear
 var wildlife: Wildlife
 var jobs: Jobs
 var shop_ui: ShopUI
 var scope_ui: ScopeOverlay
 var stuga_sign: Node3D
-var _moon_marked := false
 var _tower: Array = []
 var foxhunt: Foxhunt
 var receiver: Receiver
@@ -1864,7 +1953,8 @@ var _fox: Dictionary = {}
 var _intro_t := 30.0
 var _carcass := {}
 var rocket: Rocket
-var space: Space
+var planet: Planet
+var _out: Array = []          # vehicles out at sea, beyond the map (they go with the chart)
 var rod_prop: Node3D
 var lap_best := INF
 func _lap_timer(car: Vehicle, x0: float, z0: float, dt: float) -> void:
@@ -2021,27 +2111,26 @@ func _world_map_image() -> Image:
 
 func _process(delta: float) -> void:
 	if free_cam != null: call_deferred("_apply_free_cam")
-	if grass and settings.get("effects", true): grass.update(cam.global_position)
-	Flora.set_view(cam.global_position)
-	if people: people.update(delta, cam.global_position)
+	var home := not Planet.far          # out at sea the map sleeps (planet.gd)
+	if home and grass and settings.get("effects", true): grass.update(cam.global_position)
+	if home: Flora.set_view(cam.global_position)
+	if home and people: people.update(delta, cam.global_position)
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1
-	heli.fly(dt)
-	plane.fly(dt)
-	jet.fly(dt)
-	alien.fly(dt)
-	rocket.fly(dt)
-	speedboat.fly(dt)
-	ferry.fly(dt)
-	for sled in sleds: sled.fly(dt)
-	train.fly(dt)
-	landmarks.animate(dt, tod.night)
-	rail.animate(dt, train.points())
-	arch.animate(dt)
-	norway.animate(dt, clock)
-	south.animate(dt, clock)
-	herds.update(dt, alien, cam.global_position)
+	for v in [heli, plane, jet, alien, rocket]:
+		if _runs(v): v.fly(dt)
+	if home:
+		speedboat.fly(dt)
+		ferry.fly(dt)
+		for sled in sleds: sled.fly(dt)
+		train.fly(dt)
+		landmarks.animate(dt, tod.night)
+		rail.animate(dt, train.points())
+		arch.animate(dt)
+		norway.animate(dt, clock)
+		south.animate(dt, clock)
+		herds.update(dt, alien, cam.global_position)
 	# the mountain air is clearer: thin the haze while the camera is over Norway
 	var cp := cam.global_position
 	var fog_t := 0.3 if norway.contains(cp.x, cp.z) else (0.55 if south.contains(cp.x, cp.z) else 1.0)
@@ -2077,14 +2166,6 @@ func _process(delta: float) -> void:
 				player.z = Stuga.C.y + Stuga.D * 0.5 + 0.6
 				player.vz = 0.0
 				if _frame % 60 == 0: hud.show_toast("Locked. The sign by the path says it's for sale.")
-			# the Moon: a walk by the base is worth a mark (and a job)
-			if not _moon_marked and City.on_moon(player.x, player.z) and Vector2(player.x - moon.base_at().x, player.z - moon.base_at().z).length() < 120.0:
-				_moon_marked = true
-				if not inv.marks.has("moon"):
-					inv.mark("moon")
-					Stuga.refresh(inv)
-					hud.show_toast("Footprints on the Moon. You pocket a small grey rock for the mantelpiece.")
-				jobs.event({"type": "moon"})
 		fishing.set_holding(inv.held == "rod" and driving == null and not flying and not on_ferry)
 		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and driving == null and not flying and not on_ferry else "")
 		receiver.set_on(inv.held == "receiver" and driving == null and not flying and not on_ferry)
@@ -2101,19 +2182,18 @@ func _process(delta: float) -> void:
 		if driving != null or flying: noise = 300.0
 		elif player.speed() > 6.0: noise = 140.0
 		elif player.speed() > 0.6: noise = 18.0 if player.crouch else 50.0
-		wildlife.elevated = driving == null and not flying and Jakttorn.up(Vector3(player.x, player.y, player.z))
-		wildlife.update(dt, Vector3(player.x, player.y, player.z) if driving == null and not flying else cam.global_position, noise, player.speed(), player.crouch)
+		if home:
+			wildlife.elevated = driving == null and not flying and Jakttorn.up(Vector3(player.x, player.y, player.z))
+			wildlife.update(dt, Vector3(player.x, player.y, player.z) if driving == null and not flying else cam.global_position, noise, player.speed(), player.crouch)
+			Jaktbod.animate(dt)
 		Wind.tick(dt)
-		Jaktbod.animate(dt)
 	else:
 		player.yaw -= dt * 0.035
 		cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
 		cam.rotation = Vector3(player.pitch, player.yaw, 0)
-	_update_signals(clock)
+	if home: _update_signals(clock)
 	tod.step(dt)
-	if flying and aircraft == alien: alien.look_dir = -cam.global_basis.z
-	for v in [alien, rocket]: space.carry(v)
-	space.update(dt, cam, free_cam.origin if free_cam != null else cam.global_position)
+	planet.update(dt, Vector3(player.x, player.y, player.z) if free_cam == null else free_cam.origin, cam)
 	var zoom_held: bool = playing and gear.mode == "" and not receiver.on and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
 	var zf := player.fov * zoom_k
@@ -2130,6 +2210,19 @@ func _process(delta: float) -> void:
 		if waypoint != null: mk.append([waypoint, Color("ff4fd8")])
 		hud.map.markers = mk
 		hud.map.lines = receiver.lines()
+		hud.map.planet_mode = Planet.far
+		if Planet.far:
+			# the radar: home and the islands, how far over the surface
+			var here := Planet.to_true(Vector3(player.x, player.y, player.z))
+			var rd := []
+			var targets := [["Home", Vector3(Planet.C.x, Planet.SEA, Planet.C.y)]]
+			for i in planet.islands.list: targets.append([i.name, (i.pose as Transform3D).origin])
+			for tg in targets:
+				var tcp: Vector3 = Planet.X * (tg[1] as Vector3)
+				var chord := (Planet.surface(here)[0] as Vector3).distance_to(tg[1])
+				var arc := 2.0 * Planet.R * asin(clampf(chord / (2.0 * Planet.R), 0.0, 1.0))
+				rd.append([Vector2(tcp.x, tcp.z), tg[0], arc / 1000.0])
+			hud.map.radar = rd
 		hud.update_signs(player.x, player.z, player.yaw, extra)
 		_update_hint()
 
@@ -2267,9 +2360,12 @@ func _feed_menu() -> void:
 		if car.taxi: mk.append([Vector2(car.x, car.z), Color("f6c21c"), "", false])
 	menu.world_map.waypoint = waypoint
 	menu.world_map.lines = receiver.lines()
+	menu.world_map.planet_view = Planet.far
+	if Planet.far: menu.world_map.planet_info = _planet_info()
 	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, driving == null and not flying and not on_ferry)
 
 func _fast_travel(to: Vector2) -> void:
+	planet.go_home()
 	if not City.in_world(to.x, to.y, 0.5):
 		hud.show_toast("You can't travel into the water")
 		return
@@ -2300,7 +2396,7 @@ func _apply_settings(s: Dictionary) -> void:
 	City.set_view(s.view)
 	Flora.set_detail(s.view)
 	cam.far = lerpf(1600.0, 3800.0, clampf((s.view - 0.4) / 0.6, 0.0, 1.0))
-	if space: space.earth_far = cam.far
+	if planet: planet.base_far = cam.far
 	get_viewport().msaa_3d = Viewport.MSAA_2X if s.msaa else Viewport.MSAA_DISABLED
 	# shorter view distance also means cheaper shadows: fewer cascades, not as far
 	var vq := clampf((s.view - 0.4) / 0.6, 0.0, 1.0)

@@ -580,34 +580,63 @@ four fins and four landing legs.
 
 | Key | Nordstjärnan |
 | --- | --- |
-| I | Light / stop the engine |
+| I | Light / stop the engine (opening the throttle lights it too) |
 | Space / Shift | Throttle up / down (it stays where you leave it); X full, Z cut |
+| J | Flight assist on/off (on: it goes where it points) |
 | W/S · A/D · Q/E | Pitch · yaw · roll (a stability system holds it steady when you let go) |
 | G | Landing legs (out to land) |
 | V | Cabin or chase view |
 
 Inside you face the nose through a big round window (on the pad, straight up at the sky). The
 panel has a display of height, climb, speed, throttle and gravity, a navball, and a screen from
-a camera under the engine looking straight down past the legs, to land by. A little diamond on the
-glass points at the Moon (from the Moon, at the Earth). Put it down under 6 m/s, near upright,
+a camera under the engine looking straight down past the legs, to land by. Put it down under 6 m/s, near upright,
 legs out, or it's a write-off and a new one stands on the pad.
 
-## Space, the planet and the Moon
+## The planet
 
-The world itself stays flat, but it's on a planet now. Fly high enough (about 2.9 km) in the
-alien craft or the rocket and the sky darkens to stars on the way up; then you leave the
-atmosphere and are out above the same spot on the **globe**. The globe is painted with the world's
-own map over about a third of it, with ocean, polar ice and drifting cloud everywhere else, and a
-blue rim of air. In space the alien craft flies where you look (W), fast, faster in warp; the
-rocket coasts where its thrust sends it.
+The world is a planet, about 395 km round, and you can fly all the way round it with no break.
+The whole map lies in a flat circle on top; from its edge the ocean curves away with a 60 km
+radius, round and under to the far side. Fly out past the coast and keep going: the map sinks
+behind you and the horizon bends; climb in the rocket or the alien craft and it becomes a blue
+ball with a thin glowing rim of air, the map a patch of land on it. The sun is fixed to the
+planet, so flying round the world takes you through dusk into night, or out of it (when it's night
+at home, the far side is in daylight).
 
-The **Moon** floats above the Earth (from the ground you can see it in the sky). Come down on it
-and you're over its own landing country: 6 km of grey regolith, craters with bright rims and
-ejecta, a dark mare with **Månbas Ett** (a lander, a flag, a sign, boulders), the Earth hanging in
-the black sky. Get out and walk: a sixth of the gravity, so you jump high. Climb about 2.4 km
-off it and you're back in space beside it. Fly back into the Earth's air and you come down over
-the matching spot of the map; if that was out over the open ocean, you come down just off the
-coast.
+Out at sea the minimap becomes a radar with home and the islands on it (those beyond its 30 km
+reach sit on its rim, pointing the way, with how far), and the map (Tab) shows the whole planet
+as a disc round home. The signs show the island you're at, or the open ocean and how far from
+home you are. Fast travel brings you straight home.
+
+**The islands**:
+
+- **Vrakskär**, 14 km out to the north-east: granite humps, a beacon, and the M/S Aldebaran broken
+  on the rocks.
+- **Vulkanön**, 35 km out to the north-west: half a kilometre of smoking cone, lava in the crater
+  and down one flank, jungle at its foot, black sand.
+- **Palmön**, 58 km out to the south-east, right under home's midday sun: white sand, turquoise
+  shallows, palms, a beach bar, a hammock, a jetty.
+- **Antipoden**, on the exact opposite side of the world: an ice sheet with icebergs, and a
+  research station nobody answers at.
+
+Land on them (the alien craft is easiest: G to settle), get out and walk about.
+
+The rocket and the alien craft are the ways up: the alien craft's warp goes faster the higher
+it is (up to seven times as fast), the rocket tops out at 2.5 km/s. The rocket now has a **flight
+assist** (on by default, J toggles it): while the engine burns, sideways drift is bled away so it
+goes where it points; off, it's pure Newton. Opening the throttle (Space or X) lights the
+rocket's engine and the VX-1's, too.
+
+How it works (planet.gd): the map is never touched. Past the map's edge everything is simulated
+and drawn in a flat frame (the "chart") tangent to the planet under you, with the sea at the usual
+height and "up" straight up, so every vehicle's flight model runs exactly as at home; every 100 m
+the chart moves on to where you are, carrying you, your vehicle, the map (as one rigid piece),
+the islands and the sun with it, so coordinates near the camera stay small and nothing jitters
+however far round the world you go. The ocean is a fine disc of rings round the camera whose
+vertices the shader lays onto the true curved surface (ocean.gdshader). While you're away the map's
+own systems (traffic, people, trains, animals, grass) sleep.
+
+The Moon and the old space globe are parked for now (moon_land.gd and space.gd are still in the
+tree); the rävjakt story stops at Fyrskär until the Moon comes back.
 
 ## The railway
 
@@ -999,8 +1028,8 @@ scripts/alien_craft.gd  the alien craft: model, flight and warp
 scripts/racetrack.gd    Skåneringen: the circuit, its levelled site, pits, grandstand, rallycross loop
 scripts/rallycar.gd     the Ulv R4 rally car's model
 scripts/herds.gd        sheep, cows and reindeer that wander, flee and get beamed up
-scripts/space.gd        the globe, space and the Moon in it, carrying craft between them, the sky up there
-scripts/moon_land.gd    the Moon's landing country and Månbas Ett
+scripts/space.gd        (parked) the old globe-in-space and the Moon, for when the Moon comes back
+scripts/moon_land.gd    (parked) the Moon's landing country and Månbas Ett
 scripts/space_center.gd Kiruna rymdbas (after Esrange)
 scripts/rocket.gd       Nordstjärnan: model and flight
 scripts/rocket_cockpit.gd  its cabin: display, navball, down camera, the pointer to the Moon
@@ -1022,6 +1051,9 @@ scripts/receiver.gd     the rävjakt receiver: aerials, the measurement, the S-m
 scripts/receiver_overlay.gd the receiver's face: LCD, S-meter, compass tape
 scripts/foxhunt.gd      the transmitters, their keying, where they are, and the story
 scripts/note_ui.gd      letters and logbook pages, on paper
+scripts/planet.gd       the planet: its shape, the moving chart, the ocean, the sky as you climb, the map out at sea
+scripts/islands.gd      the islands round the world
+shaders/ocean.gdshader  the planet's ocean, laid onto the curved surface
 scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
 scripts/norway.gd       Norway: terrain, fjords, roads, villages, farms, waterfalls, Reinvik, Sápmi
@@ -1070,6 +1102,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
+`--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes

@@ -70,8 +70,8 @@ func setup(collision: CityCollision, at: Transform3D) -> void:
 	reset()
 
 func reset() -> void:
-	global_position = spawn.origin
-	yaw = spawn.basis.get_euler().y
+	global_position = Planet.to_chart(spawn).origin
+	yaw = Planet.to_chart(spawn).basis.get_euler().y
 	vel = Vector3.ZERO
 	pitch = 0.0; roll = 0.0
 	engine = false; rotor = 0.0; collective = 0.0; landed = true
@@ -226,6 +226,12 @@ func _apply() -> void:
 	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, roll)
 	global_basis = b
 
+## The planet's chart moved (planet.gd): carry it across, keeping its own heading.
+func planet_move(D: Transform3D) -> void:
+	global_transform = D * global_transform
+	vel = D.basis * vel
+	yaw += atan2(-D.basis.x.z, D.basis.x.x)
+
 func fly(dt: float) -> void:
 	var cf := Input.get_axis("back", "forward") if occupied else 0.0
 	var cr := Input.get_axis("left", "right") if occupied else 0.0
@@ -267,8 +273,6 @@ func fly(dt: float) -> void:
 	acc -= Vector3(vel.x, 0, vel.z) * 0.18 + Vector3(0, vel.y * 0.55, 0)
 	vel += acc * dt
 	var np := pos + vel * dt
-	np.x = clampf(np.x, City.WORLD_X0 + 20, City.WORLD_X1 - 20)
-	np.z = clampf(np.z, City.WORLD_Z0 + 20, City.WORLD_Z1 - 20)
 	np.y = minf(np.y, 700.0)
 	# buildings, trees and lamp posts: check the body and the rotor disc
 	_bump_t -= dt

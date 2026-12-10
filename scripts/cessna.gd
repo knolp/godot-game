@@ -106,7 +106,7 @@ func setup(collision: CityCollision, at: Transform3D) -> void:
 	reset()
 
 func reset() -> void:
-	global_transform = spawn
+	global_transform = Planet.to_chart(spawn)
 	vel = Vector3.ZERO
 	on_ground = true
 	throttle = 0.0; flaps = 0; flap_pos = 0.0; park_brake = true; ground_pitch = 0.0
@@ -418,8 +418,6 @@ func _air(dt: float, b: Basis, pos: Vector3, gy: float, thrust: float, q: float,
 	yaw_rate = yr
 	side_acc = -vl.x * 35.0 / MASS
 	var np := pos + vel * dt
-	np.x = clampf(np.x, City.WORLD_X0 + 10, City.WORLD_X1 - 10)
-	np.z = clampf(np.z, City.WORLD_Z0 + 10, City.WORLD_Z1 - 10)
 	np.y = minf(np.y, 3000.0)
 	if _blocked(np, nb):
 		_crash("Collision!")
