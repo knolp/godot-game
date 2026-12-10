@@ -442,6 +442,13 @@ func _mesh_for(kind: String) -> Mesh:
 			g.box(-5.5, -0.3, 1.0, 5.5, 0.1, 3.0, f)                             # long pectoral fins
 			g.box(-3.0, -0.2, -9.0, 3.0, 0.2, -7.0, f)                           # flukes
 			g.box(-0.8, -0.6, -7.5, 0.8, 0.6, -6.0, f)
+		"cattle":
+			var f = [_c(0x8a4a2a), _c(0xd8c8b0), _c(0x3a2a22)][int(rng.next() * 3)]
+			g.box(-0.45, 0.8, -1.0, 0.45, 1.5, 0.9, f)
+			g.box(-0.25, 1.1, 0.9, 0.25, 1.55, 1.4, f)
+			g.box(-0.35, 1.45, 1.05, 0.35, 1.55, 1.15, _c(0xd8d0c0))
+			for sx in [-0.32, 0.32]:
+				for sz in [-0.8, 0.7]: g.box(sx - 0.08, 0.0, sz - 0.08, sx + 0.08, 0.85, sz + 0.08, f.darkened(0.15))
 		"koala":
 			var f := _c(0x8a8a88)
 			g.box(-0.3, 0.0, -0.2, 0.3, 0.6, 0.25, f)
@@ -552,9 +559,9 @@ func animate(dt: float, me: Vector2) -> void:
 func _walker(a: Dictionary, dt: float, me: Vector2) -> void:
 	var n: Node3D = a.node
 	var p: Vector2 = a.p
-	var fast: float = {"emu": 13.0, "camel": 4.0, "dingo": 9.0}.get(a.kind, 5.0)
-	var slow: float = {"emu": 1.6, "camel": 1.3, "dingo": 2.5}.get(a.kind, 1.5)
-	var shy: float = {"emu": 50.0, "camel": 0.0, "dingo": 35.0}.get(a.kind, 30.0)
+	var fast: float = {"emu": 13.0, "camel": 4.0, "dingo": 9.0, "cattle": 4.5}.get(a.kind, 5.0)
+	var slow: float = {"emu": 1.6, "camel": 1.3, "dingo": 2.5, "cattle": 0.8}.get(a.kind, 1.5)
+	var shy: float = {"emu": 50.0, "camel": 0.0, "dingo": 35.0, "cattle": 25.0}.get(a.kind, 30.0)
 	if a.has("train"):
 		# the camel train: nose to tail, plodding up and down the beach
 		var A: Vector2 = a.a

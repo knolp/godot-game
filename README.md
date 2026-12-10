@@ -749,6 +749,29 @@ close), **dingoes** on K'gari, **dolphins** circling and leaping in Shark Bay, *
 off Sydney, the Gold Coast and in Hervey Bay that breach every so often, and **koalas** up in the
 gums on the hills behind the east coast.
 
+**Life and a bit of character**:
+
+- **On the roads**: cars, utes with roo bars, 4WDs towing caravans and campervans on the
+  highways, keeping left; cars, taxis and buses going round the cities' streets.
+- **On the water**: Sydney's green-and-gold ferries up and down the harbour and sailing boats
+  tacking about; a ferry across the Swan in Perth; the reef cat out of Cairns to the reef and back;
+  fishing boats off Darwin; yachts among the Whitsundays; surfers paddling out and riding in at
+  Bondi and the Gold Coast.
+- **At sea, round the planet** (shipping.gd): container ships, tankers and a bulk carrier on the
+  trading routes between the home waters and Darwin, Sydney (through Torres Strait and down
+  inside the Reef) and Perth (round North West Cape), coastal shipping round Australia, a cruise
+  ship touring the islands, trawlers and yachts nearer the coasts. You'll see them on the horizon
+  from the map, and pass them flying out.
+- **In the sky**: galahs wheeling over the towns, wedge-tailed eagles soaring over the outback,
+  the Royal Flying Doctor between Alice Springs and Barkly Downs Station, a scenic flight
+  circling Uluru, a seaplane over the Whitsundays.
+- **By the road**: yellow diamonds for kangaroos, emus, cattle, wombats and camels; road-train
+  and fatigue warnings ("SURVIVE THE DRIVE"); "NO FUEL FOR 400 km (well, 4)"; green signs with
+  the distances to the next towns; "WELCOME TO..." at each town. And Australia's Big Things: the
+  **Big Banana** at Coffs Harbour, the **Big Prawn** at Ballina, the **Big Merino** at Goulburn.
+- **Barkly Downs Station**: a cattle station out on the Barkly Tableland, its homestead, sheds,
+  yards, windmill and tank, red-dirt airstrip and its cattle.
+
 **The cities sprawl**: each grows a grid of streets out from its middle (every fourth an arterial
 with a centre line) until it meets the water or its ragged edge, with houses along the streets
 (red tile and iron roofs, brick and weatherboard, a pool or a gum tree out the back), towers in
@@ -1190,6 +1213,8 @@ scripts/continent.gd    Australia: streamed terrain, towns, highways, road train
 scripts/aus_cities.gd   Australia's cities grown out: streets, houses, parks, landmarks
 scripts/aus_land.gd     Australia's landforms: islands, bays, the sights' shapes and colours
 scripts/aus_sights.gd   Australia's sights (meshes, names) and its wildlife
+scripts/aus_traffic.gd  Australia's traffic, boats, surfers, birds, planes, signs, Big Things
+scripts/shipping.gd     ships on the planet's sea lanes
 scripts/road_train.gd   the drivable road train's models (its trailers follow in car_fleet.gd)
 scripts/airport.gd      Småland Airport: runway, taxiway, apron, terminal, tower, hangar
 scripts/jumbo.gd        the 747: model, flight model, fly-by-wire, autopilot and autothrottle
@@ -1243,7 +1268,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
-`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
+`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`, or `ship K SIDE UP name`, `boat K SOUTH UP PITCH name`, `hwcar K SOUTH UP PITCH name` to find a ship, a harbour boat or a highway car); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
 `--jumbo [--fly] [--cockpit]` puts you in the 747 (in the air on autopilot with --fly); `--jumbotest` takes off from 09, flies the autopilot to a heading, a height and a speed, lets go with the stabiliser, flies an approach to 27 and lands. `--sighttest` checks the islands rise from the sea, the bays are water and the sights stand where they should. `--austrucktest` drives the road train out of Alice Springs and round a corner, and checks the buildings are solid.
 `--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.

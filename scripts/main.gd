@@ -1587,14 +1587,40 @@ func _dev_args() -> void:
 		hud.visible = false
 		for line in FileAccess.get_file_as_string(args[ak + 1]).split("\n", false):
 			var w := line.split(" ", false)
-			if w.size() < 6 or line.begins_with("#"): continue
-			_aus_cam(float(w[0]), float(w[1]), float(w[2]), float(w[3]), float(w[4]))
+			if w.size() < 5 or line.begins_with("#"): continue
+			var ctn: Continent = planet.islands.continent
+			if w[0] == "ship":
+				# beside an ocean ship: k, distance, height
+				var sh: Dictionary = planet.shipping.ships[int(w[1])]
+				sh.v = 0.0
+				var T: Transform3D = planet.shipping.true_xf(sh)
+				var eye: Vector3 = T.origin + T.basis.x * float(w[2]) + T.basis.y * float(w[3]) + T.basis.z * 80.0
+				free_cam = Planet.X * Transform3D(Basis.looking_at(T.origin - eye, T.basis.y), eye)
+				player.x = free_cam.origin.x; player.y = free_cam.origin.y; player.z = free_cam.origin.z
+			elif w[0] == "boat" or w[0] == "hwcar":
+				# looking north at a harbour boat or a highway car: k, distance south, height
+				var list: Array = ctn.traffic.boats if w[0] == "boat" else ctn.traffic.hw_cars
+				var it: Dictionary = list[int(w[1])]
+				var q := Vector2.ZERO
+				if w[0] == "boat":
+					var cum: PackedFloat32Array = it.cum
+					var P: PackedVector2Array = it.pts
+					var bi := 0
+					while bi < cum.size() - 2 and cum[bi + 1] < it.s: bi += 1
+					q = P[bi].lerp(P[bi + 1], (it.s - cum[bi]) / maxf(cum[bi + 1] - cum[bi], 0.1))
+				else:
+					q = ctn._along(it.road, it.s)[0]
+					it.v = 0.0
+				it.v = 0.0
+				_aus_cam(q.x / Continent.KM_DEG + Continent.LON0, (q.y + float(w[2])) / Continent.KM_DEG + Continent.LAT0, float(w[3]), 0.0, float(w[4]))
+			else:
+				_aus_cam(float(w[0]), float(w[1]), float(w[2]), float(w[3]), float(w[4]))
 			for f in 3: await get_tree().process_frame
 			await _aus_settle()
 			var im := get_viewport().get_texture().get_image()
 			if im:
-				im.save_png(path.get_base_dir().path_join(w[5] + ".png"))
-				printerr("saved ", w[5])
+				im.save_png(path.get_base_dir().path_join(w[w.size() - 1] + ".png"))
+				printerr("saved ", w[w.size() - 1])
 		get_tree().quit()
 		return
 	if args.has("--stats"):

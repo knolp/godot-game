@@ -40,6 +40,7 @@ static var Xi := Transform3D.IDENTITY    # chart -> true
 static var me: Planet
 
 var islands: Islands
+var shipping: Shipping
 var focus_true := Vector3.ZERO       # where the player (or the free camera) is, in true coordinates
 var ocean_mat: ShaderMaterial
 var coarse: MeshInstance3D
@@ -167,6 +168,11 @@ func setup(e: Environment, sky: ShaderMaterial, t: TimeOfDay, map_water: ShaderM
 	islands = Islands.new()
 	add_child(islands)
 	islands.build()
+	shipping = Shipping.new()
+	add_child(shipping)
+	var t0 := Time.get_ticks_msec()
+	shipping.setup(islands.continent)
+	print("  shipping: %d ships, %d ms" % [shipping.ships.size(), Time.get_ticks_msec() - t0])
 	_shallows()
 	_atmosphere()
 	_apply_chart()

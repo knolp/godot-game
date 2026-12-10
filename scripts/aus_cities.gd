@@ -24,6 +24,9 @@ var o2 := Vector2.ZERO
 var ax := Vector2.RIGHT
 var az := Vector2.DOWN
 var streets := 0
+var segs: Array = []           # the streets: [a, b, arterial] in the site's frame
+var adj := {}                  # Vector2i (grid point) -> [neighbouring points]
+var spacing := 100.0
 var houses := 0
 
 func _init(c: Continent, node: Node3D, builder: GeoBuilder, radius: float, seed: int) -> void:
@@ -65,6 +68,17 @@ func hq(x: float, z: float) -> float:
 	return lerpf(lerpf(H[j * hn + i], H[j * hn + i + 1], u), lerpf(H[(j + 1) * hn + i], H[(j + 1) * hn + i + 1], u), v)
 
 func to_cont(x: float, z: float) -> Vector2: return o2 + ax * x + az * z
+
+## The sea's level at (x, z) of the site (it curves away with the ground).
+func sea(x: float, z: float) -> float:
+	var fx := clampf((x - hx0) / hstep, 0.0, hn - 1.001)
+	var fz := clampf((z - hx0) / hstep, 0.0, hn - 1.001)
+	var i := int(fx)
+	var j := int(fz)
+	var u := fx - i
+	var v := fz - j
+	var d := func(k: int) -> float: return H[k] - HA[k]
+	return lerpf(lerpf(d.call(j * hn + i), d.call(j * hn + i + 1), u), lerpf(d.call((j + 1) * hn + i), d.call((j + 1) * hn + i + 1), u), v)
 
 ## The other way: a point of the continent in the site's frame.
 func from_cont(c: Vector2) -> Vector2:
@@ -137,6 +151,13 @@ func grow(spacing: float, cbd_c: Vector2, cbd: float, style: String, keep_out: A
 				if not (land(a.lerp(b, 0.25).x, a.lerp(b, 0.25).y) and land(a.lerp(b, 0.75).x, a.lerp(b, 0.75).y)): continue
 				if blocked.call(mid): continue
 				segs.append([a, b, i % 4 == 0])
+	self.segs = segs
+	self.spacing = spacing
+	for sg in segs:
+		for e in [[sg[0], sg[1]], [sg[1], sg[0]]]:
+			var k := Vector2i(roundi((e[0] as Vector2).x / spacing), roundi((e[0] as Vector2).y / spacing))
+			if not adj.has(k): adj[k] = []
+			adj[k].append(e[1])
 	for sg in segs:
 		var a: Vector2 = sg[0]
 		var b: Vector2 = sg[1]

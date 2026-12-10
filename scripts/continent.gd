@@ -79,6 +79,8 @@ var road_cells := {}                     # Vector2i (1 km) -> [[a, b], ...]
 var reefs: Array = []                    # true centre, radius: the Great Barrier Reef's shallows
 var pois: Array = []                     # [name, Vector2 (this frame)]: sights for the radar
 var sights: AusSights
+var traffic: AusTraffic
+var cities := {}                         # name -> AusCities (its streets, its ground)
 var landmarks: Array = []                # [name, Vector2 (this frame), radius]: for the street signs
 var solids := {}                         # Vector2i (25 m cell) -> [[centre, half size, height], ...]
 var n_solids := 0
@@ -165,6 +167,8 @@ func setup(p: Transform3D) -> void:
 	_build_life()
 	sights = AusSights.new(self)
 	sights.build()
+	traffic = AusTraffic.new(self)
+	traffic.build()
 	_thread = Thread.new()
 	_thread.start(_worker)
 	for k in chunks: _queue(k, 0)
@@ -720,6 +724,7 @@ func _process(dt: float) -> void:
 	_choose(Vector2(lc.x, lc.z), maxf(0.0, lc.y))
 	_animate(dt, Vector2(lc.x, lc.z))
 	if sights: sights.animate(dt, Vector2(lc.x, lc.z))
+	if traffic: traffic.animate(dt, Vector2(lc.x, lc.z), lc.y)
 
 func _install(key: Vector2i, lod: int, arr: Array, trees: Array, shrubs: Array) -> void:
 	var ch: Dictionary = chunks[key]
@@ -879,7 +884,9 @@ func _build_places() -> void:
 			"opal": _coober(n, g, gf)
 			"resort": _yulara(n, g, gf)
 			_: _roadhouse(n, g, gf, t[0])
-		if not spr.is_empty(): _grow(t[0], _cur, spr)
+		if not spr.is_empty():
+			_grow(t[0], _cur, spr)
+			cities[t[0]] = _cur
 		_mesh(n, g, 14000.0)
 		_cur = null
 		_label(n, t[0], Vector3(0, 220.0 if t[3] == "city" else 120.0, 0), 0.6 if t[3] == "city" else 0.4)
