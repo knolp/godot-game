@@ -62,6 +62,8 @@ func setup(i: Inventory, j: Jobs) -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(title)
 	money_l = _lbl("", 18, Color("f6c21c"))
+	money_l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	money_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top.add_child(money_l)
 	tabs = TabContainer.new()
 	tabs.custom_minimum_size = Vector2(600, 470)

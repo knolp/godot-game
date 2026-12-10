@@ -259,7 +259,7 @@ func _map_page() -> Control:
 	lg.columns = 2
 	lg.add_theme_constant_override("h_separation", 14)
 	side.add_child(lg)
-	for l in [["You", Color.WHITE], ["Helicopter", Color("6fd6ff")], ["Cessna", Color("ff9a3c")], ["VX-1 jet", Color("b8c4d0")], ["Vind RS", Color("f28a12")], ["Speedboat", Color("d84aff")], ["Ferry", Color("ffe04a")], ["Snowmobile", Color("ff5a3c")], ["Train", Color("e8742a")], ["Station", Color("c0392b")], ["Landmark", Color("b06ad8")], ["Fuel", Color("3fd07a")], ["Taxi", Color("f6c21c")], ["Waypoint", Color("ff4fd8")]]:
+	for l in [["You", Color.WHITE], ["Helicopter", Color("6fd6ff")], ["Cessna", Color("ff9a3c")], ["VX-1 jet", Color("b8c4d0")], ["Vind RS", Color("f28a12")], ["Speedboat", Color("d84aff")], ["Ferry", Color("ffe04a")], ["Snowmobile", Color("ff5a3c")], ["Train", Color("e8742a")], ["Station", Color("c0392b")], ["Landmark", Color("b06ad8")], ["Fuel", Color("3fd07a")], ["Hunting", Color("3a9a4a")], ["Taxi", Color("f6c21c")], ["Waypoint", Color("ff4fd8")]]:
 		var r := HBoxContainer.new()
 		var sw := ColorRect.new()
 		sw.color = l[1]

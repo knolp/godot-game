@@ -37,6 +37,10 @@ The city is generated at startup from a fixed seed, so it is the same every run.
 | T (or the button) | Dusk → Night → Day |
 | Tab | World map |
 | Esc | Pause menu (map, settings, controls, quit) |
+| I | Backpack |
+| 1 2 3 4 | Take out / put away the rod, rifle, rangefinder, wind meter |
+| C | Crouch |
+| F (on foot) | Use what's in front of you: the shop counter, the noticeboard, a carcass, a hunting tower's ladder, the cabin's sign or bed |
 
 ### In the car
 
@@ -402,8 +406,10 @@ your best.
 
 ## Backpack and fishing
 
-**I** (on foot) opens the backpack: what you carry (with Hold / Put away for the rod), your catch
-by species with the heaviest of each, and how many specimens you've delivered to Area FemtioEtt.
+**I** (on foot) opens the backpack: your wallet, your hunting and angling levels, what you carry
+(with Hold / Put away and the number key for the rod, rifle, rangefinder and wind meter), your
+trophies and the game you've taken, your catch by species with the heaviest of each, and how many
+specimens you've delivered to Area FemtioEtt.
 It's saved between sessions.
 
 There's a **fishing rod** left on a fish crate on the pier at **Österby harbour** in Skåne (fast
@@ -419,6 +425,99 @@ Baltic coasts and the archipelago; cod, saithe, mackerel, haddock and the odd sa
 perch, roach, pike, zander, bream and eels in the southern lakes; Arctic char, whitefish, perch and
 grayling through a hole in the ice on the frozen lakes up north; perch, roach and eels in Midtown's
 harbour, along with boots and bicycles. Somewhere there's a giant pike.
+
+## A life in the country: hunting, angling and the cabin by Åsnen
+
+You start with a letter: great-aunt Signe has left you **11 000 kr** and a note telling you to go
+and see Ture at **Jakt & Fiske** in Ekeby (Småland; fast travel to Ekeby), and to buy the little
+red **cabin by Åsnen** if you ever can. It costs 60 000 kr. Everything you do out there earns
+toward it, and the backpack (**I**) shows your wallet, your two skills and everything you've taken.
+
+### Jakt & Fiske and the noticeboard
+
+Walk up to the counter inside the shop and press **F**. **Köp** sells the *jaktkort* (hunting
+licence, 350 kr), the 6.5×55 rifle (6 500 kr, licence first; it comes with a box of 20), more
+cartridges (450 kr for 20), a laser rangefinder (2 400 kr), a pocket wind meter (700 kr) and a rod
+(600 kr). **Sälj** buys your catch by the kilo (pike, zander, salmon and char fetch the most),
+your game meat (venison 140 kr/kg, hare 60, boar 55, moose 45) and whatever you've hauled off the
+bottom (an old silver coin is worth a lot). **Anslagstavla**, the noticeboard by the door (or F at
+it), has three jobs pinned up at a time: a farmer whose oats the boar are wrecking, a chef who
+wants five perch for Friday, the hunting team short of a moose, a bet that you can't ring the
+500 m plate, pictures from the Moon, a fast lap of Skåneringen, sheep for Area FemtioEtt… Jobs
+pay the moment they're done, wherever you are, and a new one goes up in its place.
+
+### The rifle and real ballistics
+
+The rifle is a bolt-action 6.5×55 Swedish with a 3–12× scope: a **mil reticle in the first focal
+plane** (the hash marks stay true mils at every power) and 0.1 mil turret clicks, zeroed at
+100 m. **2** takes it out. **Right mouse** shoulders it and looks through the scope (**wheel**:
+power), **left** fires, **Shift** holds your breath (the reticle steadies for a few seconds,
+then you have to breathe), **C** crouches (steadier still, and quieter). **↑ ↓** dial elevation,
+**← →** windage, **0** back to zero, **R** reloads (five in the magazine; the bolt takes a moment
+between shots).
+
+Every bullet is flown, not ray-cast: a G1 drag model (BC 0.47, 790 m/s at the muzzle, air density
+falling with height), gravity, and the wind at the point it's passing through, stepped every half
+millisecond. It takes time to get there and the sound of the hit comes back later still. So at
+any distance past about 200 m you need to know the range, and past 100 m in any breeze you need
+to know the wind:
+
+| Range | Drop | Dial | Drift, 5 m/s full crosswind | Time of flight | Energy |
+| --- | --- | --- | --- | --- | --- |
+| 100 m | 0 | 0 | 0.02 m (0.2 mil) | 0.13 s | 2 440 J |
+| 200 m | 0.14 m | 0.7 mil | 0.10 m (0.5 mil) | 0.27 s | 2 090 J |
+| 300 m | 0.49 m | 1.6 mil | 0.23 m (0.8 mil) | 0.43 s | 1 790 J |
+| 400 m | 1.09 m | 2.7 mil | 0.43 m (1.1 mil) | 0.59 s | 1 520 J |
+| 500 m | 1.99 m | 4.0 mil | 0.70 m (1.4 mil) | 0.77 s | 1 290 J |
+| 600 m | 3.23 m | 5.4 mil | 1.04 m (1.7 mil) | 0.97 s | 1 100 J |
+
+The **rangefinder** (**3**: right mouse to look, left to range) gives the distance and the angle;
+the **wind meter** (**4**) gives the wind's speed and direction and how much of it is blowing
+across your line. Wind wanders slowly and gusts, and it's calmer in the woods than out on the
+open fields.
+
+**Skjutbanan**, the range behind the shop, is the place to learn it: a covered firing line with a
+bench and a wind flag, white steel plates at 100, 200, 300, 400 and 500 m that ring and swing when
+you hit them (the toast tells you how far off the middle you were and the time of flight), and a
+life-size moose silhouette at 150 m with its heart and lungs marked.
+
+### Game
+
+There are moose in the Småland forests and up north, roe deer along the field edges in Småland
+and Skåne, wild boar in the woods and hares out in the open: about a hundred animals, grazing,
+wandering and bedding down. They **hear** you (running carries 140 m, walking 50, creeping
+crouched 18, an engine 300), **see** you if you move in the open (a moose's eyes are poor, its
+ears and nose are not), and **smell** you from up to 160 m if the wind's carrying your scent to
+them. A shot spooks everything within half a kilometre.
+
+Where you hit matters. Head and neck drop an animal where it stands; heart and lungs and it runs
+a few dozen metres and falls; anywhere else and it's wounded, runs, leaves a blood trail you can
+follow and lies up somewhere further on (a second hit finishes it). Walk up to what you've shot
+and press **F** to field-dress it: meat by the kilo into the backpack, and from a moose bull, a roe
+buck or a boar with tusks, a **trophy** scored by its points or its tusks.
+
+**Jakttorn**: wooden hunting towers stand at the edges of the woods in Småland and Skåne,
+each looking out over a field. F at the foot of the ladder climbs up; four metres above the grass
+your scent mostly goes over the animals' heads and they won't make you out unless they're close.
+F at the top climbs down.
+
+### Skills
+
+Hunting and angling each go from level 1 to 10 on experience (shots taken cleanly, longer shots,
+plates rung, fish landed, bigger fish). Each hunting level holds your breath 0.4 s longer, steadies
+the sway by 5 % and gets 3 % more meat off a carcass; each angling level brings bites 5 % sooner,
+eases the line's tension by 3 % and tilts the odds toward bigger fish.
+
+### Stugan vid Åsnen
+
+On the north shore of Åsnen, in the forest south-west of Ekeby, a red board cabin with white
+corners, a black tin roof and a porch, and a stone path down the slope to its own jetty with a
+rowing boat (the fishing's good off the end). There's a for-sale sign by the path: F to buy it
+when you have 60 000 kr. Inside: a wood stove with a glow in it, a table, a rag rug, a gun cabinet,
+a bed with a quilt (F to sleep till morning; it saves) and **the trophy wall**, which fills itself:
+the best moose antlers and roe antlers on shields, the boar's head with its tusks, your heaviest
+fish, and on the shelf whatever you've done that deserves remembering: a rock from the Moon, the
+Skåneringen lap cup, the 500 m plate, a blurry photograph of a flying saucer.
 
 ## Kiruna rymdbas and Nordstjärnan
 
@@ -859,6 +958,16 @@ scripts/rocket_cockpit.gd  its cabin: display, navball, down camera, the pointer
 scripts/inventory.gd    the backpack's contents, saved between sessions
 scripts/inventory_ui.gd the backpack panel (I)
 scripts/fishing.gd      the rod, casting, the float, bites, reeling, the fish
+scripts/ballistics.gd   the bullet's flight: G1 drag, air density, wind, the zero, the drop table
+scripts/wind.gd         the wind everywhere: slowly wandering, gusting, calmer in the woods
+scripts/gear.gd         the rifle (scope, turrets, breath, recoil, bullets in flight), rangefinder, wind meter
+scripts/scope_overlay.gd the scope's view: the mil reticle, turret readouts, the rangefinder's box
+scripts/wildlife.gd     moose, roe deer, boar and hares: senses, flight, hit zones, blood trails, carcasses
+scripts/jaktbod.gd      Jakt & Fiske in Ekeby and Skjutbanan, its rifle range
+scripts/jakttorn.gd     the hunting towers at the woods' edges
+scripts/stuga.gd        Stugan vid Åsnen: the cabin, its jetty, and the trophy wall
+scripts/jobs.gd         the noticeboard's jobs
+scripts/shop_ui.gd      the shop's counter: buy, sell, the noticeboard
 scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
 scripts/norway.gd       Norway: terrain, fjords, roads, villages, farms, waterfalls, Reinvik, Sápmi
@@ -906,6 +1015,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--alien [--fly [--warp]] [--cockpit]` puts you in the alien craft (and flies it out of the hangar, into warp).
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
+`--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes

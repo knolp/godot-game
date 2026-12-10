@@ -81,15 +81,30 @@ func _reticle(c: Vector2, R: float, k: float) -> void:
 		draw_line(c + Vector2(-2.5, -x), c + Vector2(2.5, -x), ink, 1.0)
 	# the lit dot
 	draw_circle(c, 1.6, Color(1.0, 0.15, 0.1, k * 0.9))
-	# the turrets and the breath, below the field
-	var t := gear.turret_text()
-	draw_string(font, Vector2(size.x * 0.5 - 220, c.y + R - 26), t, HORIZONTAL_ALIGNMENT_CENTER, 440, 15, Color(0.85, 0.85, 0.8, k * 0.9))
+	# the turrets, the power, the rounds and the breath: out in the dark beside the field, like
+	# glancing at the turret caps
+	var tx := c.x + R + 40.0
+	var ty := c.y - 70.0
+	var dim := Color(0.8, 0.8, 0.75, k * 0.85)
+	var hi := Color(1.0, 0.85, 0.4, k)
+	draw_string(font, Vector2(tx, ty), "ELEVATION", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
+	draw_string(font, Vector2(tx, ty + 24), "%+.1f mil" % (gear.elev * 0.1), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, hi)
+	draw_string(font, Vector2(tx, ty + 52), "WINDAGE", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
+	draw_string(font, Vector2(tx, ty + 76), "%+.1f mil %s" % [absf(gear.wind_c * 0.1), "R" if gear.wind_c > 0 else ("L" if gear.wind_c < 0 else "")], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, hi)
+	draw_string(font, Vector2(tx, ty + 104), "%d×" % int(gear.zoom), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, dim)
+	draw_string(font, Vector2(tx, ty + 128), "%d in, %d left" % [gear.mag, gear.inv.count("ammo")], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, dim)
 	if gear.holding_breath or gear.breath < 0.99:
-		var w := 120.0 * gear.breath
-		draw_rect(Rect2(size.x * 0.5 - 60, c.y + R - 14, 120, 4), Color(1, 1, 1, k * 0.15))
-		draw_rect(Rect2(size.x * 0.5 - 60, c.y + R - 14, w, 4), Color(0.7, 0.85, 1.0, k * 0.7) if gear.recover <= 0.0 else Color(1.0, 0.4, 0.3, k * 0.7))
-	if gear.reload_t > 0.0 or gear.cycle > 0.0:
-		draw_string(font, Vector2(size.x * 0.5 - 100, c.y - R + 36), "reloading…" if gear.reload_t > 0.0 else "", HORIZONTAL_ALIGNMENT_CENTER, 200, 14, Color(0.9, 0.9, 0.85, k * 0.8))
+		draw_string(font, Vector2(tx, ty + 156), "BREATH", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
+		draw_rect(Rect2(tx, ty + 162, 120, 5), Color(1, 1, 1, k * 0.15))
+		draw_rect(Rect2(tx, ty + 162, 120.0 * gear.breath, 5), Color(0.7, 0.85, 1.0, k * 0.8) if gear.recover <= 0.0 else Color(1.0, 0.4, 0.3, k * 0.8))
+	if gear.reload_t > 0.0:
+		draw_string(font, Vector2(tx, ty + 190), "reloading…", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, dim)
+	elif gear.cycle > 0.0:
+		draw_string(font, Vector2(tx, ty + 190), "bolt…", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, dim)
+	var lx := c.x - R - 230.0
+	draw_string(font, Vector2(lx, ty), "↑↓ elevation  ←→ windage", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
+	draw_string(font, Vector2(lx, ty + 18), "0 zero (100 m)  wheel: power", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
+	draw_string(font, Vector2(lx, ty + 36), "Shift: hold breath  C: crouch", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
 
 func _rangefinder(c: Vector2, R: float, k: float) -> void:
 	var red := Color(1.0, 0.18, 0.1, k)

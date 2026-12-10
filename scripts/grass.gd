@@ -70,7 +70,11 @@ func _on_road(x: float, z: float) -> bool:
 	if City.north and City.north.contains(x, z): return City.north.mask_at(x, z) & (NorthLand.M_ROAD | NorthLand.M_PAD) != 0
 	# (and no grass on the decks: quays, or up on Prekestolen and Trollstunga's bare rock)
 	if City.norway and City.norway.contains(x, z): return City.norway.mask_at(x, z) & NorwayLand.M_ROAD != 0 or City.norway.deck_y(x, z) > -90.0
-	if City.south and City.south.contains(x, z): return City.south.mask_at(x, z) & NorwayLand.M_ROAD != 0
+	# (no grass in the cabin by Åsnen, nor on its porch and jetty; nor on the shop's yard)
+	if Stuga.inside(x, z, 1.2) or Stuga.on_path(x, z) or Vector2(x - Jaktbod.SHOP.x, z - Jaktbod.SHOP.y - 2.0).length() < 10.0: return true
+	# the range's lane is kept mown, so you can see the plates from the bench
+	if absf(x - Jaktbod.F.x) < Jaktbod.HW + 2.0 and z < Jaktbod.F.y + 3.0 and z > Jaktbod.F.y - Jaktbod.LANE - 10.0: return true
+	if City.south and City.south.contains(x, z): return City.south.mask_at(x, z) & NorwayLand.M_ROAD != 0 or City.south.deck_y(x, z) > -90.0
 	return false
 
 func _build(key: Vector2i) -> Node3D:

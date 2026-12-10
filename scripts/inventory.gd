@@ -23,7 +23,7 @@ const ITEMS := {
 	"boot": ["Old boot", "A waterlogged rubber boot. Someone in Midtown is walking about in just the one.", false, 5],
 	"bicycle": ["Rusty bicycle", "Hauled up off the bottom. It has seen better days, and the harbour.", false, 40],
 	"crown": ["Old coin", "A worn silver coin, very old. The shop's owner would give a lot for it.", false, 2500],
-	"meat_moose": ["Älgkött (moose meat)", "Kilos of it, butchered and bagged.", false, 70],
+	"meat_moose": ["Älgkött (moose meat)", "Kilos of it, butchered and bagged.", false, 45],
 	"meat_roe": ["Rådjurskött (venison)", "Kilos of it, the finest game meat there is.", false, 140],
 	"meat_boar": ["Vildsvinskött (wild boar)", "Kilos of it, dark and rich.", false, 55],
 	"meat_hare": ["Harkött (hare)", "Kilos of it.", false, 60],

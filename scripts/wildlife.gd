@@ -60,6 +60,8 @@ var _noise := 0.0              # how far the player can be heard right now (m)
 var _moving := 0.0
 var _crouch := false
 var mat: StandardMaterial3D
+var frozen := false
+var elevated := false           # the player's up a hunting tower: their scent carries over, and they're hard to make out             # (dev pictures) nobody moves
 
 func setup(collision: CityCollision) -> void:
 	col = collision
@@ -131,9 +133,20 @@ func _make(sp: String, home: Vector2, q: Vector2) -> Dictionary:
 	add_child(node)
 	var pts := 0
 	if male and sp == "moose": pts = 4 + int(R.next() * 13)
-	if male and sp == "roe": pts = 2 + int(R.next() * 5)
+	if male and sp == "roe": pts = 2 + 2 * int(R.next() * 2.6)     # a 2-, 4- or 6-pointer
 	var tusk := 0.0
 	if male and sp == "boar": tusk = 12.0 + R.next() * 14.0
+	if tusk > 0.0:
+		var tg := GeoBuilder.new()
+		var ivory := Color(0.92, 0.88, 0.78)
+		var tl := tusk / 100.0
+		for sx in [-1.0, 1.0]:
+			_b(tg, Vector3(sx * 0.07, 0.36, 1.0), Vector3(sx * 0.1, 0.39, 1.0 + tl * 0.6), ivory)
+			_b(tg, Vector3(sx * 0.075, 0.38, 0.98 + tl * 0.5), Vector3(sx * 0.1, 0.38 + tl * 0.7, 1.0 + tl * 0.65), ivory)
+		var tm := MeshInstance3D.new()
+		tm.mesh = tg.to_mesh()
+		tm.material_override = mat
+		node.add_child(tm)
 	if pts > 0:
 		var ant := MeshInstance3D.new()
 		ant.mesh = antler_mesh(sp, pts)
@@ -239,6 +252,7 @@ func _flee(an: Dictionary, from: Vector3) -> void:
 # ---------- every frame ----------
 ## p: you; noise_m: how far you can be heard; moving: your speed; crouch: crouching.
 func update(dt: float, p: Vector3, noise_m: float, moving: float, crouch: bool) -> void:
+	if frozen: return
 	_player = p
 	_noise = noise_m
 	_moving = moving
@@ -318,9 +332,10 @@ func _senses(an: Dictionary, d: float, w: Vector3) -> void:
 	var to_me := Vector2(_player.x - pos.x, _player.z - pos.z)
 	var facing := Vector2(sin(an.yaw), cos(an.yaw))
 	var seen := d < 110.0 and facing.dot(to_me.normalized()) > -0.3 and (_moving > 0.8 or (not _crouch and d < 45.0))
+	if elevated: seen = seen and d < 40.0
 	if an.sp == "moose": seen = seen and d < 80.0        # poor eyes, sharp ears and nose
 	var smelled := false
-	if w.length() > 0.4 and d < 160.0:
+	if w.length() > 0.4 and d < (45.0 if elevated else 160.0):
 		var down := Vector2(w.x, w.z).normalized()
 		smelled = down.dot(-to_me.normalized()) > 0.75
 	if smelled or (heard and an.state == ALERT) or (heard and d < _noise * 0.5):
@@ -427,7 +442,7 @@ func nearest(sp: String, p: Vector3) -> Dictionary:
 static func _b(G: GeoBuilder, a: Vector3, b: Vector3, c: Color) -> void:
 	var lo := Vector3(minf(a.x, b.x), minf(a.y, b.y), minf(a.z, b.z))
 	var hi := Vector3(maxf(a.x, b.x), maxf(a.y, b.y), maxf(a.z, b.z))
-	G.box(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, c)
+	G.box(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, c.srgb_to_linear())   # the colours here are written as sRGB
 
 ## A tapered box from a to b (for necks, legs, snouts): n slices.
 static func _taper(G: GeoBuilder, a: Vector3, b: Vector3, ra: Vector2, rb: Vector2, c: Color, n := 3) -> void:
@@ -444,7 +459,7 @@ static func _mesh_moose() -> ArrayMesh:
 	var G := GeoBuilder.new()
 	var hide := Color(0.24, 0.17, 0.12)
 	var dark := Color(0.13, 0.1, 0.08)
-	var pale := Color(0.62, 0.58, 0.5)
+	var pale := Color(0.5, 0.45, 0.38)
 	# long pale legs
 	for lx in [-0.26, 0.26]:
 		for lz in [-0.82, 0.72]:
@@ -493,11 +508,15 @@ static func _mesh_boar() -> ArrayMesh:
 	# a wedge: high heavy shoulders, low rump, long head down to the snout
 	_b(G, Vector3(-0.26, 0.28, -0.6), Vector3(0.26, 0.72, 0.5), bristle)
 	_b(G, Vector3(-0.27, 0.5, 0.05), Vector3(0.27, 0.86, 0.6), bristle)
-	_b(G, Vector3(-0.04, 0.84, -0.3), Vector3(0.04, 0.92, 0.55), dark)      # the crest of bristles
+	_b(G, Vector3(-0.22, 0.26, -0.5), Vector3(0.22, 0.32, 0.45), dark)       # the belly
+	# the crest of bristles along the spine, standing up over the shoulders
+	_b(G, Vector3(-0.05, 0.86, 0.05), Vector3(0.05, 0.94, 0.58), dark)
+	_b(G, Vector3(-0.04, 0.72, -0.5), Vector3(0.04, 0.78, 0.05), dark)
 	_taper(G, Vector3(0, 0.62, 0.6), Vector3(0, 0.38, 1.12), Vector2(0.2, 0.22), Vector2(0.07, 0.08), bristle, 4)
-	_b(G, Vector3(-0.06, 0.32, 1.1), Vector3(0.06, 0.44, 1.16), Color(0.3, 0.22, 0.2))
+	_b(G, Vector3(-0.07, 0.31, 1.1), Vector3(0.07, 0.45, 1.17), Color(0.42, 0.32, 0.3))   # the snout's disc
 	for sx in [-1.0, 1.0]:
-		_b(G, Vector3(sx * 0.1, 0.78, 0.62), Vector3(sx * 0.2, 0.9, 0.68), bristle)
+		_b(G, Vector3(sx * 0.08, 0.8, 0.6), Vector3(sx * 0.17, 0.94, 0.66), bristle)       # ears
+		_b(G, Vector3(sx * 0.1, 0.62, 0.78), Vector3(sx * 0.12, 0.65, 0.8), Color(0.05, 0.04, 0.04))   # eyes
 	_b(G, Vector3(-0.02, 0.45, -0.66), Vector3(0.02, 0.62, -0.6), dark)
 	return G.to_mesh()
 

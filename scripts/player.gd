@@ -29,6 +29,14 @@ var col: CityCollision
 func _init(collision: CityCollision) -> void:
 	col = collision
 
+## The field of view through optics of magnification k, as real optics give it: a 3–12× rifle
+## scope shows about 35 m at 100 m divided by the power across its circle (so 10× is 3.5 m),
+## blended in from the naked eye as the scope comes up.
+static func zoom_fov(k: float, base: float) -> float:
+	var real := rad_to_deg(0.38 / k)
+	var t := clampf((k - 1.0) / 2.0, 0.0, 1.0)
+	return lerpf(base, real, t) if k < 3.0 else real
+
 ## How fast you're moving over the ground (for the game's ears).
 func speed() -> float: return Vector2(vx, vz).length()
 
@@ -96,6 +104,5 @@ func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: 
 	cam.rotation = Vector3(pitch, yaw, 0)
 	var want := base_fov + minf(20, maxf(0, Vector3(vx, vy, vz).length() - 9) * 0.7)
 	if zoom > 1.01:
-		want = rad_to_deg(2.0 * atan(tan(deg_to_rad(base_fov) * 0.5) / zoom))
-		fov = want
+		fov = zoom_fov(zoom, base_fov)
 	fov += (want - fov) * minf(1, dt * 4)

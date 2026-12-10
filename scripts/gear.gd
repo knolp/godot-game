@@ -389,7 +389,8 @@ func update(dt: float, moving: float) -> void:
 	var sy := sin(sway_t * 0.41 + 2.0) * 0.6 + sin(sway_t * 1.07) * 0.3 + (sin(sway_t * TAU * 0.22) * 0.6 if not holding_breath else 0.0) + beat
 	sway = Vector2(sx, sy) * A * (aim if mode == "rifle" else 0.5 * aim)
 	# the view: the scope's magnification or the rangefinder's 7x
-	player.zoom = lerpf(1.0, zoom if mode == "rifle" else 7.0, aim) if mode in ["rifle", "rangefinder"] else 1.0
+	# (the rangefinder's 7x field is a little over 6°: like a 5.5x rifle scope's)
+	player.zoom = lerpf(1.0, zoom if mode == "rifle" else 3.6, aim) if mode in ["rifle", "rangefinder"] else 1.0
 	# the held thing's place in the view
 	var kick := recoil * recoil
 	if mode == "rifle":

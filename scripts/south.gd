@@ -416,8 +416,11 @@ func _places() -> void:
 	_build_smaland()
 	Jaktbod.build(self)
 	Stuga.build(self)
+	Jakttorn.towers.clear()
+	Jakttorn.build(self, Rect2(-1300, 420, 1550, 1150), 7, 7311, "Småland")
 	_build_skane()
 	Racetrack.build(self)
+	Jakttorn.build(self, Rect2(-1350, 2080, 2550, 800), 5, 7312, "Skåne")
 	_build_gotland()
 	A.height_fn = Callable()
 

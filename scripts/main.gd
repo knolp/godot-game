@@ -188,7 +188,7 @@ func _ready() -> void:
 		stuga_sign.position = Stuga.sign_p
 		stuga_sign.visible = not inv.cabin
 	if not inv.marks.has("welcome"):
-		inv.earn(8000)
+		inv.earn(11000)
 		inv.mark("welcome")
 		call_deferred("_letter")
 	# (the VX-1's flight instruments are on its instrument panel: JetCockpit)
@@ -411,12 +411,23 @@ func _dev_args() -> void:
 		if args.has("--fishshot"): fishing.show_time = 99.0
 	if args.has("--invshot"):
 		inv.save_enabled = false
-		inv.items = {"rod": 1, "boot": 2}
-		inv.held = "rod"
+		inv.items = {"rod": 1, "licence": 1, "rifle": 1, "ammo": 27, "rangefinder": 1, "meat_moose": 186, "boot": 2}
+		inv.held = "rifle"
+		inv.money = 23450
+		inv.xp = {"hunting": 410, "angling": 160}
+		inv.trophies = [{"sp": "moose", "name": "Älg", "score": 9, "label": "9-taggare", "where": "Ekeby"}, {"sp": "roe", "name": "Rådjur", "score": 4, "label": "4-punktare", "where": "Bolmen"}]
+		inv.game = [{"sp": "moose", "name": "Älg", "d": 152, "where": "Ekeby"}, {"sp": "roe", "name": "Rådjur", "d": 214, "where": "Bolmen"}, {"sp": "hare", "name": "Hare", "d": 88, "where": "Ekeby"}]
 		inv.fish = [{"sp": "abborre", "name": "Abborre (perch)", "kg": 0.42, "where": "Åsnen"}, {"sp": "gadda", "name": "Gädda (pike)", "kg": 3.1, "where": "Bolmen"},
 			{"sp": "abborre", "name": "Abborre (perch)", "kg": 0.88, "where": "Möckeln"}, {"sp": "roding", "name": "Röding (Arctic char)", "kg": 1.2, "where": "Kuusijärvi"}]
 		inv.delivered = {"sheep": 7, "cow": 2}
 		inv_ui.open()
+	if args.has("--shopshot") or args.has("--boardshot"):
+		inv.save_enabled = false
+		inv.money = 8000
+		inv.items = {"rod": 1, "meat_roe": 14, "boot": 1}
+		inv.fish = [{"sp": "gadda", "name": "Gädda (pike)", "kg": 3.1, "where": "Bolmen", "sold": false}, {"sp": "abborre", "name": "Abborre (perch)", "kg": 0.6, "where": "Åsnen", "sold": false}]
+		player.x = Jaktbod.SHOP.x; player.z = Jaktbod.SHOP.y + 6.0; player.y = City.ground_y(player.x, player.z); player.yaw = 0.0
+		shop_ui.open(2 if args.has("--boardshot") else 0)
 	if args.has("--rangetest") or args.has("--hunttest") or args.has("--scopeshot") or args.has("--rfshot"):
 		inv.save_enabled = false
 		for id in ["licence", "rifle", "rangefinder", "windmeter"]:
@@ -474,6 +485,20 @@ func _dev_args() -> void:
 					elif r.has("point"): what = "%s at %.0f m (%.2f m low)" % [r.kind, r.dist, (pl.c as Vector3).y - (r.point as Vector3).y]
 					res.append(("dialled %+.1f/%+.1f: " % [gear.elev * 0.1, gear.wind_c * 0.1] if dial else "no dial: ") + what)
 				print("rangetest %d m: %s" % [int(pl.d), " | ".join(res)])
+		if args.has("--scopeshot") or args.has("--rfshot"):
+			player.x = Jaktbod.F.x; player.z = Jaktbod.F.y + 0.5; player.y = City.ground_y(player.x, player.z); player.crouch = true
+			player.eye_h = 1.05
+			cam.position = Vector3(player.x, player.y + 1.05, player.z)
+			var pl: Dictionary = Jaktbod.plates[3]
+			aim_at.call(pl.c + Vector3(0, 1.1, 0), true)
+			if args.has("--rfshot"):
+				inv.hold("rangefinder")
+				gear.set_mode("rangefinder")
+				gear.aiming = true
+				gear._lase()
+			else:
+				gear.zoom = 10.0
+				gear.aiming = true
 		if args.has("--hunttest"):
 			for sp in ["moose", "roe", "boar", "hare"]:
 				var an: Dictionary = wildlife.nearest(sp, Vector3(-500, 0, 800))
@@ -518,6 +543,71 @@ func _dev_args() -> void:
 					var info := wildlife.dress(an)
 					dressed = "dressed %d kg%s" % [info.kg, (", trophy " + info.trophy.label) if not info.trophy.is_empty() else ""]
 				print("hunttest %s: shot %s; state %d after 10 s, ran %.0f m; %s" % [sp, what, st, Vector2(an.pos.x - ap.x, an.pos.z - ap.z).length(), dressed])
+	if args.has("--towershot") or args.has("--towerview"):
+		print("jakttorn: ", Jakttorn.towers.size(), " towers: ", Jakttorn.towers.map(func(t): return t.p))
+		var twi := int(args[args.find("--towershot") + 1]) if args.has("--towershot") else int(args[args.find("--towerview") + 1])
+		var tw: Dictionary = Jakttorn.towers[twi]
+		if args.has("--towerview"):
+			_tower = [twi, "up"]
+			_interact("tower_up", Vector3.ZERO)
+		else:
+			var tf: Vector2 = tw.f
+			var r := Vector2(tf.y, -tf.x)
+			var e: Vector2 = tw.p + tf * 9.0 + r * 7.0
+			var ey := City.ground_y(e.x, e.y) + 2.0
+			free_cam = Transform3D(Basis.looking_at(Vector3(tw.p.x, tw.y + 3.0, tw.p.y) - Vector3(e.x, ey, e.y), Vector3.UP), Vector3(e.x, ey, e.y))
+			player.x = e.x; player.z = e.y
+			hud.visible = false
+	if args.has("--zoo"):
+		# the four species side by side on the mown range lane, broadside
+		wildlife.frozen = true
+		var xs := {"moose": 0.0, "roe": 4.5, "boar": 8.0, "hare": 10.8}
+		for sp in xs:
+			var an: Dictionary = {}
+			for a in wildlife.animals:
+				if a.sp == sp and (an.is_empty() or (a.male and not an.male) or (a.male == an.male and a.pts > an.pts)): an = a
+			if an.is_empty(): continue
+			var q := Vector2(Jaktbod.F.x - 8.0 + xs[sp], Jaktbod.F.y - 60.0)
+			an.pos = Vector3(q.x, City.ground_y(q.x, q.y), q.y)
+			an.yaw = PI * 0.5
+			wildlife._place(an)
+		var cpos := Vector3(Jaktbod.F.x - 2.0, City.ground_y(Jaktbod.F.x, Jaktbod.F.y - 50.0) + 1.3, Jaktbod.F.y - 50.0)
+		free_cam = Transform3D(Basis.looking_at(Vector3(Jaktbod.F.x - 2.0, cpos.y - 0.6, Jaktbod.F.y - 60.0) - cpos, Vector3.UP), cpos)
+		player.x = cpos.x; player.z = cpos.z
+		hud.visible = false
+	if args.has("--mooseshot"):
+		var an: Dictionary = wildlife.nearest(args[args.find("--mooseshot") + 1] if args.size() > args.find("--mooseshot") + 1 and not args[args.find("--mooseshot") + 1].begins_with("--") else "moose", Vector3(-500, 0, 800))
+		if not an.is_empty():
+			var ap: Vector3 = an.pos
+			# from whichever side is most open, a little above the grass
+			var e := Vector2.ZERO
+			var best := INF
+			for k in 12:
+				var side := Vector2(cos(an.yaw + k * TAU / 12.0), -sin(an.yaw + k * TAU / 12.0))
+				var q := Vector2(ap.x, ap.z) + side * 11.0
+				var f: float = World.forest(q.x, q.y) + World.forest((q.x + ap.x) * 0.5, (q.y + ap.z) * 0.5) + (0.3 if k % 6 != 0 else 0.0)
+				if f < best: best = f; e = q
+			var ey := City.ground_y(e.x, e.y) + 2.3
+			free_cam = Transform3D(Basis.looking_at(ap + Vector3(0, 0.5, 0) - Vector3(e.x, ey, e.y), Vector3.UP), Vector3(e.x, ey, e.y))
+			player.x = e.x; player.z = e.y; player.y = City.ground_y(e.x, e.y)
+			wildlife.frozen = true
+			hud.visible = false
+			print("mooseshot ", an.sp, " at ", ap)
+	if args.has("--cabinshot") or args.has("--cabinout"):
+		inv.save_enabled = false
+		inv.cabin = true
+		inv.trophies = [{"sp": "moose", "name": "Älg", "score": 12, "label": "12-taggare", "where": "Ekeby"}, {"sp": "roe", "name": "Rådjur", "score": 6, "label": "6-punktare", "where": "Bolmen"},
+			{"sp": "boar", "name": "Vildsvin", "score": 22.0, "label": "22 cm tusks", "where": "Skåne"}]
+		inv.fish = [{"sp": "gadda", "name": "Gädda (pike)", "kg": 7.4, "where": "Bolmen", "sold": false}]
+		inv.marks = {"moon": true, "lap": "1:21.4", "plate500": true, "welcome": true}
+		inv.delivered = {"sheep": 5}
+		Stuga.refresh(inv)
+		stuga_sign.visible = false
+		if args.has("--cabinshot"):
+			player.x = Stuga.C.x + 1.0; player.z = Stuga.C.y + 2.2; player.y = Stuga.y; player.yaw = 0.0; player.pitch = 0.05
+		else:
+			player.x = Stuga.C.x + 9.0; player.z = Stuga.C.y + 16.0; player.y = City.ground_y(player.x, player.z); player.yaw = 0.5; player.pitch = -0.05
+		cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
 	if args.has("--hyper") and fleet.hyper_car:
 		_enter_car(fleet.hyper_car)
 		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false; driving.cab.lights = 2
@@ -1011,7 +1101,9 @@ func _dev_args() -> void:
 			if w.size() > 6:
 				while tod.current_name() != w[6]: tod.next()
 				tod.step(1.0, true)
-			free_cam = Transform3D(Basis.from_euler(Vector3(float(w[5]), float(w[4]) + PI, 0)), Vector3(float(w[1]), float(w[2]), float(w[3])))
+			# a height written as gN means N metres above the ground there
+			var cy := City.ground_y(float(w[1]), float(w[3])) + float(w[2].substr(1)) if w[2].begins_with("g") else float(w[2])
+			free_cam = Transform3D(Basis.from_euler(Vector3(float(w[5]), float(w[4]) + PI, 0)), Vector3(float(w[1]), cy, float(w[3])))
 			player.x = float(w[1]); player.z = float(w[3]); player.y = City.ground_y(player.x, player.z)
 			grass.fill(free_cam.origin)
 			Flora.set_view(free_cam.origin)
@@ -1385,7 +1477,7 @@ func _inv_changed() -> void:
 
 # ---------- the hunting life ----------
 func _letter() -> void:
-	hud.show_toast("A letter from your great-aunt Signe's lawyer: 8 000 kr, and a note in her hand: \"Go and see Ture at Jakt & Fiske in Ekeby. And buy the cabin by Åsnen if you ever can.\"")
+	hud.show_toast("A letter from your great-aunt Signe's lawyer: 11 000 kr, and a note in her hand: \"Go and see Ture at Jakt & Fiske in Ekeby. And buy the cabin by Åsnen if you ever can.\"")
 
 ## What's here to use with F, on foot: "carcass", "counter", "board", "sign", "bed" or "".
 func _interaction(me: Vector3) -> String:
@@ -1395,6 +1487,8 @@ func _interaction(me: Vector3) -> String:
 	if Jaktbod.board != Vector3.INF and me.distance_to(Jaktbod.board) < 2.2: return "board"
 	if stuga_sign and stuga_sign.visible and me.distance_to(Stuga.sign_p) < 2.6: return "sign"
 	if inv.cabin and Stuga.bed != Vector3.INF and me.distance_to(Stuga.bed) < 1.6: return "bed"
+	_tower = Jakttorn.near(me)
+	if not _tower.is_empty(): return "tower_" + _tower[1]
 	return ""
 
 func _interact(what: String, me: Vector3) -> void:
@@ -1424,6 +1518,18 @@ func _interact(what: String, me: Vector3) -> void:
 				inv.save()
 				stuga_sign.visible = false
 				hud.show_toast("Signed! The cabin by Åsnen is yours. The key's under the mat. The bed's made, and there's a whole wall waiting for trophies.")
+		"tower_up", "tower_down":
+			var tw: Dictionary = Jakttorn.towers[_tower[0]]
+			var tf: Vector2 = tw.f
+			if what == "tower_up":
+				player.x = tw.p.x - tf.x * 0.2; player.z = tw.p.y - tf.y * 0.2; player.y = tw.py
+				player.yaw = atan2(-tf.x, -tf.y); player.pitch = -0.05
+				player.vx = 0.0; player.vy = 0.0; player.vz = 0.0; player.ground = true
+				hud.show_toast("Up in the tower, four metres above the grass. Your scent goes over their heads up here; keep still and watch the field.")
+			else:
+				var ft: Vector3 = tw.foot
+				player.x = ft.x; player.z = ft.z; player.y = City.ground_y(ft.x, ft.z)
+				player.vx = 0.0; player.vy = 0.0; player.vz = 0.0; player.ground = true
 		"bed":
 			while tod.current_name() != "Day": tod.next()
 			tod.step(0.0, true)
@@ -1570,6 +1676,7 @@ var shop_ui: ShopUI
 var scope_ui: ScopeOverlay
 var stuga_sign: Node3D
 var _moon_marked := false
+var _tower: Array = []
 var _carcass := {}
 var rocket: Rocket
 var space: Space
@@ -1713,7 +1820,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json"]:
+	for f in ["scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -1802,6 +1909,7 @@ func _process(delta: float) -> void:
 		if driving != null or flying: noise = 300.0
 		elif player.speed() > 6.0: noise = 140.0
 		elif player.speed() > 0.6: noise = 18.0 if player.crouch else 50.0
+		wildlife.elevated = driving == null and not flying and Jakttorn.up(Vector3(player.x, player.y, player.z))
 		wildlife.update(dt, Vector3(player.x, player.y, player.z) if driving == null and not flying else cam.global_position, noise, player.speed(), player.crouch)
 		Wind.tick(dt)
 		Jaktbod.animate(dt)
@@ -1856,6 +1964,8 @@ func _update_hint() -> void:
 			"board": t = "F: the noticeboard (jobs)"
 			"sign": t = "F: buy the cabin, %s kr (you have %s)" % [ShopUI._kr(Stuga.PRICE), ShopUI._kr(inv.money)]
 			"bed": t = "F: sleep till morning"
+			"tower_up": t = "F: climb the hunting tower"
+			"tower_down": t = "F: climb down"
 	elif gear.mode == "rifle":
 		t = "Right mouse: scope (wheel: power) · left: fire · C crouch · Shift hold breath · ↑↓ elevation, ←→ windage (0 zero) · R reload · %d+%d" % [gear.mag, inv.count("ammo")]
 	elif gear.mode == "rangefinder":
@@ -1944,6 +2054,10 @@ func _feed_menu() -> void:
 	if fleet.hyper_car: mk.append([Vector2(fleet.hyper_car.x, fleet.hyper_car.z), Color("f28a12"), "Vind RS", true])
 	if fleet.rally_car: mk.append([Vector2(fleet.rally_car.x, fleet.rally_car.z), Color("2a5ad8"), "Ulv R4", true])
 	if Racetrack.ready: mk.append([Racetrack.C, Color("d0201a"), "Skåneringen", true])
+	# the hunting life: the shop and its range, your cabin (or the one for sale), the towers
+	mk.append([Jaktbod.SHOP, Color("3a9a4a"), "Jakt & Fiske", true])
+	mk.append([Stuga.C, Color("3a9a4a"), "Stugan" if inv.cabin else "Stuga till salu", true])
+	for tw in Jakttorn.towers: mk.append([tw.p, Color("3a9a4a"), "", false])
 	var tp: Vector2 = train.points()[0]
 	mk.append([tp, Color("e8742a"), "Train", true])
 	for car in fleet.cars:

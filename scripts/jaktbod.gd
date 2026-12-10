@@ -168,6 +168,13 @@ static func _range(S, A, col: CityCollision) -> void:
 		A.P.box(bd.x - 0.5, gy + 1.2, bd.z, bd.x + 0.5, gy + 1.7, bd.z + 0.04, City.col(0xf2efe6))
 		A._label("%d" % int(d), Vector3(bd.x, gy + 1.45, bd.z + 0.06), 0.35, Color(0.1, 0.1, 0.1), 0.0, 0)
 		plates.append({"d": d, "c": pivot.position + Vector3(0, -0.3 - r, 0), "r": r, "node": pivot, "swing": 0.0, "vel": 0.0})
+	# the backstop (kulfång): a high bank of earth across the lane's end, behind the 500 m plate
+	var bq := Vector2(F.x, F.y - LANE)
+	var by: float = S.terrain(bq.x, bq.y)
+	for k in 6:
+		var w := 30.0 - k * 3.5
+		A.P.box(bq.x - w, by - 1.0, bq.y - 8.0 + k * 0.6, bq.x + w, by + 2.0 + k * 1.6, bq.y - 2.0 - k * 0.6, City.col(0x5e5a3c).lightened(k * 0.02))
+	col.add_box(bq.x - 30, bq.y - 8, bq.x + 30, bq.y - 2, by - 1, by + 11.6)
 	# the moose silhouette at 150 m, broadside, its vitals ringed
 	var mq := Vector2(F.x + 10.0, F.y - 150.0)
 	var my: float = S.terrain(mq.x, mq.y)

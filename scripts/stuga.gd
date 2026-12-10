@@ -23,6 +23,7 @@ static var bed := Vector3.INF
 static var sign_p := Vector3.INF
 static var door := Vector3.INF
 static var lamp: OmniLight3D
+static var path_z := Vector2.ZERO       # the stone path down to the jetty: from z, to z (at x C.x + 2.5)
 
 static func level(S) -> void:
 	var l: Dictionary = S.lake_at(C.x, C.y + 40.0)
@@ -39,6 +40,10 @@ static func level(S) -> void:
 			var n: int = j * (S.NXC + 1) + i
 			H[n] = lerpf(h0, H[n], smoothstep(0.0, 22.0, d))
 	S.H = H
+
+## On the stone path from the porch down to the jetty (the grass is trodden flat there).
+static func on_path(x: float, z: float) -> bool:
+	return absf(x - C.x - 2.5) < 1.0 and z > path_z.x and z < path_z.y
 
 static func inside(x: float, z: float, m := 0.0) -> bool:
 	return absf(x - C.x) < W * 0.5 + m and absf(z - C.y) < D * 0.5 + m
@@ -143,20 +148,37 @@ static func build(S) -> void:
 	# the jetty out into the lake, with a rowing boat
 	var l: Dictionary = S.lake_at(C.x, C.y + 40.0)
 	if not l.is_empty():
-		var j0 := Vector2(C.x + 2.5, z1 + 3.0)
-		var jl := 4.0
-		while S.lake_at(j0.x, j0.y + jl).is_empty() and jl < 40.0: jl += 1.0
-		jl += 8.0
+		# the cabin sits up on the rise; a path of flat stones goes down the slope to where the
+		# ground meets the water, and the jetty runs out from there
 		var jy: float = l.level + 0.45
-		A.P.box(j0.x - 0.8, jy - 0.12, j0.y, j0.x + 0.8, jy, j0.y + jl, City.col(0x8a6a44))
-		for k in int(jl / 2.5):
+		var px := C.x + 2.5
+		var pz := z1 + 2.6
+		while S.terrain(px, pz) > jy + 0.1 and pz < z1 + 60.0: pz += 0.5
+		path_z = Vector2(z1 + 2.4, pz)
+		var stone := City.col(0x8a8680)
+		var zz := z1 + 2.8
+		var k := 0
+		while zz < pz - 0.4:
+			var gy: float = S.terrain(px, zz)
+			var wob := 0.18 * sin(k * 2.3)
+			A.P.box(px - 0.55 + wob, gy - 0.25, zz - 0.35, px + 0.55 + wob, gy + 0.07, zz + 0.35, stone.lerp(City.col(0x6e6a64), 0.5 + 0.5 * sin(k * 1.7)))
+			zz += 0.95
+			k += 1
+		var jl := 4.0
+		while S.lake_at(px, pz + jl).is_empty() and jl < 40.0: jl += 1.0
+		jl += 9.0
+		A.P.box(px - 0.8, jy - 0.12, pz, px + 0.8, jy, pz + jl, City.col(0x8a6a44))
+		for kk in int(jl / 2.5) + 1:
 			for sx in [-0.75, 0.75]:
-				A.P.box(j0.x + sx - 0.06, l.level - 1.5, j0.y + k * 2.5 - 0.06, j0.x + sx + 0.06, jy, j0.y + k * 2.5 + 0.06, City.col(0x5a4a34))
-		S.decks.append([j0.x - 0.8, j0.y, j0.x + 0.8, j0.y + jl, jy])
+				A.P.box(px + sx - 0.06, l.level - 1.5, pz + kk * 2.5 - 0.06, px + sx + 0.06, jy, pz + kk * 2.5 + 0.06, City.col(0x5a4a34))
+		# a bench at the end, for watching the float
+		A.P.box(px - 0.7, jy, pz + jl - 1.2, px + 0.7, jy + 0.45, pz + jl - 0.8, City.col(0x7a5a3a))
+		S.decks.append([px - 0.8, pz, px + 0.8, pz + jl, jy])
 		var hull := Boat.hull_mesh(3.6, 1.3, 0.55, City.hexc(0x3a6a8a), City.hexc(0x2a4a6a), City.hexc(0x8a6a4a))
 		var bm := MeshInstance3D.new()
 		bm.mesh = hull
-		bm.position = Vector3(j0.x + 2.0, l.level + 0.05, j0.y + jl - 3.0)
+		bm.position = Vector3(px + 2.0, l.level + 0.05, pz + jl - 3.5)
+		bm.rotation.y = 0.08
 		A.cur.add_child(bm)
 	# the sign by the path: for sale (main hides it once it's yours)
 	sign_p = Vector3(C.x + 6.5, S.terrain(C.x + 6.5, z1 + 3.0), z1 + 3.0)
@@ -208,47 +230,57 @@ static func refresh(inv: Inventory) -> void:
 	var bone := StandardMaterial3D.new()
 	bone.vertex_color_use_as_albedo = true
 	var empty := true
-	# the moose: its antlers on a shield in the middle, high
+	var skull := StandardMaterial3D.new()
+	skull.albedo_color = Color(0.86, 0.8, 0.68)
+	# the moose: its antlers on a shield in the middle, high, tipped forward so the palms face
+	# the room
 	var mt := inv.best_trophy("moose")
 	if not mt.is_empty():
 		empty = false
-		_shield(wall, Vector3(0, 1.85, 0), Vector2(0.6, 0.8), wood)
+		var mp := Vector3(0, 2.02, 0)
+		_shield(wall, mp, Vector2(0.34, 0.24), wood)
+		_box(wall, Vector3(0.24, 0.16, 0.12), mp + Vector3(0, -0.02, 0.1), skull)
 		var a := MeshInstance3D.new()
 		a.mesh = Wildlife.antler_mesh("moose", int(mt.score))
 		a.material_override = bone
-		a.position = Vector3(0, 1.85 - 2.2 * 0.9, 0.15 - 1.25 * 0.9)
-		a.scale = Vector3.ONE * 0.9
+		a.transform = Transform3D(Basis(Vector3.RIGHT, 1.15).scaled(Vector3.ONE * 0.95), mp + Vector3(0, 0.02, 0.12)) * Transform3D(Basis(), -Vector3(0, 2.1, 1.3))
 		wall.add_child(a)
-		_tag(wall, Vector3(0, 1.35, 0.06), "Älg · %s · %s" % [mt.label, mt.get("where", "")])
+		_tag(wall, mp + Vector3(0, -0.34, 0.06), "Älg · %s · %s" % [mt.label, mt.get("where", "")])
 	var rt := inv.best_trophy("roe")
 	if not rt.is_empty():
 		empty = false
-		_shield(wall, Vector3(-2.4, 1.75, 0), Vector2(0.3, 0.4), wood)
+		var rp := Vector3(-2.4, 1.85, 0)
+		_shield(wall, rp, Vector2(0.2, 0.26), wood)
+		_box(wall, Vector3(0.1, 0.08, 0.08), rp + Vector3(0, 0.02, 0.07), skull)
 		var a2 := MeshInstance3D.new()
 		a2.mesh = Wildlife.antler_mesh("roe", int(rt.score))
 		a2.material_override = bone
-		a2.position = Vector3(-2.4, 1.75 - 1.1 * 1.4, 0.1 - 0.56 * 1.4)
-		a2.scale = Vector3.ONE * 1.4
+		a2.transform = Transform3D(Basis(Vector3.RIGHT, 0.35).scaled(Vector3.ONE * 1.5), rp + Vector3(0, 0.05, 0.08)) * Transform3D(Basis(), -Vector3(0, 1.08, 0.58))
 		wall.add_child(a2)
-		_tag(wall, Vector3(-2.4, 1.45, 0.06), "Rådjur · %s" % rt.label)
+		_tag(wall, rp + Vector3(0, -0.36, 0.06), "Rådjur · %s · %s" % [rt.label, rt.get("where", "")])
 	var bt := inv.best_trophy("boar")
 	if not bt.is_empty():
 		empty = false
-		_shield(wall, Vector3(2.4, 1.75, 0), Vector2(0.32, 0.4), wood)
+		_shield(wall, Vector3(2.4, 1.85, 0), Vector2(0.28, 0.3), wood)
 		# the head: a bristly wedge with its tusks
 		var head := Node3D.new()
-		head.position = Vector3(2.4, 1.75, 0.08)
+		head.position = Vector3(2.4, 1.85, 0.08)
 		wall.add_child(head)
 		var hm := StandardMaterial3D.new()
 		hm.albedo_color = Color(0.18, 0.15, 0.13)
 		_box(head, Vector3(0.36, 0.34, 0.3), Vector3(0, 0, 0.12), hm)
 		_box(head, Vector3(0.18, 0.18, 0.3), Vector3(0, -0.06, 0.38), hm)
+		var snout := StandardMaterial3D.new()
+		snout.albedo_color = Color(0.42, 0.32, 0.3)
+		_box(head, Vector3(0.16, 0.13, 0.02), Vector3(0, -0.07, 0.535), snout)
+		for ex in [-1.0, 1.0]:
+			_box(head, Vector3(0.08, 0.12, 0.04), Vector3(ex * 0.16, 0.2, 0.06), hm, Vector3(0, 0, ex * -0.4))
 		var tm := StandardMaterial3D.new()
 		tm.albedo_color = Color(0.95, 0.92, 0.82)
 		var tl: float = float(bt.score) / 100.0
 		for sx in [-1.0, 1.0]:
 			_box(head, Vector3(0.025, tl * 0.6, 0.025), Vector3(sx * 0.1, 0.0, 0.48), tm, Vector3(0.6, 0, sx * 0.4))
-		_tag(wall, Vector3(2.4, 1.45, 0.06), "Vildsvin · %s" % bt.label)
+		_tag(wall, Vector3(2.4, 1.49, 0.06), "Vildsvin · %s · %s" % [bt.label, bt.get("where", "")])
 	# the heaviest fish on its board
 	var hf := inv.heaviest_fish()
 	if not hf.is_empty() and Fishing.FISH.has("lake"):
@@ -258,7 +290,7 @@ static func refresh(inv: Inventory) -> void:
 			for e in Fishing.FISH[kind]:
 				if e[0] == hf.sp: spec = {"sp": e[0], "kg": float(hf.kg), "back": e[5], "belly": e[6], "bars": e[7]}
 		if not spec.is_empty():
-			_box(wall, Vector3(1.4, 0.36, 0.04), Vector3(0, 0.62 + 0.55, 0.02), wood)
+			_box(wall, Vector3(1.4, 0.34, 0.04), Vector3(0, 1.42, 0.02), wood)
 			var fm := MeshInstance3D.new()
 			fm.mesh = Fishing.fish_mesh(spec)
 			var fmat := StandardMaterial3D.new()
@@ -268,11 +300,13 @@ static func refresh(inv: Inventory) -> void:
 			fm.material_override = fmat
 			var L: float = 0.18 + 0.32 * pow(float(hf.kg), 1.0 / 3.0)
 			fm.scale = Vector3.ONE * minf(1.0, 1.25 / L)
-			fm.position = Vector3(0, 1.17, 0.1)
+			fm.position = Vector3(0, 1.42, 0.1)
 			wall.add_child(fm)
-			_tag(wall, Vector3(0, 0.95 + 0.06, 0.06), "%s · %.2f kg · %s" % [hf.name, hf.kg, hf.get("where", "")])
-	# the shelf: souvenirs
-	var sx := -3.2
+			_tag(wall, Vector3(0, 1.2, 0.06), "%s · %.2f kg · %s" % [hf.name, hf.kg, hf.get("where", "")])
+	# the shelf: souvenirs, either side of the fish
+	var spots := [-3.1, -1.6, 1.6, 3.1]
+	var si := 0
+	var sx: float = spots[0]
 	if inv.marks.has("moon"):
 		var rock := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -285,7 +319,8 @@ static func refresh(inv: Inventory) -> void:
 		rock.position = Vector3(sx, 1.06, 0.12)
 		wall.add_child(rock)
 		_tag(wall, Vector3(sx, 0.9, 0.24), "Månsten · Månbas Ett")
-		sx += 1.3
+		si += 1
+		sx = spots[mini(si, spots.size() - 1)]
 	if inv.marks.has("lap"):
 		var gold := StandardMaterial3D.new()
 		gold.albedo_color = Color(0.95, 0.75, 0.25)
@@ -300,7 +335,8 @@ static func refresh(inv: Inventory) -> void:
 		cup.position = Vector3(sx, 1.13, 0.12)
 		wall.add_child(cup)
 		_tag(wall, Vector3(sx, 0.9, 0.24), "Skåneringen · %s" % str(inv.marks.lap))
-		sx += 1.3
+		si += 1
+		sx = spots[mini(si, spots.size() - 1)]
 	if inv.marks.has("plate500"):
 		var steel := StandardMaterial3D.new()
 		steel.albedo_color = Color(0.92, 0.92, 0.9)
@@ -316,7 +352,8 @@ static func refresh(inv: Inventory) -> void:
 			dent.position = Vector3(sx - 0.05 + k * 0.045, 1.13 + (k % 2) * 0.04 - 0.02, 0.065)
 			wall.add_child(dent)
 		_tag(wall, Vector3(sx, 0.9, 0.24), "500 m-plåten")
-		sx += 1.3
+		si += 1
+		sx = spots[mini(si, spots.size() - 1)]
 	if inv.delivered.size() > 0:
 		# a framed photo: night sky, a dark hangar, a glowing disc over it, blurred
 		_box(wall, Vector3(0.42, 0.32, 0.03), Vector3(sx, 1.18, 0.03), wood, Vector3(-0.08, 0, 0))
@@ -329,7 +366,8 @@ static func refresh(inv: Inventory) -> void:
 		_box(wall, Vector3(0.12, 0.025, 0.005), Vector3(sx + 0.04, 1.24, 0.058), gl, Vector3(-0.08, 0, 0.15))
 		_box(wall, Vector3(0.22, 0.06, 0.005), Vector3(sx - 0.03, 1.1, 0.058), ph.duplicate(), Vector3(-0.08, 0, 0))
 		_tag(wall, Vector3(sx, 0.9, 0.24), "?")
-		sx += 1.3
+		si += 1
+		sx = spots[mini(si, spots.size() - 1)]
 	if empty:
 		_tag(wall, Vector3(0, 1.6, 0.06), "Plenty of room for trophies here.")
 
@@ -350,8 +388,8 @@ static func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material, rot :
 static func _tag(parent: Node3D, p: Vector3, text: String) -> void:
 	var l := Label3D.new()
 	l.text = text
-	l.font_size = 40
-	l.pixel_size = 0.0015
+	l.font_size = 44
+	l.pixel_size = 0.0017
 	l.modulate = Color(0.95, 0.9, 0.75)
 	l.outline_size = 6
 	l.outline_modulate = Color(0.15, 0.1, 0.06)
