@@ -17,7 +17,7 @@ uniform vec3 cam_ground;        // the surface under the camera (chart)
 uniform vec3 cam_up;
 uniform vec3 cam_east;
 uniform vec2 wave_off;
-uniform vec4 shallow[8];        // true centre xyz, radius
+uniform vec4 shallow[12];        // true centre xyz, radius
 
 const float SEA = -1.6;
 
@@ -101,7 +101,7 @@ void fragment() {
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	vec3 col = albedo * (0.45 + 0.3 * facing) * (0.92 + 0.16 * h0);
 	// turquoise over the islands' shallows
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 12; i++) {
 		if (shallow[i].w <= 0.0) continue;
 		float d = length(tpos - shallow[i].xyz);
 		float k = 1.0 - smoothstep(shallow[i].w * 0.62, shallow[i].w, d);

@@ -28,6 +28,7 @@ func build() -> void:
 	# (where the sun stands overhead at home's midday: the tropics)
 	_palm(Planet.pose(Planet.D0 + 54000.0, 0.66))
 	_antipode(Planet.pose(2.0 * Planet.D0 + PI * RR, 0.0))
+	_australia()
 
 func place(X: Transform3D) -> void:
 	for isl in list:
@@ -147,6 +148,7 @@ const HELLO := {
 	"Vrakskär": "Vrakskär: bare granite out in the open sea, a beacon, and the M/S Aldebaran broken on the rocks. Whoever she was, she was a long way from anywhere.",
 	"Vulkanön": "Vulkanön: half a kilometre of smoking cone. There's lava glowing in the crater, and running down the south-east side. Jungle at its foot.",
 	"Palmön": "Palmön: white sand, turquoise water, palms, and right under the midday sun. Someone's left a bar on the beach and a hammock strung between two palms.",
+	"Australia": "Australia: a whole continent, red in the middle. Alice Springs and Uluru in the Red Centre, Sydney on its harbour in the south-east, Perth, Darwin, Cairns; highways between them; the Great Barrier Reef off the north-east coast.",
 	"Antipoden": "Antipoden: the exact opposite side of the world from home. An ice sheet, icebergs, and a research station with its flag still flying. Nobody answers.",
 }
 
@@ -359,6 +361,26 @@ func _palm_tree(parent: Node3D, base: Vector3, h: float, yaw: float, lean: float
 		t.add_child(f)
 	for k in 3:
 		_cyl(t, 0.16, 0.16, 0.3, p + Vector3(cos(k * 2.1) * 0.25, -0.35, sin(k * 2.1) * 0.25), _mat(Color(0.35, 0.25, 0.12)))   # coconuts
+
+# ---------- Australia ----------
+var continent: Continent
+
+func _australia() -> void:
+	# out past Palmön, its north coast facing home across the tropics: x east, z south
+	var rho := 125000.0
+	var phi := 0.86
+	var a: Array = Planet.at(rho, phi)
+	var n: Vector3 = a[1]
+	var ur := ((Planet.at(rho + 10.0, phi)[0] as Vector3) - (a[0] as Vector3)).normalized()
+	ur = (ur - n * ur.dot(n)).normalized()
+	var pose := Transform3D(Basis(n.cross(ur), n, ur).orthonormalized(), a[0])
+	var t0 := Time.get_ticks_msec()
+	continent = Continent.new()
+	continent.name = "Australia"
+	add_child(continent)
+	continent.setup(pose)
+	print("  australia %d ms" % (Time.get_ticks_msec() - t0))
+	list.append({"name": "Australia", "pose": pose, "size": 34000.0, "shallow": 0.0, "height": continent.height, "node": continent, "hello": HELLO["Australia"], "place": continent.place, "local": continent.local})
 
 # ---------- Antipoden ----------
 func _antipode(pose: Transform3D) -> void:

@@ -617,6 +617,7 @@ home you are. Fast travel brings you straight home.
   shallows, palms, a beach bar, a hammock, a jetty.
 - **Antipoden**, on the exact opposite side of the world: an ice sheet with icebergs, and a
   research station nobody answers at.
+- **Australia**, 120 km out past Palmön: a whole continent (below).
 
 Land on them (the alien craft is easiest: G to settle), get out and walk about.
 
@@ -634,6 +635,43 @@ the islands and the sun with it, so coordinates near the camera stay small and n
 however far round the world you go. The ocean is a fine disc of rings round the camera whose
 vertices the shader lays onto the true curved surface (ocean.gdshader). While you're away the map's
 own systems (traffic, people, trains, animals, grass) sleep.
+
+## Australia
+
+Out past Palmön, its north coast facing home across the tropics, lies a continent: Australia, more
+or less. Heights are real, distances are squeezed (a degree is 1.2 km, so Perth to Sydney is about
+50 km), and it's thinly settled, as the real one is away from the coasts.
+
+- **The Red Centre**: red sand and spinifex, flat to the horizon. **Uluru** stands straight out of
+  it, sheer-walled and streaked where the rain runs down; **Kata Tjuta**'s domes huddle to the
+  west; **Yulara** resort and its airstrip to the north.
+- **Alice Springs** among the long ridges of the **MacDonnell Ranges**: low buildings with
+  verandas, the dry sand bed of the Todd River lined with ghost gums, an airstrip south of town.
+- **Sydney** on its harbour: towers, Sydney Tower, the **Harbour Bridge** (a steel arch, granite
+  pylons, the deck hung from it), the **Opera House**'s white shells on the point, suburbs of red
+  roofs on the hills, the Blue Mountains behind.
+- **Perth**, **Darwin** and **Cairns** on the coasts; **Coober Pedy** among its mullock heaps;
+  roadhouses at **Katherine**, **Tennant Creek**, **Erldunda** and **Port Augusta** (fuel, a road
+  train parked out the back, a windmill).
+- **Kati Thanda–Lake Eyre**'s white salt, the **Simpson Desert**'s red dunes, the **Flinders
+  Ranges**, the **Kimberley** plateau, the **Great Dividing Range** down the green east coast,
+  **Tasmania**, and the **Great Barrier Reef**'s turquoise shallows offshore.
+- The **Stuart**, **Bruce**, **Hume**, **Eyre**, **Barkly** and **Lasseter** highways join it up.
+  **Road trains** (a prime mover and three trailers) run them, keeping left, and **kangaroos**
+  graze in mobs and bound off when you come close.
+
+Get there by air (the VX-1 does it in four minutes, the alien craft's warp faster), or by fast
+travel: the pause menu has Alice Springs, Uluru and Sydney, and puts the alien craft down beside
+you so you can get about once you're there. The signs give the town or region and the state;
+near the continent the radar shows the nearest towns; the planet map draws its coast.
+
+How it works (continent.gd): the land is cut into 2 km chunks, each built on a worker thread at
+three levels of detail (250, 62.5 and 20 m between points) as you come near, with skirts to hide
+the seams; every point is laid onto the planet's true curved surface, so the continent bends away
+over the horizon. Trees and scrub are scattered per chunk in tiles that are culled by distance on
+their own. Height, colour and names come from the same functions (the coast is a signed distance
+from an outline polygon, with noise, harbours cut in, and towns and airstrips levelled), which the
+ground under your feet also uses.
 
 The Moon and the old space globe are parked for now (moon_land.gd and space.gd are still in the
 tree); the rävjakt story stops at Fyrskär until the Moon comes back.
@@ -1053,6 +1091,7 @@ scripts/foxhunt.gd      the transmitters, their keying, where they are, and the 
 scripts/note_ui.gd      letters and logbook pages, on paper
 scripts/planet.gd       the planet: its shape, the moving chart, the ocean, the sky as you climb, the map out at sea
 scripts/islands.gd      the islands round the world
+scripts/continent.gd    Australia: streamed terrain, towns, highways, road trains, kangaroos
 shaders/ocean.gdshader  the planet's ocean, laid onto the curved surface
 scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
@@ -1102,6 +1141,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
+`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--groundbench` times a ground lookup at home, at sea and on the continent.
 `--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.

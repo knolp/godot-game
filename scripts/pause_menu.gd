@@ -8,6 +8,7 @@ extends CanvasLayer
 signal resumed
 signal settings_changed(s: Dictionary)
 signal travel(to: Vector2)
+signal travel_far(name: String)
 signal waypoint_set(at: Variant)
 
 const CFG := "user://settings.cfg"
@@ -103,7 +104,26 @@ class WorldMap extends Control:
 			var o := c + (Vector2(City.WORLD_X0, City.WORLD_Z0) - Planet.C) * k
 			draw_texture_rect(tex, Rect2(o, hs), false)
 		draw_string(font, c + Vector2(10, 18), "Home", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.9))
+		# continents: their coastlines
+		for sh in planet_info.get("shapes", []):
+			var mid := Vector2.ZERO
+			var nn := 0
+			for poly in sh[1]:
+				var pts := PackedVector2Array()
+				for w in poly:
+					pts.append(c + w * k)
+				if pts.size() >= 3:
+					draw_colored_polygon(pts, Color("c9824a"))
+					pts.append(pts[0])
+					draw_polyline(pts, Color("f6e7b0"), 1.0, true)
+				if nn == 0:
+					for q in pts: mid += q
+					mid /= pts.size()
+				nn += 1
+			var tw := font.get_string_size(sh[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			draw_string(font, mid - Vector2(tw * 0.5, -5), sh[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("1a1208"))
 		for isl in planet_info.get("islands", []):
+			if isl[1] < 0.0: continue
 			if isl[1] > full * 0.97:
 				# exactly opposite home: that's the whole rim of this map
 				draw_arc(c, rad, 0, TAU, 128, Color("f6c21c"), 2.0, true)
@@ -308,6 +328,12 @@ func _map_page() -> Control:
 			["Visby, Gotland", Vector2(2150, 2050)], ["Visby airstrip", Vector2(2195, 2400)]]:
 		var to: Vector2 = d[1]
 		_travel_box.add_child(_button(d[0], func(): _travel(to)))
+	for nm in ["Alice Springs", "Uluru", "Sydney"]:
+		var n2: String = nm
+		_travel_box.add_child(_button("Australia: " + n2 + " (with the alien craft)", func():
+			if on_foot:
+				travel_far.emit(n2)
+				resume()))
 	var wb := _button("Travel to waypoint", func(): if world_map.waypoint != null: _travel(world_map.waypoint))
 	_travel_box.add_child(wb)
 	side.add_child(_spacer(10))

@@ -265,6 +265,7 @@ func _ready() -> void:
 	menu.map_tex = hud.map.tex
 	menu.settings_changed.connect(_apply_settings)
 	menu.travel.connect(_fast_travel)
+	menu.travel_far.connect(_travel_far)
 	menu.waypoint_set.connect(func(w): waypoint = w)
 	menu.resumed.connect(func(): hud.visible = true)
 	# the planet: the ocean all the way round, the islands, the sky as you climb; the map is
@@ -909,6 +910,60 @@ func _dev_args() -> void:
 			t += 1.0 / 30.0
 			if int(t * 30) % 450 == 0: log += " %ds %.1f km alt %.0f v %.0f far %s;" % [int(t), Planet.where(p3).x / 1000.0, jet.altitude(), jet.vel.length(), Planet.far]
 		print("jetout:", log, " last chart move %.1f ms" % planet._cost)
+	if args.has("--ausshot"):
+		# a camera over Australia: --ausshot lon lat alt yaw pitch (yaw 0 looks north)
+		var k := args.find("--ausshot")
+		var ct: Continent = planet.islands.continent
+		var q := Continent.ll(float(args[k + 1]), float(args[k + 2]))
+		_aus_cam(float(args[k + 1]), float(args[k + 2]), float(args[k + 3]), float(args[k + 4]), float(args[k + 5]))
+		if args.has("--austruck"):
+			# bring a road train along the Stuart Highway to just in front of the camera
+			var best := 0.0
+			var bd := INF
+			var L: float = ct.road_len[0][ct.road_len[0].size() - 1]
+			var s2 := 0.0
+			while s2 < L:
+				var dd: float = (ct._along(0, s2)[0] as Vector2).distance_to(q)
+				if dd < bd: bd = dd; best = s2
+				s2 += 20.0
+			ct.trucks[0].road = 0
+			ct.trucks[0].s = best - 60.0
+			ct.trucks[0].dir = 1.0
+			ct.trucks[0].v = 0.0
+		hud.visible = args.has("--hudon")
+	if args.has("--austravel"):
+		_travel_far(args[args.find("--austravel") + 1])
+		var ct: Continent = planet.islands.continent
+		var lh3 := ct.local(Planet.to_true(Vector3(player.x, player.y, player.z)))
+		var lh := Vector3(lh3.x, 0, lh3.y)
+		print("austravel: far %s, player (%.1f, %.1f, %.1f) ground %.1f, alien %s ground %.1f, place %s" % [Planet.far, player.x, player.y, player.z,
+			City.ground_y(player.x, player.z), alien.global_position, City.ground_y(alien.global_position.x, alien.global_position.z), ct.place(lh.x, lh.z)])
+		if args.has("--ausprobe"):
+			for tw in ct.towns: print("ausprobe town %s at %s r %.0f h %.1f inland %.0f natural %.1f" % [tw[0], tw[1], tw[2], tw[4], ct.inland(tw[1].x, tw[1].y), ct._natural(tw[1].x, tw[1].y)])
+			var sc: Vector2 = ct.towns[0][1]
+			for zz in range(-400, 800, 100):
+				print("ausprobe syd z %d: inland %.0f sdf %.0f h %.1f" % [zz, ct.inland(sc.x, sc.y + zz), ct._sdf(sc.x, sc.y + zz), ct.height(sc.x, sc.y + zz)])
+			var q := ct.arrive("Sydney")
+			print("ausprobe sydney arrive ", q, " h ", ct.height(q.x, q.y), " inland ", ct.inland(q.x, q.y))
+		if args.has("--auswalk"):
+			var y0 := player.y
+			for f in 300:
+				player.x += 0.1; player.z -= 0.05
+				var gy := City.ground_y(player.x, player.z)
+				if f % 60 == 0: print("auswalk %d: ground %.2f" % [f, gy])
+			print("auswalk: walked 30 m, ground from %.1f to %.1f" % [y0, City.ground_y(player.x, player.z)])
+	if args.has("--groundbench"):
+		# how long a ground lookup costs: at home, out at sea, on the continent
+		var ct: Continent = planet.islands.continent
+		for wh in [["home", Vector3(100, 0, 100)], ["sea", Planet.at(60000.0, 2.0)[0]], ["australia", ct.pose * ct._lay(0.0, 0.0, 0.0)]]:
+			var T: Vector3 = wh[1]
+			planet.go_home()
+			player.x = T.x; player.y = T.y; player.z = T.z
+			planet.update(0.0, T, cam)
+			var t0 := Time.get_ticks_usec()
+			for gi in 1000: City.ground_y(player.x + gi * 0.37, player.z - gi * 0.21)
+			printerr("groundbench %s: %.1f us per lookup (far %s)" % [wh[0], (Time.get_ticks_usec() - t0) / 1000.0, Planet.far])
+		get_tree().quit()
 	if args.has("--planettest"):
 		# round the world in the alien craft's warp: out east from the map, all the way round,
 		# home again from the west; the chart's moves, the islands' ground, the sun
@@ -1321,6 +1376,27 @@ func _dev_args() -> void:
 	if vk >= 0:
 		City.set_view(float(args[vk + 1]))
 		await get_tree().create_timer(0.5).timeout
+	if planet and planet.islands.continent and Planet.far:
+		var t0 := Time.get_ticks_msec()
+		await _aus_settle()
+		print("continent settled in %d ms" % (Time.get_ticks_msec() - t0))
+		if args.has("--ausdbg"): planet.islands.continent.debug()
+	var ak := args.find("--ausshots")
+	if ak >= 0:
+		# several cameras in one run, one per line: lon lat alt yaw pitch name
+		hud.visible = false
+		for line in FileAccess.get_file_as_string(args[ak + 1]).split("\n", false):
+			var w := line.split(" ", false)
+			if w.size() < 6 or line.begins_with("#"): continue
+			_aus_cam(float(w[0]), float(w[1]), float(w[2]), float(w[3]), float(w[4]))
+			for f in 3: await get_tree().process_frame
+			await _aus_settle()
+			var im := get_viewport().get_texture().get_image()
+			if im:
+				im.save_png(path.get_base_dir().path_join(w[5] + ".png"))
+				print("saved ", w[5])
+		get_tree().quit()
+		return
 	if args.has("--stats"):
 		var vp := get_viewport().get_viewport_rid()
 		var t0 := Time.get_ticks_usec()
@@ -1694,10 +1770,15 @@ func _planet_info() -> Dictionary:
 	var dir := Vector2(cos(w.y), sin(w.y)) * dr + Vector2(-sin(w.y), cos(w.y)) * dp
 	var isl := []
 	for i in planet.islands.list:
+		if i.has("place"): continue      # a continent: drawn by its coast instead
 		var o: Vector3 = (i.pose as Transform3D).origin
 		var s := Planet.surface(o)
 		isl.append([i.name, s[2], s[3]])
-	return {"me": w, "dir": dir.normalized() if dir.length() > 0.01 else Vector2(0, -1), "islands": isl, "true": t}
+	if _aus_shape.is_empty() and planet.islands.continent: _aus_shape = planet.islands.continent.outline_map()
+	return {"me": w, "dir": dir.normalized() if dir.length() > 0.01 else Vector2(0, -1), "islands": isl, "true": t,
+		"shapes": [["Australia", _aus_shape]] if not _aus_shape.is_empty() else []}
+
+var _aus_shape: Array = []
 
 ## Does this vehicle's flight model run? At home, all but any left out at sea; out at sea, only
 ## the ones out there with you (and near enough for the chart to be flat under them).
@@ -2217,6 +2298,17 @@ func _process(delta: float) -> void:
 			var rd := []
 			var targets := [["Home", Vector3(Planet.C.x, Planet.SEA, Planet.C.y)]]
 			for i in planet.islands.list: targets.append([i.name, (i.pose as Transform3D).origin])
+			var ct: Continent = planet.islands.continent
+			if ct and here.distance_to(ct.pose.origin) < 60000.0:
+				# the towns nearby (the nearest few: the radar is small)
+				var lh := ct.local(here)
+				var near := []
+				for tw in ct.towns: near.append([tw[0], tw[1]])
+				near.append(["Uluru", Continent.ll(131.04, 25.34)])
+				near.sort_custom(func(a, b): return (a[1] as Vector2).distance_to(lh) < (b[1] as Vector2).distance_to(lh))
+				for j in mini(4, near.size()):
+					var tp: Vector2 = near[j][1]
+					if tp.distance_to(lh) < 12000.0: targets.append([near[j][0], ct.pose * ct._lay(tp.x, tp.y, 0.0)])
 			for tg in targets:
 				var tcp: Vector3 = Planet.X * (tg[1] as Vector3)
 				var chord := (Planet.surface(here)[0] as Vector3).distance_to(tg[1])
@@ -2377,6 +2469,49 @@ func _fast_travel(to: Vector2) -> void:
 	player.y = col.floor_y(to.x, to.y, y + 0.5)
 	player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
 	hud.show_toast("Travelled")
+
+## Dev shots: a free camera over Australia (yaw 0 looks north).
+func _aus_cam(lon: float, lat: float, alt: float, yaw: float, pitch: float) -> void:
+	var ct: Continent = planet.islands.continent
+	var q := Continent.ll(lon, lat)
+	var world := ct.pose * ct.site_xf(q.x, q.y)
+	var B := world.basis * Basis.from_euler(Vector3(pitch, yaw, 0), EULER_ORDER_YXZ)
+	free_cam = Planet.X * Transform3D(B, world * Vector3(0, maxf(ct.height(q.x, q.y), 0.0) + alt, 0))
+	player.x = free_cam.origin.x; player.y = free_cam.origin.y; player.z = free_cam.origin.z
+
+## Wait until the continent has built the detail it wants for where the camera is.
+func _aus_settle() -> void:
+	var ct: Continent = planet.islands.continent
+	var t0 := Time.get_ticks_msec()
+	var calm := 0
+	while calm < 8 and Time.get_ticks_msec() - t0 < 60000:
+		await get_tree().process_frame
+		ct.refresh()
+		calm = 0 if ct.busy() else calm + 1
+
+## Fast travel to the other side of the world: you, on foot, beside the town, with the alien
+## craft parked next to you so you can get about once you're there.
+func _travel_far(name: String) -> void:
+	var ct: Continent = planet.islands.continent
+	if ct == null: return
+	planet.go_home()
+	var q := ct.arrive(name)
+	var T: Vector3 = ct.pose * ct._lay(q.x, q.y, ct.height(q.x, q.y) + 1.0)
+	player.x = T.x; player.y = T.y; player.z = T.z
+	player.vx = 0; player.vy = 0; player.vz = 0
+	if not alien in _out: _out.append(alien)
+	alien.global_transform = Transform3D(Basis.IDENTITY, T + Vector3(0, 30, 0))
+	planet.update(0.0, T, cam)
+	# now in the chart round you: up is up
+	player.y = City.ground_y(player.x, player.z) + 0.05
+	player.ground = true
+	var ap := Vector3(player.x + 14.0, 0.0, player.z + 6.0)
+	ap.y = City.ground_y(ap.x, ap.z)
+	alien.global_transform = Transform3D(Basis(Vector3.UP, player.yaw), ap)
+	alien.vel = Vector3.ZERO
+	alien.landing = true
+	alien.on_ground = true
+	hud.show_toast("Travelled: %s, Australia" % name)
 
 func _apply_settings(s: Dictionary) -> void:
 	settings = s

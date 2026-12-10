@@ -300,6 +300,12 @@ func update_signs(px: float, pz: float, yaw: float, extra: String) -> void:
 			for isl in Planet.me.islands.list:
 				if ((isl.pose as Transform3D).origin as Vector3).distance_to(t) < isl.size + 1500.0:
 					sign1.text = isl.name
+					if isl.has("place"):
+						# on a continent: the town or the country, and the state
+						var q: Vector2 = (isl.local as Callable).call(t)
+						var pn: Array = (isl.place as Callable).call(q.x, q.y)
+						sign1.text = pn[0]
+						sign2.text = "%s · %s" % [pn[1], isl.name] if pn[1] != "off Australia" else "off " + isl.name
 		_heading(yaw, extra)
 		map.visible = map_on
 		map.px = px; map.pz = pz; map.yaw = yaw

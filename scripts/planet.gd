@@ -40,6 +40,7 @@ static var Xi := Transform3D.IDENTITY    # chart -> true
 static var me: Planet
 
 var islands: Islands
+var focus_true := Vector3.ZERO       # where the player (or the free camera) is, in true coordinates
 var ocean_mat: ShaderMaterial
 var coarse: MeshInstance3D
 var patch: MeshInstance3D
@@ -112,8 +113,13 @@ static func ground(x: float, z: float) -> float:
 			var P: Transform3D = isl.pose
 			if (P.origin as Vector3).distance_to(t) > isl.size + 50.0: continue
 			var s := surface(t)
-			var l := P.affine_inverse() * (s[0] as Vector3)
-			var h: float = (isl.height as Callable).call(l.x, l.z)
+			var h := 0.0
+			if isl.has("local"):
+				var q: Vector2 = (isl.local as Callable).call(t)
+				h = (isl.height as Callable).call(q.x, q.y)
+			else:
+				var l := P.affine_inverse() * (s[0] as Vector3)
+				h = (isl.height as Callable).call(l.x, l.z)
 			g = maxf(g, (X * ((s[0] as Vector3) + (s[1] as Vector3) * h)).y)
 	return g
 
@@ -213,9 +219,13 @@ func _build_patch() -> void:
 func _shallows() -> void:
 	var arr := PackedVector4Array()
 	for isl in islands.list:
+		if isl.shallow <= 0.0: continue
 		var o: Vector3 = (isl.pose as Transform3D).origin
 		arr.append(Vector4(o.x, o.y, o.z, isl.shallow))
-	while arr.size() < 8: arr.append(Vector4(0, 0, 0, 0))
+	if islands.continent:
+		for r in islands.continent.reefs:
+			arr.append(Vector4(r[0].x, r[0].y, r[0].z, r[1]))
+	while arr.size() < 12: arr.append(Vector4(0, 0, 0, 0))
 	for m in [ocean_mat, patch.material_override]:
 		(m as ShaderMaterial).set_shader_parameter("shallow", arr)
 
@@ -255,6 +265,7 @@ static func _chart_at(p: Vector3, east: Vector3) -> Transform3D:
 
 ## Called each frame with the place that matters (you, or your vehicle) in chart coordinates.
 func update(dt: float, focus: Vector3, cam: Camera3D) -> void:
+	focus_true = Xi * focus
 	var t := Xi * focus
 	var rho: float = surface(t)[2]
 	if not far and rho > FAR_IN:

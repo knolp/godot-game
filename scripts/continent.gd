@@ -1,0 +1,1315 @@
+class_name Continent
+extends Node3D
+## Australia, more or less: a continent of its own on the planet (planet.gd), out past Palmön,
+## its north coast facing home across the tropics. Real heights, distances squeezed (a degree of
+## longitude or latitude is 1.2 km, so it's about 50 km from Perth to Sydney): a red desert in the
+## middle with Uluru, Kata Tjuta and Alice Springs among the MacDonnell Ranges, Lake Eyre's salt,
+## the Simpson's dunes, the Great Dividing Range down the green east coast, the Kimberley's
+## plateau, the Great Barrier Reef offshore, and Sydney, Perth, Darwin, Cairns, Coober Pedy and a
+## few roadhouses joined by the Stuart, the Bruce, the Hume, the Eyre and the Barkly highways.
+##
+## It's too big for one mesh, so it streams: the land is cut into 2 km chunks, each built at
+## three levels of detail (250, 62.5 and 20 m between points) on a worker thread as you come near,
+## with skirts to hide the seams. Every point is laid onto the planet's true curved surface, so
+## the continent bends away over the horizon like everything else. Its frame: x east, z south
+## (north is towards home), y up at its middle.
+
+const KM_DEG := 1200.0                   # metres per degree
+const LON0 := 133.3
+const LAT0 := 25.0
+const CHUNK := 2000.0
+const X0 := -26000.0
+const Z0 := -18000.0
+const NCX := 26
+const NCZ := 22
+const LODS := [[250.0, 9], [62.5, 33], [20.0, 101]]   # spacing, points along a side
+const LOD_NEAR := [0.0, 11000.0, 2600.0]               # nearer than this, that level is wanted
+
+const COAST := [[113.6,26.0],[113.4,24.2],[113.9,22.0],[115.5,21.4],[117.0,20.6],[119.0,20.0],[121.0,19.5],[122.2,17.9],[123.5,16.6],[125.0,15.3],[126.8,13.9],[128.2,14.9],[129.6,15.0],[129.8,13.6],[130.3,12.6],[131.2,12.1],[132.6,11.4],[134.5,12.0],[136.0,12.2],[136.9,12.3],[136.4,13.3],[135.5,14.6],[135.9,15.4],[137.6,16.3],[139.2,17.4],[140.8,17.4],[141.5,15.5],[141.6,13.0],[141.9,11.9],[142.5,10.7],[143.3,12.0],[143.5,14.0],[144.5,14.3],[145.3,15.5],[145.6,16.6],[146.0,17.8],[146.3,18.8],[147.5,19.5],[148.8,20.5],[149.5,21.8],[150.8,22.7],[151.4,24.0],[152.8,25.4],[153.1,26.6],[153.6,28.5],[153.2,30.5],[152.9,31.6],[152.3,32.6],[151.6,33.3],[151.55,33.84],[151.5,34.2],[151.0,34.5],[150.2,35.8],[149.9,37.5],[148.2,37.8],[146.6,38.9],[145.6,38.4],[144.6,38.3],[143.5,38.8],[142.0,38.4],[140.5,37.9],[139.6,36.9],[139.0,35.9],[138.1,35.7],[138.5,34.9],[137.9,33.6],[137.6,33.0],[137.0,34.4],[136.0,34.8],[135.3,34.6],[135.0,33.5],[134.0,32.8],[132.0,32.0],[131.0,31.5],[129.0,31.7],[127.0,32.3],[125.0,32.9],[123.8,33.9],[121.8,33.9],[119.5,34.4],[117.9,35.1],[116.0,34.9],[115.0,34.3],[115.1,33.5],[115.7,32.6],[115.7,31.5],[115.0,30.0],[114.9,29.0],[114.1,27.6]]
+const TASMANIA := [[144.7,40.7],[146.6,41.1],[148.3,40.9],[148.3,42.2],[147.8,43.1],[146.9,43.6],[146.0,43.5],[145.2,42.3],[144.6,41.3]]
+
+## [name, lon, lat, flat radius (m), kind]
+const TOWNS := [
+	["Sydney", 151.19, 33.90, 1500.0, "city"],
+	["Perth", 115.86, 31.85, 900.0, "town"],
+	["Darwin", 130.84, 12.46, 700.0, "town"],
+	["Cairns", 145.55, 16.95, 650.0, "town"],
+	["Alice Springs", 133.88, 23.70, 700.0, "outback"],
+	["Coober Pedy", 134.75, 29.01, 420.0, "opal"],
+	["Tennant Creek", 134.19, 19.65, 260.0, "roadhouse"],
+	["Katherine", 132.26, 14.47, 260.0, "roadhouse"],
+	["Erldunda", 133.20, 25.20, 180.0, "roadhouse"],
+	["Port Augusta", 137.77, 32.49, 300.0, "roadhouse"],
+	["Yulara", 130.4, 24.4, 300.0, "resort"],
+]
+## The highways: [name, [[lon, lat], ...]]
+const ROADS := [
+	["Stuart Highway", [[130.84,12.46],[131.5,13.6],[132.26,14.47],[133.4,16.5],[133.5,17.6],[134.19,19.65],[134.0,21.5],[133.88,23.70],[133.2,25.2],[133.8,26.5],[134.75,29.01],[136.2,30.6],[137.77,32.49],[138.3,33.7],[138.6,34.6]]],
+	["Lasseter Highway", [[133.2,25.2],[132.0,25.22],[130.4,24.4]]],
+	["Bruce Highway", [[145.77,16.92],[146.0,18.2],[146.8,19.26],[148.2,20.3],[149.19,21.14],[150.3,22.6],[150.51,23.38],[151.8,24.8],[152.7,26.2],[153.03,27.47],[153.3,28.8],[153.0,30.3],[152.5,31.9],[151.7,33.0],[151.19,33.98]]],
+	["Hume Highway", [[151.10,34.02],[150.3,34.6],[148.5,35.4],[147.0,36.1],[145.0,37.6],[143.2,37.6],[141.0,37.3],[139.8,36.0],[138.6,34.6]]],
+	["Eyre Highway", [[137.77,32.49],[135.9,32.6],[133.68,32.13],[131.2,31.6],[128.88,31.68],[125.5,32.3],[121.78,32.2],[121.16,30.95],[119.0,31.2],[117.2,31.6],[115.95,31.95]]],
+	["Barkly Highway", [[134.19,19.65],[136.3,19.5],[138.0,20.0],[139.49,20.73],[141.5,20.8],[144.0,20.3],[146.8,19.26]]],
+]
+## Inlets the sea comes into: [[lon, lat], [lon, lat], half width m]
+const HARBOURS := [
+	[[151.56, 33.84], [151.04, 33.835], 150.0],      # Port Jackson
+	[[151.04, 33.835], [150.95, 33.80], 70.0],
+	[[115.70, 32.02], [115.90, 31.98], 110.0],        # the Swan
+]
+
+var pose: Transform3D                    # this frame -> true coordinates
+var pose_i: Transform3D
+var n_hill := FastNoiseLite.new()
+var n_det := FastNoiseLite.new()
+var n_coast := FastNoiseLite.new()
+var n_ridge := FastNoiseLite.new()
+var n_col := FastNoiseLite.new()
+var coast_v := PackedVector2Array()      # the coastline, metres
+var tas_v := PackedVector2Array()
+var sdf_grid := PackedFloat32Array()     # metres inland, on a 400 m grid (bilinear between)
+const SG := 400.0
+var sg_nx := 0
+var sg_nz := 0
+var towns: Array = []                    # [name, pos (Vector2), radius, kind, ground h]
+var flats: Array = []                    # [centre, half size, rotation, height]: airstrips
+var roads: Array = []                    # [name, PackedVector2Array]
+var harbours: Array = []
+var road_cells := {}                     # Vector2i (1 km) -> [[a, b], ...]
+var reefs: Array = []                    # true centre, radius: the Great Barrier Reef's shallows
+
+var chunks := {}                         # Vector2i -> {c: Vector2, lod: [MeshInstance3D x3], trees, want}
+var mat: StandardMaterial3D
+var tree_mesh: ArrayMesh
+var shrub_mesh: ArrayMesh
+var _idx_cache := {}
+var _thread: Thread
+var _mutex := Mutex.new()
+var _sem := Semaphore.new()
+var _jobs: Array = []                    # [key, lod]
+var _done: Array = []                    # [key, lod, arrays, trees]
+var _queued := {}
+var _quit := false
+var _working := false
+var _missing := true
+var _t := 0.0
+var ready_k := false
+
+static func ll(lon: float, lat: float) -> Vector2:
+	return Vector2((lon - LON0) * KM_DEG, (lat - LAT0) * KM_DEG)
+
+func setup(p: Transform3D) -> void:
+	pose = p
+	pose_i = p.affine_inverse()
+	process_priority = 1000          # after main has put the camera where it goes this frame
+	n_hill.seed = 9001; n_hill.frequency = 0.00012; n_hill.fractal_octaves = 3
+	n_det.seed = 9002; n_det.frequency = 0.0016; n_det.fractal_octaves = 2
+	n_coast.seed = 9003; n_coast.frequency = 0.00045; n_coast.fractal_octaves = 3
+	n_ridge.seed = 9004; n_ridge.frequency = 0.0007; n_ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED; n_ridge.fractal_octaves = 3
+	n_col.seed = 9005; n_col.frequency = 0.0022
+	for c in COAST: coast_v.append(ll(c[0], c[1]))
+	for c in TASMANIA: tas_v.append(ll(c[0], c[1]))
+	for h in HARBOURS: harbours.append([ll(h[0][0], h[0][1]), ll(h[1][0], h[1][1]), h[2]])
+	_build_sdf()
+	for t in TOWNS:
+		var p2 := ll(t[1], t[2])
+		towns.append([t[0], p2, t[3], t[4], 0.0])
+	# each town's ground: the land there before it was levelled
+	for t in towns:
+		t[4] = maxf(3.0, _natural(t[1].x, t[1].y) * 0.6 + 2.0)
+	for r in ROADS:
+		var pts := PackedVector2Array()
+		for q in r[1]: pts.append(ll(q[0], q[1]))
+		roads.append([r[0], pts])
+		for i in pts.size() - 1:
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(60, 60)
+			var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(60, 60)
+			for cx in range(int(floor(lo.x / 1000.0)), int(floor(hi.x / 1000.0)) + 1):
+				for cz in range(int(floor(lo.y / 1000.0)), int(floor(hi.y / 1000.0)) + 1):
+					var k := Vector2i(cx, cz)
+					if not road_cells.has(k): road_cells[k] = []
+					road_cells[k].append([a, b])
+	# airstrips (and Ayers Rock's), level
+	for f in [[133.93, 24.45, 0.1], [130.5, 24.75, 0.3], [151.17, 34.00, 0.0], [115.97, 31.90, 1.1], [130.88, 12.40, 0.4]]:
+		var c := ll(f[0], f[1])
+		flats.append([c, Vector2(650.0, 22.0), f[2], maxf(3.0, _natural(c.x, c.y) * 0.6 + 2.0)])
+	for r in [[144.3, 13.4, 1300.0], [145.9, 15.4, 1500.0], [146.9, 17.3, 1500.0], [148.2, 18.9, 1600.0], [149.8, 20.5, 1600.0], [151.4, 22.1, 1500.0], [152.6, 23.4, 1200.0]]:
+		var q := ll(r[0], r[1])
+		var s := Planet.surface(pose * Vector3(q.x, 0, q.y))
+		reefs.append([s[0], r[2]])
+	mat = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.96
+	tree_mesh = _eucalypt()
+	shrub_mesh = _shrub()
+	for i in NCX:
+		for j in NCZ:
+			var c := Vector2(X0 + (i + 0.5) * CHUNK, Z0 + (j + 0.5) * CHUNK)
+			var land := false
+			for k in 25:
+				var q := c + Vector2((k % 5 - 2) * CHUNK * 0.24, (k / 5 - 2) * CHUNK * 0.24)
+				if _sdf(q.x, q.y) > -700.0: land = true
+			if land: chunks[Vector2i(i, j)] = {"c": c, "lod": [null, null, null], "trees": null, "shrubs": null, "want": 2}
+	_build_places()
+	_build_roads()
+	_build_life()
+	_thread = Thread.new()
+	_thread.start(_worker)
+	for k in chunks: _queue(k, 0)
+
+## Still building chunks (or waiting to show them)?
+func busy() -> bool:
+	_mutex.lock()
+	var b := not _jobs.is_empty() or not _done.is_empty() or _working or _missing
+	_mutex.unlock()
+	return b
+
+## Where you are, in this frame: (x, height over the ground's frame plane, z).
+func _focus_local() -> Vector3:
+	var f: Vector3 = Planet.me.focus_true
+	var q := local(f)
+	return Vector3(q.x, (pose_i * f - _lay(q.x, q.y, 0.0)).length(), q.y)
+
+## Choose the levels for where the camera is right now.
+func refresh() -> void:
+	var lc := _focus_local()
+	_mutex.lock()
+	_cam2 = Vector2(lc.x, lc.z)
+	_mutex.unlock()
+	_choose(Vector2(lc.x, lc.z), maxf(0.0, lc.y))
+
+## Dev (--ausdbg): which level each chunk near you shows (V shown, h built but hidden, - not built).
+func debug() -> void:
+	var lc := _focus_local()
+	print("ausdbg you at ", lc, " ground ", height(lc.x, lc.z))
+	for key in chunks:
+		var ch: Dictionary = chunks[key]
+		var d: float = (ch.c as Vector2).distance_to(Vector2(lc.x, lc.z))
+		if d < 5000.0:
+			var st := []
+			for l in 3: st.append("-" if ch.lod[l] == null else ("V" if ch.lod[l].visible else "h"))
+			print("ausdbg chunk ", key, " d ", int(d), " ", st)
+
+func _exit_tree() -> void:
+	if _thread and _thread.is_started():
+		_mutex.lock()
+		_quit = true
+		_mutex.unlock()
+		_sem.post()
+		_thread.wait_to_finish()
+
+# ---------- the land ----------
+func _build_sdf() -> void:
+	sg_nx = int((NCX * CHUNK) / SG) + 3
+	sg_nz = int((NCZ * CHUNK) / SG) + 3
+	sdf_grid.resize(sg_nx * sg_nz)
+	for j in sg_nz:
+		for i in sg_nx:
+			var p := Vector2(X0 - SG + i * SG, Z0 - SG + j * SG)
+			sdf_grid[j * sg_nx + i] = maxf(_poly_sd(p, coast_v), _poly_sd(p, tas_v))
+
+static func _poly_sd(p: Vector2, poly: PackedVector2Array) -> float:
+	var d := INF
+	var inside := false
+	var n := poly.size()
+	var j := n - 1
+	for i in n:
+		var a := poly[i]
+		var b := poly[j]
+		if (a.y > p.y) != (b.y > p.y) and p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x: inside = not inside
+		d = minf(d, _seg_d(p, a, b))
+		j = i
+	return d if inside else -d
+
+static func _seg_d(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+func _sdf(x: float, z: float) -> float:
+	var fx := (x - (X0 - SG)) / SG
+	var fz := (z - (Z0 - SG)) / SG
+	if fx < 0.0 or fz < 0.0 or fx >= sg_nx - 1 or fz >= sg_nz - 1: return -5000.0
+	var i := int(fx)
+	var j := int(fz)
+	var tx := fx - i
+	var tz := fz - j
+	var a := lerpf(sdf_grid[j * sg_nx + i], sdf_grid[j * sg_nx + i + 1], tx)
+	var b := lerpf(sdf_grid[(j + 1) * sg_nx + i], sdf_grid[(j + 1) * sg_nx + i + 1], tx)
+	return lerpf(a, b, tz)
+
+## Metres inland (negative out at sea), with the coast's own wiggles and the harbours cut in.
+func inland(x: float, z: float) -> float:
+	var d := _sdf(x, z)
+	if d < -1500.0: return d
+	var calm := 1.0
+	for t in towns:
+		var td: float = (t[1] as Vector2).distance_to(Vector2(x, z))
+		if td < t[2] * 2.5: calm = minf(calm, smoothstep(t[2] * 0.6, t[2] * 2.5, td))
+	d += (n_coast.get_noise_2d(x, z) * 420.0 + n_det.get_noise_2d(x * 1.7, z * 1.7) * 70.0) * calm
+	for h in harbours:
+		d = minf(d, _seg_d(Vector2(x, z), h[0], h[1]) - h[2] * (1.0 + 0.35 * calm * n_det.get_noise_2d(x * 3.0, z * 3.0)))
+	return d
+
+## The land as nature left it (no towns, no airstrips).
+func _natural(x: float, z: float) -> float:
+	var d := inland(x, z)
+	if d < 0.0: return maxf(-70.0, -1.4 + d * 0.3)
+	var hills := n_hill.get_noise_2d(x, z) * 0.5 + 0.5
+	var h := 14.0 + 30.0 * hills + 4.0 * n_det.get_noise_2d(x, z)
+	# a beach, then the land rises
+	h = lerpf(0.8, h, smoothstep(30.0, 1500.0, d))
+	# the Great Dividing Range, down the east, a few kilometres in from the coast
+	if x > 8000.0 and z < 16500.0:
+		var gd := smoothstep(500.0, 2400.0, d) * (1.0 - smoothstep(5000.0, 9500.0, d)) * smoothstep(8000.0, 11000.0, x)
+		if gd > 0.0:
+			var r := 1.0 - absf(n_ridge.get_noise_2d(x, z))
+			h += 420.0 * gd * r * r * (0.55 + 0.45 * hills)
+	# Tasmania's hills
+	if z > 18500.0: h += 260.0 * smoothstep(300.0, 2500.0, d) * pow(1.0 - absf(n_ridge.get_noise_2d(x * 1.4, z * 1.4)), 2.0)
+	# the MacDonnell Ranges: long parallel ridges east and west of Alice
+	var mz := (23.65 - LAT0) * KM_DEG
+	var mb := smoothstep(1500.0, 700.0, absf(z - mz)) * smoothstep(-3200.0, -1600.0, x) * smoothstep(4200.0, 2600.0, x)
+	if mb > 0.0:
+		var s := absf(sin((z - mz + 90.0 * n_det.get_noise_2d(x * 0.5, z * 0.5)) / 520.0 * PI))
+		h += 170.0 * mb * pow(1.0 - s, 2.5) * (0.75 + 0.25 * n_hill.get_noise_2d(x * 6.0, 0.0))
+	# the Flinders Ranges, north of Adelaide
+	var fx := (138.6 - LON0) * KM_DEG
+	var fb := smoothstep(1300.0, 500.0, absf(x - fx)) * smoothstep(5600.0, 6800.0, z) * smoothstep(10300.0, 9000.0, z)
+	if fb > 0.0:
+		var s2 := absf(sin((x - fx + 60.0 * n_det.get_noise_2d(x, z)) / 260.0 * PI))
+		h += 210.0 * fb * pow(1.0 - s2, 4.0)
+	# the Kimberley: a high, broken plateau in the north-west
+	var kd := Vector2(x, z).distance_to(ll(126.0, 16.6))
+	if kd < 4200.0:
+		h += 130.0 * smoothstep(4200.0, 2400.0, kd) * (0.75 + 0.25 * n_det.get_noise_2d(x * 2.0, z * 2.0)) * smoothstep(400.0, 1600.0, d)
+	# the Simpson Desert's long red dunes, running NNW
+	var sd := Vector2(x, z).distance_to(ll(136.6, 25.6))
+	if sd < 4800.0:
+		var u := x * 0.95 + z * 0.31
+		var dune := pow(1.0 - absf(sin(u / 160.0 * PI)), 3.0)
+		h += 9.0 * dune * smoothstep(4800.0, 3000.0, sd)
+	# Lake Eyre: salt, flat and white, a little above the sea here
+	var le := ll(137.3, 28.4)
+	var lq := Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length()
+	if lq < 1.25: h = lerpf(1.3, h, smoothstep(0.85, 1.25, lq))
+	# Uluru: a sandstone whale-back standing straight out of the plain
+	h = _rock(x, z, h)
+	return h
+
+## How far out from Uluru's middle, as a fraction of its (scalloped) edge: < 1 is the rock.
+func _uluru_r(x: float, z: float) -> float:
+	var c := ll(131.04, 25.34)
+	var dx := x - c.x
+	var dz := z - c.y
+	var u := dx * cos(0.22) + dz * sin(0.22)
+	var v := -dx * sin(0.22) + dz * cos(0.22)
+	var a := atan2(v / 440.0, u / 820.0)
+	return Vector2(u / 820.0, v / 440.0).length() * (1.0 + 0.025 * sin(a * 23.0) + 0.015 * sin(a * 41.0 + 1.0))
+
+## How much Kata Tjuta's domes rise here (m), 0 off them.
+func _kata(x: float, z: float) -> float:
+	var kc := ll(128.6, 25.2)
+	if Vector2(x, z).distance_to(kc) > 1700.0: return 0.0
+	var best := 0.0
+	for k in 8:
+		var a := k * 2.39996
+		var o := kc + Vector2(cos(a), sin(a)) * (140.0 + 95.0 * k)
+		var rd := 190.0 + 40.0 * sin(k * 1.7)
+		var dd := Vector2(x, z).distance_to(o) / rd
+		if dd < 1.0:
+			best = maxf(best, (150.0 + 50.0 * cos(k * 2.3)) * pow(1.0 - dd * dd, 0.35))
+	return best
+
+func _rock(x: float, z: float, h: float) -> float:
+	# Uluru: a sandstone whale-back with walls nearly sheer, standing straight out of the plain
+	var r := _uluru_r(x, z)
+	if r < 1.3:
+		var top := 18.0 + 205.0 * (1.0 - 0.32 * r * r) - 10.0 * absf(sin(x * 0.011 + z * 0.004))
+		h = lerpf(h + 6.0 * smoothstep(1.3, 1.0, r), top, smoothstep(1.0, 0.88, r))
+	# Kata Tjuta: a huddle of great domes to the west
+	var kt := _kata(x, z)
+	if kt > 0.0: h = maxf(h, 20.0 + kt)
+	return h
+
+## The ground: nature, with the towns and airstrips levelled.
+func height(x: float, z: float) -> float:
+	var h := _natural(x, z)
+	if h < 0.5: return h
+	for t in towns:
+		var td: float = (t[1] as Vector2).distance_to(Vector2(x, z))
+		if td < t[2] * 1.6: h = lerpf(t[4], h, smoothstep(t[2], t[2] * 1.6, td))
+	for f in flats:
+		var q := (Vector2(x, z) - (f[0] as Vector2)).rotated(-f[2])
+		var hs: Vector2 = f[1]
+		var e := maxf(absf(q.x) - hs.x, absf(q.y) - hs.y)
+		if e < 120.0: h = lerpf(f[3], h, smoothstep(0.0, 120.0, e))
+	return h
+
+## How far (m) from the nearest highway's centre line.
+func road_d(x: float, z: float) -> float:
+	var k := Vector2i(int(floor(x / 1000.0)), int(floor(z / 1000.0)))
+	if not road_cells.has(k): return INF
+	var d := INF
+	for s in road_cells[k]: d = minf(d, _seg_d(Vector2(x, z), s[0], s[1]))
+	return d
+
+## Colour of the ground (sRGB).
+func colour(x: float, z: float, h: float, slope: float) -> Color:
+	var d := inland(x, z)
+	if h < 0.2: return Color(0.5, 0.45, 0.32)
+	var nc := n_col.get_noise_2d(x, z)
+	var nd := n_det.get_noise_2d(x * 3.0, z * 3.0)
+	if h < 3.0 and d < 120.0: return Color(0.86, 0.78, 0.6).lerp(Color(0.8, 0.7, 0.52), 0.5 + 0.5 * nd)     # beach
+	# how wet: the green east, the tropical north, the south-west corner, the south coast
+	var wet := smoothstep(9000.0, 14000.0, x) * (1.0 - smoothstep(5000.0, 11000.0, d))
+	wet = maxf(wet, smoothstep(-6500.0, -12000.0, z) * (1.0 - smoothstep(3500.0, 9000.0, d)) * 0.9)
+	wet = maxf(wet, (1.0 - smoothstep(-17000.0, -14000.0, x)) * smoothstep(4500.0, 7000.0, z) * (1.0 - smoothstep(2000.0, 6000.0, d)))
+	wet = maxf(wet, smoothstep(11500.0, 13500.0, z) * (1.0 - smoothstep(1500.0, 4500.0, d)) * 0.8)
+	wet = maxf(wet, smoothstep(18500.0, 19500.0, z) * 0.95)
+	wet = clampf(wet + 0.12 * nc, 0.0, 1.0)
+	var red := (1.0 - wet) * smoothstep(2500.0, 8000.0, d)
+	var ochre := Color(0.74, 0.55, 0.34).lerp(Color(0.66, 0.5, 0.3), 0.5 + 0.5 * nd)
+	var soil := Color(0.8, 0.43, 0.22).lerp(Color(0.72, 0.36, 0.18), 0.5 + 0.5 * nc)
+	var spin := Color(0.66, 0.58, 0.32)         # spinifex, straw-yellow
+	var c := ochre.lerp(soil, red)
+	c = c.lerp(spin, 0.25 * smoothstep(0.2, 0.7, nd) * red)
+	var green := Color(0.36, 0.42, 0.22).lerp(Color(0.27, 0.36, 0.17), 0.5 + 0.5 * nc)
+	c = c.lerp(green, wet)
+	# Lake Eyre's salt
+	var le := ll(137.3, 28.4)
+	var lq := Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length()
+	if lq < 1.05: c = c.lerp(Color(0.92, 0.9, 0.86), smoothstep(1.05, 0.8, lq))
+	# rock where it's steep; Uluru and Kata Tjuta their own deep orange-red, with dark streaks
+	# where the water runs down
+	var ur := _uluru_r(x, z)
+	var kt := _kata(x, z)
+	if ur < 1.03 or kt > 0.0:
+		var face := Color(0.78, 0.33, 0.14).lerp(Color(0.66, 0.26, 0.11), 0.5 + 0.5 * nd)
+		var streak := pow(absf(sin(atan2(z, x) * 0.0 + (x * 0.7 + z * 0.3) * 0.045)), 6.0) * smoothstep(0.3, 0.7, slope)
+		face = face.lerp(Color(0.32, 0.2, 0.15), 0.6 * streak)
+		c = face.lightened(0.06 * (1.0 - smoothstep(0.2, 0.5, slope)))
+	else: c = c.lerp(Color(0.55, 0.45, 0.38), smoothstep(0.5, 0.9, slope))
+	# the Todd River through Alice Springs: a wide bed of pale dry sand
+	var al: Vector2 = towns[4][1]
+	if absf(z - al.y) < 720.0:
+		var kz := (z - al.y + 700.0) / 35.0
+		var rx := al.x + 40.0 * sin(kz * 0.3)
+		if absf(x - rx) < 26.0: c = c.lerp(Color(0.84, 0.72, 0.55), smoothstep(26.0, 18.0, absf(x - rx)))
+	# towns: bare, trodden ground
+	for t in towns:
+		var td: float = (t[1] as Vector2).distance_to(Vector2(x, z))
+		if td < t[2]: c = c.lerp(Color(0.58, 0.5, 0.42), 0.35 * smoothstep(t[2], t[2] * 0.4, td))
+	return c
+
+## How likely a tree is here, 0..1.
+func tree_k(x: float, z: float, h: float, slope: float) -> float:
+	if h < 2.0 or slope > 0.7: return 0.0
+	if _uluru_r(x, z) < 1.05 or _kata(x, z) > 0.0: return 0.0
+	for t in towns:
+		if (t[1] as Vector2).distance_to(Vector2(x, z)) < t[2] * 0.8: return 0.02
+	if road_d(x, z) < 14.0: return 0.0
+	var d := inland(x, z)
+	var wet := smoothstep(9000.0, 14000.0, x) * (1.0 - smoothstep(5000.0, 11000.0, d))
+	wet = maxf(wet, smoothstep(-6500.0, -12000.0, z) * (1.0 - smoothstep(3500.0, 9000.0, d)) * 0.8)
+	wet = maxf(wet, (1.0 - smoothstep(-17000.0, -14000.0, x)) * smoothstep(4500.0, 7000.0, z) * (1.0 - smoothstep(2000.0, 6000.0, d)))
+	wet = maxf(wet, smoothstep(18500.0, 19500.0, z))
+	var le := ll(137.3, 28.4)
+	if Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length() < 1.05: return 0.0
+	return clampf(0.03 + 0.42 * wet + 0.2 * n_col.get_noise_2d(x * 2.0, z * 2.0) * wet, 0.0, 0.55)
+
+# ---------- names, for the signs ----------
+## [the place, the state] at (x, z) of this frame.
+func place(x: float, z: float) -> Array:
+	var p := Vector2(x, z)
+	var state := "Northern Territory"
+	if x < -3800.0: state = "Western Australia"
+	elif z > 18000.0: state = "Tasmania"
+	elif x > 9000.0: state = "Queensland" if z < 6500.0 else ("New South Wales" if z < 12800.0 else "Victoria")
+	elif z > 6500.0: state = "South Australia"
+	for t in towns:
+		if (t[1] as Vector2).distance_to(p) < t[2] * 2.2: return [t[0], state]
+	if p.distance_to(ll(131.04, 25.34)) < 2500.0: return ["Uluru", state]
+	if p.distance_to(ll(128.6, 25.2)) < 2200.0: return ["Kata Tjuta", state]
+	var le := ll(137.3, 28.4)
+	if Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length() < 1.3: return ["Kati Thanda–Lake Eyre", state]
+	if p.distance_to(ll(136.6, 25.6)) < 4800.0: return ["The Simpson Desert", state]
+	var rd := road_d(x, z)
+	if rd < 30.0:
+		for r in roads:
+			var pts: PackedVector2Array = r[1]
+			for i in pts.size() - 1:
+				if _seg_d(p, pts[i], pts[i + 1]) < 31.0: return [r[0], state]
+	var d := inland(x, z)
+	if d < 0.0: return ["The Coral Sea" if x > 9000.0 and z < 6000.0 else ("The Great Australian Bight" if z > 6000.0 and x < 6000.0 else "Open ocean"), "off Australia"]
+	if absf(z - (23.65 - LAT0) * KM_DEG) < 1500.0 and x > -3200.0 and x < 4200.0: return ["The MacDonnell Ranges", state]
+	if p.distance_to(Vector2(0, 0)) < 9000.0 and d > 3000.0: return ["The Red Centre", state]
+	if z < -9000.0: return ["The Top End", state]
+	if x > 9000.0 and d > 1500.0 and d < 9000.0: return ["The Great Dividing Range", state]
+	if z > 6500.0 and z < 9000.0 and x < 0.0 and d < 6000.0: return ["The Nullarbor Plain", state]
+	return ["The Outback", state] if d > 3500.0 else ["The coast", state]
+
+# ---------- streaming the land ----------
+func _queue(key: Vector2i, lod: int) -> void:
+	var qk := Vector3i(key.x, key.y, lod)
+	if _queued.has(qk): return
+	_queued[qk] = true
+	_mutex.lock()
+	_jobs.append([key, lod])
+	_mutex.unlock()
+	_sem.post()
+
+func _worker() -> void:
+	while true:
+		_sem.wait()
+		_mutex.lock()
+		if _quit:
+			_mutex.unlock()
+			return
+		if _jobs.is_empty():
+			_mutex.unlock()
+			continue
+		# nearest first
+		var best := 0
+		var bd := INF
+		for i in _jobs.size():
+			var c: Vector2 = chunks[_jobs[i][0]].c
+			var dd: float = c.distance_to(_cam2) - (_jobs[i][1] * 4000.0)
+			if dd < bd: bd = dd; best = i
+		var job: Array = _jobs.pop_at(best)
+		_working = true
+		_mutex.unlock()
+		var out := _make_chunk(job[0], job[1])
+		_mutex.lock()
+		_done.append([job[0], job[1], out[0], out[1], out[2]])
+		_working = false
+		_mutex.unlock()
+
+var _cam2 := Vector2.ZERO
+
+func _idx(n: int) -> PackedInt32Array:
+	if _idx_cache.has(n): return _idx_cache[n]
+	var idx := PackedInt32Array()
+	for j in n - 1:
+		for i in n - 1:
+			var a := j * n + i
+			idx.append_array([a, a + 1, a + n, a + 1, a + n + 1, a + n])
+	# the skirt: a second ring under the edge
+	var ring: Array = []
+	for i in n: ring.append(i)
+	for j in range(1, n): ring.append(j * n + n - 1)
+	for i in range(n - 2, -1, -1): ring.append((n - 1) * n + i)
+	for j in range(n - 2, 0, -1): ring.append(j * n)
+	var base := n * n
+	for k in ring.size():
+		var a: int = ring[k]
+		var b: int = ring[(k + 1) % ring.size()]
+		var sa := base + k
+		var sb := base + (k + 1) % ring.size()
+		idx.append_array([a, sa, b, b, sa, sb])
+	_idx_cache[n] = [idx, ring]
+	return idx
+
+## Build one chunk at one level (on the worker): [mesh arrays, tree transforms, shrub transforms].
+func _make_chunk(key: Vector2i, lod: int) -> Array:
+	var ch: Dictionary = chunks[key]
+	var c: Vector2 = ch.c
+	var sp: float = LODS[lod][0]
+	var n: int = LODS[lod][1]
+	var o := c - Vector2(CHUNK, CHUNK) * 0.5
+	var origin := _lay(c.x, c.y, 0.0)
+	var hs := PackedFloat32Array()
+	hs.resize(n * n)
+	for j in n:
+		for i in n:
+			hs[j * n + i] = height(o.x + i * sp, o.y + j * sp)
+	var verts := PackedVector3Array()
+	verts.resize(n * n)
+	var cols := PackedColorArray()
+	cols.resize(n * n)
+	for j in n:
+		for i in n:
+			var x := o.x + i * sp
+			var z := o.y + j * sp
+			var h := hs[j * n + i]
+			verts[j * n + i] = _lay(x, z, h) - origin
+			var hx := hs[j * n + mini(i + 1, n - 1)] - hs[j * n + maxi(i - 1, 0)]
+			var hz := hs[mini(j + 1, n - 1) * n + i] - hs[maxi(j - 1, 0) * n + i]
+			var slope := Vector2(hx, hz).length() / (2.0 * sp)
+			cols[j * n + i] = colour(x, z, h, slope).srgb_to_linear()
+	var norms := PackedVector3Array()
+	norms.resize(n * n)
+	for j in n:
+		for i in n:
+			var a := verts[j * n + mini(i + 1, n - 1)] - verts[j * n + maxi(i - 1, 0)]
+			var b := verts[mini(j + 1, n - 1) * n + i] - verts[maxi(j - 1, 0) * n + i]
+			norms[j * n + i] = b.cross(a).normalized()
+	# the skirt hangs under the edge
+	_idx(n)
+	var ring: Array = _idx_cache[n][1]
+	for k in ring:
+		var v: Vector3 = verts[k]
+		verts.append(v - norms[k] * (14.0 + sp * 0.3))
+		norms.append(norms[k])
+		cols.append(cols[k])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = _idx_cache[n][0]
+	# trees with the middle level; spinifex and low scrub close in
+	var trees: Array = []
+	var shrubs: Array = []
+	for t in TILES * TILES:
+		trees.append([])
+		shrubs.append([])
+	if lod == 1:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(key)
+		var step := 34.0
+		var m := int(CHUNK / step)
+		for j in m:
+			for i in m:
+				var x := o.x + (i + rng.randf()) * step
+				var z := o.y + (j + rng.randf()) * step
+				var r := rng.randf()
+				var h := height(x, z)
+				var k := tree_k(x, z, h, absf(height(x + 6.0, z) - h) / 6.0)
+				if r < k:
+					var p := _lay(x, z, h - 0.3)
+					var up := _up(x, z)
+					var s := 0.7 + rng.randf() * 0.7
+					var b := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
+					trees[_tile(i, j, m)].append(Transform3D(b, p - origin))
+	if lod == 2:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(key) + 7
+		var step := 13.0
+		var m := int(CHUNK / step)
+		for j in m:
+			for i in m:
+				var x := o.x + (i + rng.randf()) * step
+				var z := o.y + (j + rng.randf()) * step
+				if rng.randf() > 0.45: continue
+				var h := height(x, z)
+				if h < 2.5: continue
+				var d := inland(x, z)
+				if d < 1500.0 or road_d(x, z) < 10.0: continue
+				if _uluru_r(x, z) < 1.04 or _kata(x, z) > 0.0: continue
+				var p := _lay(x, z, h - 0.15)
+				var s := 0.6 + rng.randf() * 0.9
+				shrubs[_tile(i, j, m)].append(Transform3D(Basis(Quaternion(Vector3.UP, _up(x, z))) * Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * (0.6 + rng.randf() * 0.5), s)), p - origin))
+	return [arr, trees, shrubs]
+
+const TILES := 4        # trees and scrub go in tiles of a chunk, each culled at its own distance
+
+static func _tile(i: int, j: int, m: int) -> int:
+	return mini(j * TILES / m, TILES - 1) * TILES + mini(i * TILES / m, TILES - 1)
+
+## A point h above the sea at (x, z) of this frame, on the planet's true surface.
+func _lay(x: float, z: float, h: float) -> Vector3:
+	var s := Planet.surface(pose * Vector3(x, 0.0, z))
+	return pose_i * ((s[0] as Vector3) + (s[1] as Vector3) * h)
+
+## The (x, z) of this frame under a true point: the inverse of _lay (a few rounds of correction,
+## since out at the edges the planet has curved well away from this frame's flat plane).
+func local(t: Vector3) -> Vector2:
+	var s0: Vector3 = Planet.surface(t)[0]
+	var want := pose_i * s0
+	var q := Vector2(want.x, want.z)
+	for i in 3:
+		var got := pose_i * (Planet.surface(pose * Vector3(q.x, 0.0, q.y))[0] as Vector3)
+		q += Vector2(want.x - got.x, want.z - got.z)
+	return q
+
+## Which way is up at (x, z), in this frame.
+func _up(x: float, z: float) -> Vector3:
+	var s := Planet.surface(pose * Vector3(x, 0.0, z))
+	return (pose_i.basis * (s[1] as Vector3)).normalized()
+
+func _process(dt: float) -> void:
+	_t += dt
+	if Planet.me == null: return
+	var lc := _focus_local()
+	_mutex.lock()
+	_cam2 = Vector2(lc.x, lc.z)
+	var done := _done.duplicate()
+	_done.clear()
+	_mutex.unlock()
+	var t0 := Time.get_ticks_usec()
+	var k := 0
+	while k < done.size():
+		var d: Array = done[k]
+		_install(d[0], d[1], d[2], d[3], d[4])
+		k += 1
+		if Time.get_ticks_usec() - t0 > 4000: break
+	if k < done.size():
+		# (what didn't fit in this frame goes back for the next)
+		_mutex.lock()
+		_done = done.slice(k) + _done
+		_mutex.unlock()
+	_choose(Vector2(lc.x, lc.z), maxf(0.0, lc.y))
+	_animate(dt, Vector2(lc.x, lc.z))
+
+func _install(key: Vector2i, lod: int, arr: Array, trees: Array, shrubs: Array) -> void:
+	var ch: Dictionary = chunks[key]
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mat
+	mi.position = _lay(ch.c.x, ch.c.y, 0.0)
+	mi.visible = false
+	add_child(mi)
+	if ch.lod[lod]: ch.lod[lod].queue_free()
+	ch.lod[lod] = mi
+	if lod == 1:
+		_free_all(ch.trees)
+		ch.trees = _scatter(trees, tree_mesh, mi.position, 3500.0, true)
+	if lod == 2:
+		_free_all(ch.shrubs)
+		ch.shrubs = _scatter(shrubs, shrub_mesh, mi.position, 700.0, false)
+
+## MultiMeshes of one mesh, one per tile, each culled by distance on its own.
+func _scatter(tiles: Array, mesh: Mesh, at: Vector3, vis: float, shadow: bool) -> Array:
+	var out := []
+	for xs in tiles:
+		if xs.is_empty(): continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = xs.size()
+		for i in xs.size(): mm.set_instance_transform(i, xs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.position = at
+		mmi.material_override = mat
+		mmi.visibility_range_end = vis
+		mmi.visibility_range_end_margin = vis * 0.1
+		if not shadow: mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+		out.append(mmi)
+	return out
+
+func _free_all(a) -> void:
+	if a == null: return
+	for n in a: (n as Node).queue_free()
+
+func _show_all(a, on: bool) -> void:
+	if a == null: return
+	for n in a: (n as Node3D).visible = on
+
+## Which level each chunk shows: the finest wanted that's built (else the next coarser), and ask
+## the worker for what's missing; drop fine levels far behind.
+func _choose(cam: Vector2, alt: float) -> void:
+	var missing := false
+	for key in chunks:
+		var ch: Dictionary = chunks[key]
+		var d: float = (ch.c as Vector2).distance_to(cam) + alt * 0.6
+		var want := 0
+		if d < LOD_NEAR[2]: want = 2
+		elif d < LOD_NEAR[1]: want = 1
+		for l in range(1, want + 1):
+			if ch.lod[l] == null: _queue(key, l)
+		var show := -1
+		for l in range(want, -1, -1):
+			if ch.lod[l] != null: show = l; break
+		if show != want: missing = true
+		for l in 3:
+			if ch.lod[l]: ch.lod[l].visible = l == show
+		_show_all(ch.trees, show >= 1)
+		_show_all(ch.shrubs, show >= 2)
+		# free what's well out of range
+		if d > LOD_NEAR[2] * 2.2 and ch.lod[2]:
+			ch.lod[2].queue_free(); ch.lod[2] = null
+			_free_all(ch.shrubs); ch.shrubs = null
+			_queued.erase(Vector3i(key.x, key.y, 2))
+		if d > LOD_NEAR[1] * 1.8 and ch.lod[1]:
+			ch.lod[1].queue_free(); ch.lod[1] = null
+			_free_all(ch.trees); ch.trees = null
+			_queued.erase(Vector3i(key.x, key.y, 1))
+	_missing = missing
+
+# ---------- trees ----------
+func _eucalypt() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var bark := Color(0.82, 0.8, 0.74).srgb_to_linear()      # ghost gum: white trunk
+	var leaf := Color(0.42, 0.48, 0.32).srgb_to_linear()
+	var leaf2 := Color(0.36, 0.42, 0.27).srgb_to_linear()
+	g.sides(-0.25, 0.0, -0.25, 0.25, 6.5, 0.25, bark)
+	g.box(-3.0, 5.8, -2.4, 2.6, 8.6, 2.2, leaf)
+	g.box(-1.6, 8.4, -1.8, 2.0, 10.2, 1.2, leaf2)
+	return g.to_mesh()
+
+func _shrub() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var c := Color(0.64, 0.52, 0.3).srgb_to_linear()      # spinifex: a straw-yellow hummock
+	g.sides(-0.6, 0.0, -0.6, 0.6, 0.55, 0.6, c)
+	g.top(-0.6, -0.6, 0.6, 0.6, 0.55, c.lightened(0.08))
+	return g.to_mesh()
+
+# ---------- the towns and the sights ----------
+## A frame standing on the ground at (x, z) of this frame, north still north.
+func site_xf(x: float, z: float) -> Transform3D:
+	var up := _up(x, z)
+	var e := Vector3(1, 0, 0)
+	e = (e - up * e.dot(up)).normalized()
+	return Transform3D(Basis(e, up, e.cross(up)).orthonormalized(), _lay(x, z, 0.0))
+
+## The ground's height at (x, z) of a site's frame (its own flat coordinates).
+func site_ground(xf: Transform3D, x: float, z: float) -> float:
+	var lc := local(pose * (xf * Vector3(x, 0.0, z)))
+	return (xf.affine_inverse() * _lay(lc.x, lc.y, height(lc.x, lc.y))).y
+
+func _site(name: String, at: Vector2) -> Node3D:
+	var n := Node3D.new()
+	n.name = name
+	n.transform = site_xf(at.x, at.y)
+	add_child(n)
+	return n
+
+func _c(hex: int) -> Color: return City.col(hex)
+
+func _label(parent: Node3D, text: String, pos: Vector3, px := 0.5) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 72
+	l.pixel_size = px
+	l.position = pos
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.modulate = Color(1, 0.95, 0.85, 0.9)
+	l.outline_size = 10
+	l.outline_modulate = Color(0, 0, 0, 0.6)
+	l.visibility_range_end = 26000.0
+	l.visibility_range_begin = 450.0      # names for finding a place from afar; up close you're there
+	parent.add_child(l)
+
+func _mesh(parent: Node3D, g: GeoBuilder, vis := 0.0) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = g.to_mesh()
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.8
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = m
+	if vis > 0.0: mi.visibility_range_end = vis
+	parent.add_child(mi)
+
+func _build_places() -> void:
+	for t in towns:
+		var n := _site(t[0], t[1])
+		var g := GeoBuilder.new()
+		var gf := func(x: float, z: float) -> float: return site_ground(n.transform, x, z)
+		match t[3]:
+			"city": _sydney(n, g, gf)
+			"town": _town(n, g, gf, t[0], t[2])
+			"outback": _alice(n, g, gf)
+			"opal": _coober(n, g, gf)
+			"resort": _yulara(n, g, gf)
+			_: _roadhouse(n, g, gf, t[0])
+		_mesh(n, g, 14000.0)
+		_label(n, t[0], Vector3(0, 220.0 if t[3] == "city" else 120.0, 0), 0.6 if t[3] == "city" else 0.4)
+	# Uluru and Kata Tjuta's names, high over them
+	var u := _site("Uluru", ll(131.04, 25.34))
+	_label(u, "Uluru", Vector3(0, 480.0, 0), 0.5)
+	var k := _site("Kata Tjuta", ll(128.6, 25.2))
+	_label(k, "Kata Tjuta", Vector3(0, 280.0, 0), 0.4)
+	# the airstrips: asphalt, a centre line, a windsock
+	for f in flats:
+		var a := _site("strip", f[0])
+		var g2 := GeoBuilder.new()
+		var hs: Vector2 = f[1]
+		var gy := site_ground(a.transform, 0, 0) + 0.12
+		var rot: float = f[2]
+		var ca := cos(rot)
+		var sa := sin(rot)
+		var q := func(u: float, v: float, y: float) -> Vector3: return Vector3(u * ca - v * sa, y, u * sa + v * ca)
+		g2.quad(q.call(-hs.x, -hs.y, gy), q.call(hs.x, -hs.y, gy), q.call(hs.x, hs.y, gy), q.call(-hs.x, hs.y, gy), Vector3.UP, 0, 0, 1, 1, _c(0x3a3a3c))
+		var dash := -hs.x + 30.0
+		while dash < hs.x - 30.0:
+			g2.quad(q.call(dash, -0.4, gy + 0.03), q.call(dash + 18.0, -0.4, gy + 0.03), q.call(dash + 18.0, 0.4, gy + 0.03), q.call(dash, 0.4, gy + 0.03), Vector3.UP, 0, 0, 1, 1, _c(0xf0f0e8))
+			dash += 40.0
+		var ws: Vector3 = q.call(-hs.x + 40.0, hs.y + 18.0, 0.0)
+		ws.y = site_ground(a.transform, ws.x, ws.z)
+		g2.box(ws.x - 0.08, ws.y, ws.z - 0.08, ws.x + 0.08, ws.y + 6.0, ws.z + 0.08, _c(0xdddddd))
+		g2.box(ws.x, ws.y + 5.4, ws.z - 0.25, ws.x + 2.2, ws.y + 5.9, ws.z + 0.25, _c(0xff7a1a))
+		_mesh(a, g2, 9000.0)
+
+## The highways: an asphalt ribbon with red dirt shoulders and a broken white line, laid on the
+## ground every 15 m.
+func _build_roads() -> void:
+	for r in roads:
+		var pts: PackedVector2Array = r[1]
+		var g := GeoBuilder.new()
+		var asphalt := _c(0x34312e)
+		var shoulder := _c(0x8a5a3a)
+		var white := _c(0xe8e6dc)
+		for i in pts.size() - 1:
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var len := a.distance_to(b)
+			var dir := (b - a) / len
+			var side := Vector2(-dir.y, dir.x)
+			var steps := int(len / 15.0) + 1
+			for s in steps:
+				var p0 := a + dir * (len * s / steps)
+				var p1 := a + dir * (len * (s + 1) / steps)
+				for band in [[-6.0, -3.6, shoulder, 0.18], [-3.6, 3.6, asphalt, 0.25], [3.6, 6.0, shoulder, 0.18]]:
+					var w0: float = band[0]
+					var w1: float = band[1]
+					var lift: float = band[3]
+					var v := [p0 + side * w0, p1 + side * w0, p1 + side * w1, p0 + side * w1]
+					var v3 := []
+					for q in v: v3.append(_lay(q.x, q.y, height(q.x, q.y) + lift))
+					g.quad(v3[0], v3[1], v3[2], v3[3], Vector3.UP, 0, 0, 1, 1, band[2])
+				if s % 2 == 0:
+					var m0 := p0 + dir * 2.0
+					var m1 := p0 + dir * 9.0
+					var w := [m0 - side * 0.12, m1 - side * 0.12, m1 + side * 0.12, m0 + side * 0.12]
+					var w3 := []
+					for q in w: w3.append(_lay(q.x, q.y, height(q.x, q.y) + 0.3))
+					g.quad(w3[0], w3[1], w3[2], w3[3], Vector3.UP, 0, 0, 1, 1, white)
+		var mi := MeshInstance3D.new()
+		mi.mesh = g.to_mesh()
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.roughness = 0.9
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mi.material_override = m
+		mi.visibility_range_end = 12000.0
+		add_child(mi)
+
+# ---------- Sydney ----------
+func _sydney(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
+	var R := Rng.new(61)
+	var glass := [_c(0x5f7a8c), _c(0x7a8e9a), _c(0x46586a), _c(0x9aa6ae), _c(0xc8c2b4)]
+	# the harbour runs east-west just north of the middle (z about -260 here)
+	var hz := (33.84 - 33.90) * KM_DEG
+	# the CBD: towers south of the water
+	for i in 70:
+		var x := -380.0 + R.next() * 700.0
+		var z := hz + 230.0 + R.next() * 400.0
+		if Vector2(x - 120.0, z - (hz + 235.0)).length() < 140.0 or absf(x + 40.0) < 30.0: continue   # the Opera House, the bridge road
+		var gy: float = gf.call(x, z)
+		if gy < 2.0: continue
+		var w := 9.0 + R.next() * 12.0
+		var h := 35.0 + pow(R.next(), 1.6) * 200.0
+		var c: Color = glass[int(R.next() * glass.size())]
+		g.box(x - w, gy - 1.0, z - w, x + w, gy + h, z + w, c)
+		g.box(x - w * 0.7, gy + h, z - w * 0.7, x + w * 0.7, gy + h + 4.0, z + w * 0.7, c.darkened(0.2))
+	# Sydney Tower: a thin shaft and its golden turret, over the city
+	var st := Vector3(-90.0, 0, hz + 430.0)
+	st.y = gf.call(st.x, st.z)
+	for k in 8:
+		var a := k * TAU / 8.0
+		g.box(st.x + cos(a) * 3.5 - 0.6, st.y, st.z + sin(a) * 3.5 - 0.6, st.x + cos(a) * 3.5 + 0.6, st.y + 236.0, st.z + sin(a) * 3.5 + 0.6, _c(0xb8bcc0))
+	g.box(st.x - 2.5, st.y, st.z - 2.5, st.x + 2.5, st.y + 236.0, st.z + 2.5, _c(0x9aa0a6))
+	for k in 6:
+		var r := 13.0 - absf(k - 2.5) * 1.6
+		g.box(st.x - r, st.y + 218.0 + k * 3.2, st.z - r, st.x + r, st.y + 221.2 + k * 3.2, st.z + r, _c(0xc9a24a) if k % 2 == 0 else _c(0x5a6a7a))
+	g.box(st.x - 0.4, st.y + 237.0, st.z - 0.4, st.x + 0.4, st.y + 268.0, st.z + 0.4, _c(0xd0d0d0))
+	# the Opera House on its point east of the bridge: a granite podium and the white shells
+	var op := Vector3(120.0, 0, hz + 235.0)
+	op.y = gf.call(op.x, op.z)
+	g.box(op.x - 62, op.y - 2, op.z - 38, op.x + 62, op.y + 7, op.z + 38, _c(0xc9a88a))
+	g.box(op.x - 70, op.y - 2, op.z - 46, op.x + 70, op.y + 1.5, op.z + 46, _c(0xb89a80))
+	for sl in [[-42.0, -8.0, 34.0, -1.0], [-22.0, -8.0, 28.0, -1.0], [-6.0, -8.0, 20.0, -1.0], [-34.0, 16.0, 16.0, 1.0],
+			[8.0, 14.0, 30.0, -1.0], [27.0, 14.0, 25.0, -1.0], [42.0, 14.0, 18.0, -1.0], [20.0, -20.0, 14.0, 1.0]]:
+		_sail(g, Vector3(op.x + sl[0], op.y + 7.0, op.z + sl[1]), sl[2], sl[3])
+	# the Harbour Bridge: a steel arch over the water, a lower chord and a flatter upper one tied
+	# by a lattice, the deck hung from it, granite pylons at each end
+	var bx := -40.0
+	var z0 := hz - 250.0
+	var z1 := hz + 250.0
+	var deck := 50.0
+	var steel := _c(0x5c6066)
+	var dark := _c(0x44484e)
+	var stone := _c(0xc4b79c)
+	for side in [-1.0, 1.0]:
+		var bz: float = z0 if side < 0 else z1
+		for e in [-19.0, 19.0]:
+			var py: float = gf.call(bx + e, bz)
+			g.box(bx + e - 6, py - 2, bz - 11, bx + e + 6, deck + 38.0, bz + 11, stone)
+			g.box(bx + e - 7, deck + 36.0, bz - 12, bx + e + 7, deck + 39.0, bz + 12, stone.darkened(0.08))
+	var yb := func(t: float) -> float: return deck - 14.0 + 112.0 * 4.0 * t * (1.0 - t)
+	var yt := func(t: float) -> float: return deck + 22.0 + 86.0 * 4.0 * t * (1.0 - t)
+	var segs := 40
+	for sg in segs:
+		var t0 := float(sg) / segs
+		var t1 := float(sg + 1) / segs
+		var za := lerpf(z0, z1, t0)
+		var zb := lerpf(z0, z1, t1)
+		var ba: float = yb.call(t0)
+		var bb: float = yb.call(t1)
+		var ta: float = yt.call(t0)
+		var tb: float = yt.call(t1)
+		for e in [-14.0, 14.0]:
+			var x: float = bx + e
+			# the chords: bands of plate on both sides of each arch
+			for dx in [-1.2, 1.2]:
+				g.face([Vector3(x + dx, ba, za), Vector3(x + dx, bb, zb), Vector3(x + dx, bb + 5.0, zb), Vector3(x + dx, ba + 5.0, za)], Vector3(dx, 0, 0), steel)
+				g.face([Vector3(x + dx, ta - 3.0, za), Vector3(x + dx, tb - 3.0, zb), Vector3(x + dx, tb, zb), Vector3(x + dx, ta, za)], Vector3(dx, 0, 0), steel)
+			g.face([Vector3(x - 1.2, ta, za), Vector3(x + 1.2, ta, za), Vector3(x + 1.2, tb, zb), Vector3(x - 1.2, tb, zb)], Vector3.UP, dark)
+			g.face([Vector3(x - 1.2, ba, za), Vector3(x + 1.2, ba, za), Vector3(x + 1.2, bb, zb), Vector3(x - 1.2, bb, zb)], Vector3.DOWN, dark)
+			# the lattice between them: a post and a diagonal each panel
+			g.box(x - 0.5, ba + 4.0, za - 0.5, x + 0.5, ta - 2.0, za + 0.5, steel)
+			var mid := (za + zb) * 0.5
+			var my := ((ba + bb) * 0.5 + (ta + tb) * 0.5) * 0.5
+			g.box(x - 0.4, my - 2.0, mid - 0.4, x + 0.4, my + 2.0, mid + 0.4, steel)
+			# hangers down to the deck
+			if ba > deck + 6.0 and sg % 2 == 0:
+				g.box(x - 0.3, deck, za - 0.3, x + 0.3, ba, za + 0.3, dark)
+		# cross-bracing over the top between the two arches
+		if sg % 2 == 0: g.box(bx - 14.0, ta - 1.5, za - 0.6, bx + 14.0, ta - 0.5, za + 0.6, dark)
+		g.box(bx - 18, deck - 2.0, za, bx + 18, deck, zb, _c(0x3a3a3a))
+	# the approach spans out beyond the pylons, down to the ground
+	for side in [-1.0, 1.0]:
+		var zs: float = z0 if side < 0 else z1
+		for k in 8:
+			var za2: float = zs + side * (12.0 + k * 30.0)
+			var zb2: float = za2 + side * 30.0
+			var gy2: float = gf.call(bx, zb2)
+			var yy := lerpf(deck, gy2 + 1.0, clampf((k + 1) / 8.0, 0.0, 1.0))
+			var yy0 := lerpf(deck, gy2 + 1.0, clampf(k / 8.0, 0.0, 1.0))
+			g.box(bx - 18, minf(yy, yy0) - 2.0, minf(za2, zb2), bx + 18, maxf(yy, yy0), maxf(za2, zb2), _c(0x3a3a3a))
+			g.box(bx - 4, gy2 - 1.0, zb2 - 2, bx + 4, minf(yy, yy0) - 2.0, zb2 + 2, stone)
+	# the suburbs: red tile roofs among the gums, on the hills round the harbour
+	for i in 260:
+		var a := R.next() * TAU
+		var rr := 600.0 + R.next() * 1200.0
+		var x := cos(a) * rr
+		var z := sin(a) * rr
+		var gy: float = gf.call(x, z)
+		if gy < 2.5: continue
+		var w := 6.0 + R.next() * 4.0
+		g.box(x - w, gy - 1.0, z - w * 0.8, x + w, gy + 3.2, z + w * 0.8, _c(0xe8dcc8) if R.next() < 0.6 else _c(0xb89070))
+		g.gable(x - w - 0.6, z - w * 0.8 - 0.6, x + w + 0.6, z + w * 0.8 + 0.6, gy + 3.2, 2.6, 0.4, _c(0xa84a30) if R.next() < 0.7 else _c(0x6a6a6a), _c(0xe8dcc8), R.next() < 0.5)
+
+## One of the Opera House's shells: a pointed white hood, its open mouth facing along z (dir).
+func _sail(g: GeoBuilder, at: Vector3, h: float, dir: float) -> void:
+	h *= 1.35
+	var w := h * 0.7
+	var L := h * 1.05
+	var A := at + Vector3(-w * 0.5, 0, 0)
+	var B := at + Vector3(w * 0.5, 0, 0)
+	var T := at + Vector3(0, h, 0.4 * L * dir)
+	var R1 := at + Vector3(0, 0.72 * h, -0.4 * L * dir)
+	var Bk := at + Vector3(0, 0, -L * dir)
+	var white := _c(0xf6f3ec)
+	var shade := _c(0xe2ded4)
+	g.face([A, T, R1], Vector3(-1, 0.4, 0), white)
+	g.face([A, R1, Bk], Vector3(-1, 0.3, 0), shade)
+	g.face([B, R1, T], Vector3(1, 0.4, 0), white)
+	g.face([B, Bk, R1], Vector3(1, 0.3, 0), shade)
+	g.face([A, B, T], Vector3(0, 0.2, dir), _c(0xb8ab94))     # the glass wall under the mouth
+
+# ---------- small towns ----------
+func _town(n: Node3D, g: GeoBuilder, gf: Callable, name: String, rad: float) -> void:
+	var R := Rng.new(name.hash())
+	var tropical := name == "Darwin" or name == "Cairns"
+	var towers := 9 if name == "Perth" else 3
+	for i in towers:
+		var x := -120.0 + R.next() * 240.0
+		var z := -120.0 + R.next() * 240.0
+		var gy: float = gf.call(x, z)
+		if gy < 2.0: continue
+		var w := 14.0 + R.next() * 12.0
+		var h := 25.0 + R.next() * (110.0 if name == "Perth" else 40.0)
+		g.box(x - w, gy - 1.0, z - w, x + w, gy + h, z + w, [_c(0x6f8696), _c(0xb8b0a0), _c(0x8a9aa4)][i % 3])
+	for i in int(rad * 0.14):
+		var a := R.next() * TAU
+		var rr := 140.0 + R.next() * rad * 0.9
+		var x := cos(a) * rr
+		var z := sin(a) * rr
+		var gy: float = gf.call(x, z)
+		if gy < 2.5: continue
+		var w := 6.0 + R.next() * 4.0
+		g.box(x - w, gy - 1.0 + (1.6 if tropical else 0.0), z - w * 0.8, x + w, gy + (4.8 if tropical else 3.2), z + w * 0.8, _c(0xf0ece0) if tropical else _c(0xe0d4c0))
+		if tropical:
+			for sx in [-w + 0.5, w - 0.5]:
+				for sz in [-w * 0.8 + 0.5, w * 0.8 - 0.5]:
+					g.box(x + sx - 0.2, gy - 1.0, z + sz - 0.2, x + sx + 0.2, gy + 1.6, z + sz + 0.2, _c(0x8a8a8a))     # on stilts
+		g.gable(x - w - 0.8, z - w * 0.8 - 0.8, x + w + 0.8, z + w * 0.8 + 0.8, gy + (4.8 if tropical else 3.2), 2.2, 0.5, _c(0x9aa0a4) if tropical else _c(0xa84a30), _c(0xf0ece0), R.next() < 0.5)
+	if tropical:
+		for i in 40:
+			var a := R.next() * TAU
+			var rr := 80.0 + R.next() * rad
+			var x := cos(a) * rr
+			var z := sin(a) * rr
+			var gy: float = gf.call(x, z)
+			if gy < 1.0: continue
+			_palm(g, Vector3(x, gy, z), 7.0 + R.next() * 5.0, R.next() * TAU)
+
+func _palm(g: GeoBuilder, p: Vector3, h: float, a: float) -> void:
+	var trunk := _c(0x7a6548)
+	var leaf := _c(0x3f7a2e)
+	g.box(p.x - 0.2, p.y, p.z - 0.2, p.x + 0.2, p.y + h, p.z + 0.2, trunk)
+	for k in 6:
+		var d := Vector2(cos(a + k * 1.047), sin(a + k * 1.047))
+		g.box(p.x + d.x * 1.6 - 0.4, p.y + h - 0.6, p.z + d.y * 1.6 - 0.4, p.x + d.x * 1.6 + 0.4, p.y + h - 0.2, p.z + d.y * 1.6 + 0.4, leaf)
+		g.box(p.x + minf(0.0, d.x * 3.0) - 0.3, p.y + h - 1.2, p.z + minf(0.0, d.y * 3.0) - 0.3, p.x + maxf(0.0, d.x * 3.0) + 0.3, p.y + h - 0.8, p.z + maxf(0.0, d.y * 3.0) + 0.3, leaf)
+
+## A building with a corrugated roof and a veranda all round: the outback's way of building.
+func _veranda(g: GeoBuilder, x: float, z: float, gy: float, w: float, d: float, wall: Color, roof: Color) -> void:
+	g.box(x - w, gy - 1.0, z - d, x + w, gy + 3.4, z + d, wall)
+	g.box(x - w - 2.4, gy + 3.4, z - d - 2.4, x + w + 2.4, gy + 3.6, z + d + 2.4, roof)
+	for sx in [-w - 2.2, w + 2.2]:
+		for sz in [-d - 2.2, d + 2.2]:
+			g.box(x + sx - 0.1, gy, z + sz - 0.1, x + sx + 0.1, gy + 3.4, z + sz + 0.1, _c(0x6a5a48))
+	g.gable(x - w, z - d, x + w, z + d, gy + 3.6, 1.6, 0.3, roof, wall, w > d)
+
+func _alice(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
+	var R := Rng.new(1872)
+	# the Todd River: a wide dry bed of pale sand through the middle, river gums along it
+	for k in 40:
+		var z := -700.0 + k * 35.0
+		var x := 40.0 * sin(k * 0.3)
+		if k % 3 == 0:
+			for s in [-34.0, 34.0]:
+				var gy2: float = gf.call(x + s, z)
+				var tb := _c(0xe8e4dc)
+				g.box(x + s - 0.4, gy2, z - 0.4, x + s + 0.4, gy2 + 9.0, z + 0.4, tb)
+				g.box(x + s - 4.5, gy2 + 7.0, z - 4.0, x + s + 4.5, gy2 + 12.0, z + 4.0, _c(0x5a6a3a))
+	# the town: low buildings with verandas, along a grid
+	for i in 60:
+		var x := -420.0 + (i % 10) * 85.0 + R.next() * 20.0
+		var z := -260.0 + (i / 10) * 95.0 + R.next() * 20.0
+		if absf(x - 40.0 * sin((z + 700.0) / 35.0 * 0.3)) < 60.0: continue
+		var gy: float = gf.call(x, z)
+		_veranda(g, x, z, gy, 7.0 + R.next() * 8.0, 6.0 + R.next() * 5.0, [_c(0xe8dcc0), _c(0xd0b890), _c(0xc8a078)][i % 3], [_c(0x9aa0a4), _c(0x7a8a6a), _c(0xa84a30)][int(R.next() * 3)])
+	# Anzac Hill's flag, the roadhouse, the sign
+	var gy0: float = gf.call(380.0, -380.0)
+	g.box(379.8, gy0, -380.2, 380.2, gy0 + 12.0, -379.8, _c(0xdddddd))
+	g.box(380.2, gy0 + 10.0, -380.1, 383.2, gy0 + 11.8, -379.9, _c(0x1a3a8a))
+	_roadsign(g, gf, Vector3(-80.0, 0, 640.0), "ALICE SPRINGS", n)
+
+func _roadsign(g: GeoBuilder, gf: Callable, p: Vector3, text: String, parent: Node3D) -> void:
+	var gy: float = gf.call(p.x, p.z)
+	g.box(p.x - 2.6, gy, p.z - 0.1, p.x - 2.4, gy + 3.2, p.z + 0.1, _c(0x8a8a8a))
+	g.box(p.x + 2.4, gy, p.z - 0.1, p.x + 2.6, gy + 3.2, p.z + 0.1, _c(0x8a8a8a))
+	g.box(p.x - 3.0, gy + 2.0, p.z - 0.05, p.x + 3.0, gy + 3.6, p.z + 0.05, _c(0x1d6b3a))
+	for s in [1.0, -1.0]:
+		var l := Label3D.new()
+		l.text = text
+		l.font_size = 48
+		l.pixel_size = 0.012
+		l.position = Vector3(p.x, gy + 2.8, p.z + 0.07 * s)
+		l.rotation.y = 0.0 if s > 0 else PI
+		l.visibility_range_end = 300.0
+		parent.add_child(l)
+
+func _coober(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
+	var R := Rng.new(1915)
+	# mullock heaps: pale cones of spoil from the opal shafts, everywhere
+	for i in 140:
+		var a := R.next() * TAU
+		var rr := 150.0 + R.next() * 900.0
+		var x := cos(a) * rr
+		var z := sin(a) * rr
+		var gy: float = gf.call(x, z)
+		var hh := 3.0 + R.next() * 5.0
+		var w := hh * 1.3
+		g.pyramid(x, z, w, gy - 0.5, hh, _c(0xd8c8b0) if R.next() < 0.6 else _c(0xc89a70))
+	# a few buildings above ground, the rest dug in: doors in the low hill
+	for i in 14:
+		var x := -150.0 + R.next() * 300.0
+		var z := -100.0 + R.next() * 200.0
+		_veranda(g, x, z, gf.call(x, z), 6.0 + R.next() * 4.0, 5.0, _c(0xd8b890), _c(0x9aa0a4))
+	for i in 10:
+		var x := -300.0 + i * 60.0
+		var z := 260.0
+		var gy: float = gf.call(x, z)
+		g.box(x - 1.0, gy, z - 0.2, x + 1.0, gy + 2.2, z + 0.2, _c(0x5a4030))
+		g.box(x - 4.0, gy - 1.0, z - 6.0, x + 4.0, gy + 3.0, z + 0.0, _c(0xc89a70))
+	_roadsign(g, gf, Vector3(60.0, 0, -420.0), "COOBER PEDY", n)
+
+func _yulara(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
+	# the resort: low, sand-coloured, white sails over the courtyards
+	for i in 12:
+		var a := i * TAU / 12.0
+		var x := cos(a) * 120.0
+		var z := sin(a) * 80.0
+		var gy: float = gf.call(x, z)
+		g.box(x - 16, gy - 1, z - 8, x + 16, gy + 5, z + 8, _c(0xc8a07a))
+		g.pyramid(x, z, 9.0, gy + 5.0, 5.0, _c(0xf4f1ea))
+	_roadsign(g, gf, Vector3(0.0, 0, 220.0), "ULURU-KATA TJUTA", n)
+
+func _roadhouse(n: Node3D, g: GeoBuilder, gf: Callable, name: String) -> void:
+	var gy: float = gf.call(0, 0)
+	_veranda(g, 0.0, 0.0, gy, 12.0, 8.0, _c(0xe0d0b0), _c(0xa84a30))
+	# the fuel canopy and its pumps, a road train parked out the back
+	g.box(-10.0, gy + 4.6, 18.0, 10.0, gy + 5.2, 30.0, _c(0xf0e8d8))
+	for sx in [-8.0, 8.0]:
+		g.box(sx - 0.2, gy, 23.8, sx + 0.2, gy + 4.6, 24.2, _c(0x8a8a8a))
+		g.box(sx - 0.5, gy, 25.5, sx + 0.5, gy + 1.6, 26.5, _c(0xd02020))
+	for k in 3:
+		var z := -40.0 - k * 15.0
+		var gy2: float = gf.call(0, z)
+		g.box(-1.3, gy2 + 1.0, z - 6.5, 1.3, gy2 + 4.0, z + 6.5, _c(0xd8d0c0) if k > 0 else _c(0xb02a20))
+		for w in [-4.5, 0.0, 4.5]:
+			g.box(-1.4, gy2, z + w - 0.5, 1.4, gy2 + 1.0, z + w + 0.5, _c(0x202020))
+	# a windmill: the outback's water pump
+	var wy: float = gf.call(40.0, 10.0)
+	g.box(39.8, wy, 9.8, 40.2, wy + 10.0, 10.2, _c(0x9a9a9a))
+	for k in 8:
+		var a := k * TAU / 8.0
+		g.box(40.0 + cos(a) * 1.6 - 0.15, wy + 10.0 + sin(a) * 1.6 - 0.15, 9.6, 40.0 + cos(a) * 1.6 + 0.15, wy + 10.0 + sin(a) * 1.6 + 0.15, 9.7, _c(0xbcbcbc))
+	g.box(38.0, wy, 14.0, 42.0, wy + 2.0, 18.0, _c(0x6a6a6a))
+	_roadsign(g, gf, Vector3(-20.0, 0, 40.0), name.to_upper() + " ROADHOUSE", n)
+
+# ---------- life: road trains on the highways, mobs of kangaroos ----------
+var trucks: Array = []        # {node, road, s, dir, v}
+var roos: Array = []          # {node, home, p, to, phase, wait}
+var road_len: Array = []      # per road: cumulative length at each point
+
+## Where along a highway: [point, direction] at distance s.
+func _along(r: int, s: float) -> Array:
+	var pts: PackedVector2Array = roads[r][1]
+	var cum: PackedFloat32Array = road_len[r]
+	s = clampf(s, 0.0, cum[cum.size() - 1])
+	var i := 0
+	while i < cum.size() - 2 and cum[i + 1] < s: i += 1
+	var a := pts[i]
+	var b := pts[i + 1]
+	var t := (s - cum[i]) / maxf(cum[i + 1] - cum[i], 0.001)
+	return [a.lerp(b, t), (b - a).normalized()]
+
+## Stand a node at (x, z) of this frame, facing along dir (a direction in x, z).
+func _stand(n: Node3D, p: Vector2, dir: Vector2, lift: float) -> void:
+	var up := _up(p.x, p.y)
+	var f := Vector3(dir.x, 0, dir.y)
+	f = (f - up * f.dot(up)).normalized()
+	n.transform = Transform3D(Basis(up.cross(f), up, f).orthonormalized(), _lay(p.x, p.y, height(p.x, p.y) + lift))
+
+func _build_life() -> void:
+	for r in roads:
+		var pts: PackedVector2Array = r[1]
+		var cum := PackedFloat32Array([0.0])
+		for i in range(1, pts.size()): cum.append(cum[i - 1] + pts[i - 1].distance_to(pts[i]))
+		road_len.append(cum)
+	# road trains: a prime mover and three trailers, 50 m of truck
+	var g := GeoBuilder.new()
+	var red := _c(0xb3261e)
+	var chrome := _c(0xc8ccd0)
+	var tyre := _c(0x1c1c1c)
+	var box := _c(0xe6e1d6)
+	g.box(-1.25, 1.0, 0.0, 1.25, 3.4, 2.6, red)          # cab
+	g.box(-1.25, 1.0, 2.6, 1.25, 2.2, 4.6, red)          # bonnet
+	g.box(-1.3, 0.5, 4.6, 1.3, 1.4, 5.0, chrome)         # roo bar
+	g.box(-0.9, 3.4, 0.2, -0.7, 4.6, 0.4, chrome)        # stacks
+	g.box(0.7, 3.4, 0.2, 0.9, 4.6, 0.4, chrome)
+	for k in 3:
+		var z0 := -2.0 - k * 15.5
+		g.box(-1.25, 1.3, z0 - 14.5, 1.25, 4.1, z0, box)
+		g.box(-1.0, 0.9, z0 - 14.5, 1.0, 1.3, z0, _c(0x3a3a3a))
+		for wz in [z0 - 1.5, z0 - 2.8, z0 - 12.0, z0 - 13.3]:
+			g.box(-1.3, 0.0, wz - 0.5, 1.3, 1.0, wz + 0.5, tyre)
+	for wz in [3.6, 0.5, -0.8]:
+		g.box(-1.3, 0.0, wz - 0.5, 1.3, 1.0, wz + 0.5, tyre)
+	var tm := g.to_mesh()
+	var tmat := StandardMaterial3D.new()
+	tmat.vertex_color_use_as_albedo = true
+	tmat.roughness = 0.6
+	var R := Rng.new(1788)
+	for ri in roads.size():
+		var cum: PackedFloat32Array = road_len[ri]
+		var n := clampi(int(cum[cum.size() - 1] / 9000.0), 1, 3)
+		for k in n:
+			var mi := MeshInstance3D.new()
+			mi.mesh = tm
+			mi.material_override = tmat
+			mi.visibility_range_end = 5000.0
+			add_child(mi)
+			trucks.append({"node": mi, "road": ri, "s": R.next() * cum[cum.size() - 1], "dir": 1.0 if k % 2 == 0 else -1.0, "v": 24.0 + R.next() * 4.0})
+	# kangaroos
+	var kg := GeoBuilder.new()
+	var fur := _c(0x9a6a48)
+	var pale := _c(0xc8a888)
+	kg.box(-0.22, 0.55, -0.35, 0.22, 1.05, 0.25, fur)      # body
+	kg.box(-0.18, 0.95, 0.05, 0.18, 1.35, 0.35, fur)       # chest
+	kg.box(-0.1, 1.3, 0.2, 0.1, 1.55, 0.5, fur)            # head
+	kg.box(-0.1, 1.55, 0.22, -0.04, 1.75, 0.3, fur)        # ears
+	kg.box(0.04, 1.55, 0.22, 0.1, 1.75, 0.3, fur)
+	kg.box(-0.08, 0.35, -1.2, 0.08, 0.55, -0.3, fur)       # tail
+	kg.box(-0.25, 0.0, -0.2, -0.12, 0.6, 0.3, pale)        # legs, feet forward
+	kg.box(0.12, 0.0, -0.2, 0.25, 0.6, 0.3, pale)
+	kg.box(-0.12, 0.85, 0.3, 0.12, 1.0, 0.45, pale)        # arms
+	var km := kg.to_mesh()
+	for m in [[133.6, 24.2], [132.4, 25.7], [135.2, 22.4], [134.4, 23.4], [146.3, 27.2], [117.6, 30.6], [140.4, 31.6], [131.2, 25.9]]:
+		var c := ll(m[0], m[1])
+		for k in 6:
+			var mi := MeshInstance3D.new()
+			mi.mesh = km
+			mi.material_override = tmat
+			mi.visibility_range_end = 900.0
+			add_child(mi)
+			var p := c + Vector2(R.next() - 0.5, R.next() - 0.5) * 40.0
+			roos.append({"node": mi, "home": c, "p": p, "to": p, "phase": R.next() * TAU, "wait": R.next() * 4.0, "flee": 0.0})
+
+func _animate(dt: float, me: Vector2) -> void:
+	for t in trucks:
+		var cum: PackedFloat32Array = road_len[t.road]
+		var L := cum[cum.size() - 1]
+		t.s += t.v * dt * t.dir
+		if t.s > L: t.s = L; t.dir = -1.0
+		elif t.s < 0.0: t.s = 0.0; t.dir = 1.0
+		var at := _along(t.road, t.s)
+		var p: Vector2 = at[0]
+		var near := p.distance_to(me) < 6000.0
+		(t.node as Node3D).visible = near
+		if not near: continue
+		var d: Vector2 = (at[1] as Vector2) * t.dir
+		# they keep left, as they do there
+		_stand(t.node, p + Vector2(d.y, -d.x) * 1.9, d, 0.25)
+	for r in roos:
+		var n: Node3D = r.node
+		var near: bool = (r.p as Vector2).distance_to(me) < 1500.0
+		n.visible = near
+		if not near: continue
+		var p: Vector2 = r.p
+		# something big coming: off they go, away from it
+		if p.distance_to(me) < 45.0 and r.flee <= 0.0:
+			r.flee = 4.0
+			r.to = p + (p - me).normalized() * 80.0
+		r.flee -= dt
+		var to: Vector2 = r.to
+		if p.distance_to(to) < 1.0:
+			r.wait -= dt
+			if r.wait <= 0.0:
+				r.wait = 2.0 + randf() * 6.0
+				var h: Vector2 = r.home
+				r.to = h + Vector2(randf() - 0.5, randf() - 0.5) * 120.0
+			_stand(n, p, Vector2(sin(r.phase), cos(r.phase)), 0.0)
+			continue
+		var sp := 11.0 if r.flee > 0.0 else 4.5
+		var dir := (to - p).normalized()
+		r.p = p + dir * minf(sp * dt, p.distance_to(to))
+		r.phase += dt * sp * 1.1
+		_stand(n, r.p, dir, absf(sin(r.phase)) * (0.9 if r.flee > 0.0 else 0.5))
+
+# ---------- for the menus ----------
+## Where fast travel puts you: beside the town, out of its buildings.
+const ARRIVE := {"Alice Springs": [133.88, 23.70, 0.0, 520.0], "Uluru": [131.04, 25.34, 0.0, 700.0], "Sydney": [151.19, 33.90, -900.0, 250.0]}
+func arrive(name: String) -> Vector2:
+	var a: Array = ARRIVE[name]
+	return ll(a[0], a[1]) + Vector2(a[2], a[3])
+
+## The coast for the planet map (which is drawn out from home: a point rho over the surface at
+## bearing phi sits at (cos phi, sin phi) * rho). That far round the world the map would smear
+## the continent sideways, so it's drawn at its true shape, set down where its middle is.
+func outline_map() -> Array:
+	var m := func(t: Vector3) -> Vector2:
+		var sf := Planet.surface(t)
+		return Vector2(cos(sf[3]), sin(sf[3])) * sf[2]
+	var c0: Vector2 = m.call(pose.origin)
+	var ex: Vector2 = ((m.call(pose * Vector3(500, 0, 0)) as Vector2) - c0).normalized()
+	var ez: Vector2 = ((m.call(pose * Vector3(0, 0, 500)) as Vector2) - c0).normalized()
+	var out := []
+	for poly in [coast_v, tas_v]:
+		var pp := PackedVector2Array()
+		for q in poly: pp.append(c0 + ex * q.x + ez * q.y)
+		out.append(pp)
+	return out
