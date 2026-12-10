@@ -334,7 +334,8 @@ func press(act: String, dir: int) -> void:
 			P.toast.emit("Autothrottle " + ("on: %d kt" % int(P.sel_spd) if P.at else "off"))
 		"STAB":
 			P.stab = not P.stab
-			P.toast.emit("Fly-by-wire stabiliser " + ("on: let go and it holds" if P.stab else "off: direct law"))
+			P._alt_hold_on = false
+			P.toast.emit("Stabiliser ON: let go of the stick and it levels the wings and holds your altitude" if P.stab else "Stabiliser OFF: direct control, it only trims itself for level flight")
 		"HDG": P.sel_hdg = fposmod(P.sel_hdg + dir, 360.0); P.lat_mode = "HDG SEL"
 		"HDG_SEL": P.lat_mode = "HDG SEL"
 		"HDG_SYNC":

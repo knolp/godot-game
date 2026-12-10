@@ -1024,12 +1024,11 @@ func _dev_args() -> void:
 		for f in 1800:
 			if J.ias_kt() > 138.0 or rot_t > 0.0:
 				rot_t += 1.0 / 30.0
-				J.bot["e"] = -0.6 if rot_t < 4.0 else 0.0
+				J.bot["e"] = -0.6 if rot_t < 4.0 else (-0.12 if J.vs_fpm() < 2000.0 else 0.0)     # keep it climbing
 			step.call(1)
 			if not J.on_ground and lifted == 0.0:
 				lifted = Vector2(J.global_position.x - x0.x, J.global_position.z - x0.z).length()
 				lg.call("lift-off after %d m" % int(lifted))
-				J.bot.erase("e")
 			if not J.on_ground and J.altitude() > 120.0 and J.gear_down: J.gear_down = false
 			if J.altitude() > 300.0 and f % 30 == 0 and J.flap_i > 0: J.flap_i -= 1
 			if J.altitude() > 400.0: break
@@ -1052,8 +1051,24 @@ func _dev_args() -> void:
 		J.bot = {"x": 1}
 		step.call(30 * 15)
 		lg.call("stab, 15 s hands off")
+		step.call(30 * 30)
+		lg.call("stab, 45 s hands off")
+		# the take-off case: climbing hard, full thrust, let go: it should level off
+		J.bot = {"e": -0.5, "t": 1.0}
+		step.call(30 * 6)
+		lg.call("pulled up")
+		J.bot = {"t": 1.0}
+		step.call(30 * 40)
+		lg.call("let go at full thrust, 40 s")
+		J.stab = false
+		J.flap_i = 0
+		J.bot = {"t": 0.6}
+		step.call(30 * 40)
+		lg.call("stab off, flaps up, 40 s")
+		J.stab = true
 		# an approach to 27: 3 km out on the centre line, 160 m up, gear down, flaps 30
 		planet.go_home()
+		J.bot = {"x": 1}
 		var ap0 := Airport.w(Airport.HL + 2500.0, 0.0)
 		var yaw27 := atan2(-Airport.U.x, -Airport.U.y)
 		J.global_transform = Transform3D(Basis(Vector3.UP, yaw27) * Basis(Vector3.RIGHT, -0.05), Vector3(ap0.x, Airport.y0 + 133.0, ap0.y))

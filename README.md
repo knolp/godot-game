@@ -198,8 +198,12 @@ Up the airstairs (F) to the flight deck (V switches the view):
 - **Flying**: Space/Shift thrust, W/S pitch, A/D roll, Q/E rudder (and A/D steer the nose wheel
   while slow), ] and [ flaps (0-1-5-10-20-25-30), G gear, B brakes, P parking brake, R reversers,
   K spoilers/speedbrake, O autobrake. Take off with flaps 10 or 20, rotate at 140 kt.
-- **The stabiliser** (STAB, Y, on by default): the controls are fly-by-wire. Let go of the stick
-  and it holds the flight path and rolls the wings level.
+- **The stabiliser** (STAB, Y, on by default): the controls are fly-by-wire. The stick asks for a
+  pitch and a roll rate; let go and it levels off, holds the altitude you were at and rolls the
+  wings level. To climb or descend, keep the stick back or forward, or set an altitude on the
+  autopilot. On final (gear down, flaps 25 or 30, below 1000 ft) it holds your descent instead, so
+  it doesn't float: you flare by pulling back. With STAB off (direct) it only trims itself for
+  level flight, and you fly it.
 - **The autopilot**: set a heading and let it be. Z engages it (in the air); it turns to the
   selected heading at up to 25° of bank, climbs or descends at the selected vertical speed to the
   selected altitude and holds it. T is the autothrottle, which holds the selected speed. H takes

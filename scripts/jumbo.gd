@@ -71,6 +71,8 @@ var sel_alt := 3000.0               # feet
 var sel_vs := 1800.0                # feet per minute
 var sel_spd := 250.0                # knots (indicated)
 var _gamma_hold := 0.0
+var _alt_hold := 0.0
+var _alt_hold_on := false
 var _bank_hold := 0.0
 var _crash_t := 0.0
 var _bump_t := 0.0
@@ -493,6 +495,8 @@ func fly(dt: float) -> void:
 	else:
 		brakes = false
 	# touching the stick takes the autopilot off, as it would
+	if not ap or on_ground: _alt_hold_on = _alt_hold_on and not on_ground
+	if ap: _alt_hold_on = false
 	if ap and (absf(ein) > 0.5 or absf(ain) > 0.5):
 		ap = false
 		toast.emit("Autopilot disconnect")
@@ -639,19 +643,31 @@ func _air(dt: float, b: Basis, pos: Vector3, gy: float, thrust: float, q: float,
 		# keep the nose up in the turn
 		pr -= absf(sin(bank)) * 0.012
 	elif stab:
-		# fly-by-wire: the stick asks for rates; let go and it holds the path and levels the wings
+		# fly-by-wire: the stick asks for a pitch rate; let go and it levels off and holds the
+		# altitude it was at (a little past it, as it rounds out), and rolls the wings level
 		if absf(elev) > 0.05:
 			pr = elev * 0.09
-			_gamma_hold = gamma
+			_alt_hold_on = false
 		else:
-			pr = -clampf((_gamma_hold - gamma) * 1.2, -0.05, 0.05) * cos(bank) - absf(sin(bank)) * 0.012
+			if not _alt_hold_on:
+				_alt_hold = _alt_m() + vel.y * 2.5
+				_gamma_hold = clampf(gamma, -0.08, 0.0)
+				_alt_hold_on = true
+			var vs_t := clampf((_alt_hold - _alt_m()) * 0.25, -10.0, 10.0)
+			var g_t := asin(clampf(vs_t / maxf(v, 1.0), -0.2, 0.2))
+			# on final (gear down, landing flaps, low): keep coming down the path you were on
+			if gear_down and flap_i >= 5 and altitude() < 300.0: g_t = _gamma_hold
+			pr = -clampf((g_t - gamma) * 1.2, -0.05, 0.05) * cos(bank) - absf(sin(bank)) * 0.012
 		if absf(ail) > 0.05:
 			rr = ail * 0.22
 		else:
 			# let go: it rolls the wings level, gently
 			rr = clampf(-bank * 0.8, -0.09, 0.09)
 	else:
-		pr = (elev * 0.12 + (aoa - 0.06 - 0.03 * flap_pos) * 1.2) * fct
+		# direct law: it trims itself for level flight at the speed it's doing, nothing more
+		var cl_lvl := (MASS * G * cos(gamma) - thrust * sin(gamma + aoa)) / maxf(q * WING_S, 1.0) * (1.0 - 4.0 * gamma)
+		var a_trim := clampf((cl_lvl - 0.28 - 0.75 * flap_pos + 0.5 * spoilers) / 5.0, -0.2, 0.2)
+		pr = (elev * 0.12 + (aoa - a_trim) * 1.2) * fct
 		rr = (ail * 0.3 - bank * 0.06) * fct
 	# protection: no deep stalls, no over-banking
 	if aoa > stall_a - 0.03: pr = maxf(pr, 0.04 + (aoa - stall_a + 0.03) * 2.0)
@@ -772,7 +788,7 @@ func hint() -> String:
 	if not any_running():
 		return "I: quick start. Or by hand: BATTERY on, APU start, then each engine's START switch and its FUEL CONTROL to RUN. V: flight deck."
 	if on_ground and park_brake: return "P releases the parking brake. Space/Shift thrust, Q/E or A/D steer, B brakes. ] flaps 10 or 20 for take-off."
-	if on_ground: return "Full thrust (Space), rotate (S) at 140 kt, G gear up once climbing. O autobrake, R reversers, K spoilers."
+	if on_ground: return "Full thrust (Space), rotate (S) at 140 kt and keep pulling gently to climb; let go and STAB levels off. G gear up."
 	if synth.stall: return "STALL! Nose down and add thrust."
 	var ap_s := "A/P %s · %s %03d° · %s %d ft" % ["ON" if ap else "off", lat_mode, int(sel_hdg), vert_mode, int(sel_alt)] if ap else "Z autopilot, H hold heading, J hold altitude, T autothrottle"
 	return ap_s + "  ·  -/= heading, PgUp/PgDn altitude, Home/End speed, Y stab " + ("on" if stab else "off")
