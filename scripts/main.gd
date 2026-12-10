@@ -35,6 +35,7 @@ var landmarks: Landmarks
 var heli: Helicopter
 var plane: Cessna
 var jumbo: Jumbo
+var air_traffic: AirportTraffic
 var aircraft = null          # the Helicopter or Cessna you are in (same interface), or null
 var flying := false
 var menu: PauseMenu
@@ -127,6 +128,9 @@ func _ready() -> void:
 	jumbo.setup(col, Airport.spawn())
 	jumbo.toast.connect(hud.show_toast)
 	jumbo.exit_requested.connect(_exit_air)
+	air_traffic = AirportTraffic.new()
+	add_child(air_traffic)
+	air_traffic.setup()
 	jet = Jet.new()
 	add_child(jet)
 	jet.setup(col, north.jet_spawn)
@@ -1001,6 +1005,43 @@ func _dev_args() -> void:
 			_fast_travel(Vector2(City.ave_x(4) - 6, City.st_z(5)))
 			printerr("ausrally home: far %s, driving %s, car at (%.0f, %.1f, %.0f), out cars %d" % [Planet.far, driving == car, car.x, car.y, car.z, _out_cars.size()])
 			get_tree().quit()
+	if args.has("--airtest"):
+		var A := air_traffic
+		printerr("airtest: loop %.0f s, %d points, second jumbo %.0f s behind" % [A.period, A.pts.size(), A.planes[1].off])
+		var last := ""
+		var t := 0.0
+		while t < A.period:
+			var st := A._at(t)
+			var p: Vector3 = st[0]
+			var tag := "air" if p.y > 0.5 else ("stand" if Vector2(p.x, p.z).distance_to(A.STAND2) < 3.0 else ("runway" if absf(p.z) < 5.0 else "taxi"))
+			if st[2] == 1: tag = "pushback"
+			if st[3] == 1: tag = "hidden"
+			if tag != last:
+				printerr("airtest   %4.0f s: %s at u %.0f v %.0f alt %.0f" % [t, tag, p.x, p.z, p.y])
+				last = tag
+			t += 1.0
+		var near := 1e9
+		t = 0.0
+		while t < A.period:
+			var a := A._at(t)
+			var b := A._at(fmod(t + A.planes[1].off, A.period))
+			if a[0].y < 60.0 and b[0].y < 60.0 and a[3] == 0 and b[3] == 0:
+				near = minf(near, Vector2(a[0].x, a[0].z).distance_to(Vector2(b[0].x, b[0].z)))
+			t += 0.5
+		for tt in [121.0, 132.0, 250.0]:
+			A._t = tt
+			A._place(0.0)
+			printerr("airtest   at %.0f s the first is at %s (runway frame %s), the second at %s" % [tt, A.planes[0].node.global_position, Airport.local(A.planes[0].node.global_position.x, A.planes[0].node.global_position.z), Airport.local(A.planes[1].node.global_position.x, A.planes[1].node.global_position.z)])
+		printerr("airtest: closest the two come on the ground: %.0f m; %s" % [near, "PASS" if near > 70.0 else "FAIL"])
+		var L := planet.airliners
+		var tot := 0.0
+		for pl in L.planes: tot += (pl.cum as PackedFloat32Array)[(pl.cum as PackedFloat32Array).size() - 1]
+		printerr("airtest: %d airliners on the airways, routes %.0f km in all" % [L.planes.size(), tot / 1000.0])
+		for pl in L.planes:
+			var T: Transform3D = L.true_xf(pl)
+			printerr("airtest   liner at rho %.0f alt %.0f" % [Planet.surface(T.origin)[2], pl.alt])
+		get_tree().quit()
+		return
 	if args.has("--jumbotest"):
 		var J := jumbo
 		J.toast.connect(func(t): printerr("jumbotest   [toast] ", t, " at ", Airport.local(J.global_position.x, J.global_position.z)))
@@ -1548,6 +1589,11 @@ func _dev_args() -> void:
 			if w.size() > 6:
 				while tod.current_name() != w[6]: tod.next()
 				tod.step(1.0, true)
+			if w.size() > 7:
+				# the airport's jumbos at this time of their loop
+				air_traffic._t = float(w[7])
+				air_traffic.set_process(false)
+				air_traffic._place(0.0)
 			# a height written as gN means N metres above the ground there
 			var cy := City.ground_y(float(w[1]), float(w[3])) + float(w[2].substr(1)) if w[2].begins_with("g") else float(w[2])
 			free_cam = Transform3D(Basis.from_euler(Vector3(float(w[5]), float(w[4]) + PI, 0)), Vector3(float(w[1]), cy, float(w[3])))
@@ -1587,8 +1633,53 @@ func _dev_args() -> void:
 		hud.visible = false
 		for line in FileAccess.get_file_as_string(args[ak + 1]).split("\n", false):
 			var w := line.split(" ", false)
-			if w.size() < 5 or line.begins_with("#"): continue
+			if (w.size() < 5 and not (line.begins_with("stats") or line.begins_with("auslook"))) or line.begins_with("#"): continue
 			var ctn: Continent = planet.islands.continent
+			if w[0] == "stats":
+				var vp := get_viewport().get_viewport_rid()
+				for f in 4: await get_tree().process_frame
+				var t0 := Time.get_ticks_usec()
+				for f in 10: await get_tree().process_frame
+				printerr("stats %s: %d triangles, %d draw calls, %d objects, %.1f ms/frame (this machine)" % [w[1],
+					RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+					RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+					RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME),
+					(Time.get_ticks_usec() - t0) / 10000.0])
+				continue
+			if w[0] == "auslook":
+				# from the ground in Australia, off to the side of an airliner's track, looking up at it
+				var pl3: Dictionary = planet.airliners.planes[int(w[1])]
+				pl3.v = 0.0
+				var T3: Transform3D = planet.airliners.true_xf(pl3)
+				var lq := ctn.local(T3.origin)
+				var side := Vector2((ctn.pose.affine_inverse().basis * T3.basis.x).x, (ctn.pose.affine_inverse().basis * T3.basis.x).z).normalized() * float(w[2])
+				var g := lq + side
+				_aus_cam(g.x / Continent.KM_DEG + Continent.LON0, g.y / Continent.KM_DEG + Continent.LAT0, 2.0, 0.0, 0.0)
+				await _aus_settle()
+				var eye3: Vector3 = free_cam.origin
+				var tgt: Vector3 = Planet.X * T3.origin
+				free_cam = Transform3D(Basis.looking_at(tgt - eye3, free_cam.basis.y), eye3)
+				for f in 8: await get_tree().process_frame
+				var im4 := get_viewport().get_texture().get_image()
+				if im4:
+					im4.save_png(path.get_base_dir().path_join(w[w.size() - 1] + ".png"))
+					printerr("saved %s (liner alt %.0f, drawn %s, at %s)" % [w[w.size() - 1], pl3.alt, (pl3.node as Node3D).visible, (pl3.node as Node3D).global_position.distance_to(cam.global_position)])
+				continue
+			if w[0] == "liner":
+				# beside an airliner: k, distance behind, to the side, above
+				var pl: Dictionary = planet.airliners.planes[int(w[1])]
+				pl.v = 0.0
+				var T: Transform3D = planet.airliners.true_xf(pl)
+				var eye: Vector3 = T.origin - T.basis.z * float(w[2]) + T.basis.x * float(w[3]) + T.basis.y * float(w[4])
+				free_cam = Planet.X * Transform3D(Basis.looking_at(T.origin - eye, T.basis.y), eye)
+				player.x = free_cam.origin.x; player.y = free_cam.origin.y; player.z = free_cam.origin.z
+				for f in 3: await get_tree().process_frame
+				await get_tree().create_timer(1.0).timeout
+				var im2 := get_viewport().get_texture().get_image()
+				if im2:
+					im2.save_png(path.get_base_dir().path_join(w[w.size() - 1] + ".png"))
+					printerr("saved ", w[w.size() - 1])
+				continue
 			if w[0] == "ship":
 				# beside an ocean ship: k, distance, height
 				var sh: Dictionary = planet.shipping.ships[int(w[1])]
@@ -2848,6 +2939,7 @@ func _apply_settings(s: Dictionary) -> void:
 	env.fog_enabled = s.fog and not has_meta("nofog")
 	City.set_view(s.view)
 	Flora.set_detail(s.view)
+	if planet and planet.islands and planet.islands.continent: planet.islands.continent.set_detail(s.view)
 	cam.far = lerpf(1600.0, 3800.0, clampf((s.view - 0.4) / 0.6, 0.0, 1.0))
 	if planet: planet.base_far = cam.far
 	get_viewport().msaa_3d = Viewport.MSAA_2X if s.msaa else Viewport.MSAA_DISABLED
@@ -2857,6 +2949,7 @@ func _apply_settings(s: Dictionary) -> void:
 	$Sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if s.view >= 0.75 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	hud.map.visible = s.minimap
 	hud.map_on = s.minimap
+	hud.set_fps(s.get("fps", false))
 	get_viewport().scaling_3d_scale = s.render_scale
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if s.vsync else DisplayServer.VSYNC_DISABLED)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, s.volume)))

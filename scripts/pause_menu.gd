@@ -15,7 +15,7 @@ const CFG := "user://settings.cfg"
 const DEFAULTS := {
 	"sensitivity": 1.0, "invert_y": false, "fov": 70.0, "render_scale": 1.0, "shadows": true,
 	"effects": true, "fog": true, "snow": true, "minimap": true, "vsync": true, "volume": 0.8,
-	"view": 1.0, "msaa": true, "mirror": true, "ssr": false,
+	"view": 1.0, "msaa": true, "mirror": true, "ssr": false, "fps": false,
 }
 ## Lighter settings for laptops and integrated graphics.
 const LOW_END := {"effects": false, "msaa": false, "view": 0.6, "render_scale": 0.85, "mirror": false}
@@ -410,6 +410,7 @@ func _settings_page() -> Control:
 	_check(grid, "Fog", "fog")
 	_check(grid, "Snowfall up north", "snow")
 	_check(grid, "Minimap", "minimap")
+	_check(grid, "Show FPS counter", "fps")
 	_check(grid, "VSync", "vsync")
 	_slider(grid, "Volume", "volume", 0.0, 1.0, 0.05, "%d%%", 100)
 	v.add_child(_spacer(8))

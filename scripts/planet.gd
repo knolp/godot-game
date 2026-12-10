@@ -41,6 +41,7 @@ static var me: Planet
 
 var islands: Islands
 var shipping: Shipping
+var airliners: Airliners
 var focus_true := Vector3.ZERO       # where the player (or the free camera) is, in true coordinates
 var ocean_mat: ShaderMaterial
 var coarse: MeshInstance3D
@@ -173,6 +174,11 @@ func setup(e: Environment, sky: ShaderMaterial, t: TimeOfDay, map_water: ShaderM
 	var t0 := Time.get_ticks_msec()
 	shipping.setup(islands.continent)
 	print("  shipping: %d ships, %d ms" % [shipping.ships.size(), Time.get_ticks_msec() - t0])
+	t0 = Time.get_ticks_msec()
+	airliners = Airliners.new()
+	add_child(airliners)
+	airliners.setup(islands.continent)
+	print("  airliners: %d jumbos, %d ms" % [airliners.planes.size(), Time.get_ticks_msec() - t0])
 	_shallows()
 	_atmosphere()
 	_apply_chart()
@@ -290,7 +296,10 @@ static func _chart_at(p: Vector3, east: Vector3) -> Transform3D:
 	return Transform3D(B, s[0]) * Transform3D(Basis.IDENTITY, Vector3(0, -SEA, 0))
 
 ## Called each frame with the place that matters (you, or your vehicle) in chart coordinates.
+var view_cam: Camera3D                  # the camera the world is seen through (the airliners need it)
+
 func update(dt: float, focus: Vector3, cam: Camera3D) -> void:
+	view_cam = cam
 	focus_true = Xi * focus
 	var t := Xi * focus
 	var rho: float = surface(t)[2]

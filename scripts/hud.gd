@@ -24,6 +24,12 @@ var map: MiniMap
 var dot: ColorRect
 var _toast_t := 0.0
 var map_on := true
+var fps: Label
+var fps_on := false
+var _fps_t := 0.0
+var _fps_worst := 0.0
+var _fps_n := 0
+var _fps_sum := 0.0
 
 class MiniMap extends Control:
 	## A north-up map that scrolls with you over a pre-drawn picture of the whole world.
@@ -185,6 +191,10 @@ func _ready() -> void:
 	toast.modulate.a = 0
 	rootc.add_child(toast)
 
+	fps = _label("", 13, INK, _box(PANEL, LINE))
+	fps.visible = false
+	rootc.add_child(fps)
+
 	_build_intro(rootc)
 
 func _build_intro(rootc: Control) -> void:
@@ -274,7 +284,35 @@ func show_toast(text: String) -> void:
 	toast.modulate.a = 1
 	_toast_t = 2.2
 
+## Top right, under the minimap (or in its place when it's off).
+func _place_fps() -> void:
+	var y := 200.0 if map_on else 14.0
+	fps.anchor_left = 1.0
+	fps.anchor_right = 1.0
+	fps.offset_left = -206.0
+	fps.offset_right = -6.0
+	fps.offset_top = y
+	fps.offset_bottom = y + 24.0
+
+## The FPS counter (a setting): frames a second and the average and worst frame times over the last half second.
+func set_fps(on: bool) -> void:
+	fps_on = on
+	fps.visible = on
+	_fps_t = 0.0
+	if on:
+		fps.text = "… fps"
+		_place_fps()
+
 func _process(dt: float) -> void:
+	if fps_on:
+		_fps_t += dt
+		_fps_n += 1
+		_fps_sum += dt
+		_fps_worst = maxf(_fps_worst, dt)
+		if _fps_t > 0.5:
+			fps.text = "%d fps · %.1f ms (max %.0f)" % [roundi(_fps_n / _fps_sum), _fps_sum / _fps_n * 1000.0, _fps_worst * 1000.0]
+			_place_fps()
+			_fps_t = 0.0; _fps_n = 0; _fps_sum = 0.0; _fps_worst = 0.0
 	if _toast_t > 0:
 		_toast_t -= dt
 		if _toast_t < 0.25: toast.modulate.a = maxf(0, _toast_t / 0.25)

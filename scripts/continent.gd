@@ -91,6 +91,11 @@ var chunks := {}                         # Vector2i -> {c: Vector2, lod: [MeshIn
 var mat: StandardMaterial3D
 var tree_mesh: ArrayMesh
 var shrub_mesh: ArrayMesh
+var tree_meshes: Array = []              # by kind: T_GUM...
+var bush_meshes: Array = []              # by kind: B_SPIN...
+var tmat: ShaderMaterial                 # the ground: vertex colour freckled with scrub
+var n_veg := FastNoiseLite.new()         # creek lines (where it's near zero)
+var n_grove := FastNoiseLite.new()       # mulga groves
 var _idx_cache := {}
 var _thread: Thread
 var _mutex := Mutex.new()
@@ -117,6 +122,8 @@ func setup(p: Transform3D) -> void:
 	n_coast.seed = 9003; n_coast.frequency = 0.00045; n_coast.fractal_octaves = 3
 	n_ridge.seed = 9004; n_ridge.frequency = 0.0007; n_ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED; n_ridge.fractal_octaves = 3
 	n_col.seed = 9005; n_col.frequency = 0.0022
+	n_veg.seed = 9006; n_veg.frequency = 0.00035; n_veg.fractal_octaves = 2
+	n_grove.seed = 9007; n_grove.frequency = 0.0011; n_grove.fractal_octaves = 2
 	for c in COAST: coast_v.append(ll(c[0], c[1]))
 	for c in TASMANIA: tas_v.append(ll(c[0], c[1]))
 	for h in HARBOURS: harbours.append([ll(h[0][0], h[0][1]), ll(h[1][0], h[1][1]), h[2]])
@@ -154,6 +161,10 @@ func setup(p: Transform3D) -> void:
 	mat.roughness = 0.96
 	tree_mesh = _eucalypt()
 	shrub_mesh = _shrub()
+	tree_meshes = [tree_mesh, _mulga(), _oak(), _boab(), _pandanus()]
+	bush_meshes = [shrub_mesh, _saltbush(), _tussock(), _mound(), _fern()]
+	tmat = ShaderMaterial.new()
+	tmat.shader = preload("res://shaders/aus_ground.gdshader")
 	for i in NCX:
 		for j in NCZ:
 			var c := Vector2(X0 + (i + 0.5) * CHUNK, Z0 + (j + 0.5) * CHUNK)
@@ -488,6 +499,125 @@ func tree_k(x: float, z: float, h: float, slope: float) -> float:
 	if Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length() < 1.05: return 0.0
 	return clampf(0.03 + 0.42 * wet + 0.2 * n_col.get_noise_2d(x * 2.0, z * 2.0) * wet, 0.0, 0.55)
 
+# ---------- what grows where ----------
+const T_GUM := 0
+const T_MULGA := 1
+const T_OAK := 2
+const T_BOAB := 3
+const T_PALM := 4
+const TREE_VIS := [3500.0, 2300.0, 2800.0, 3000.0, 1800.0]   # how far each shows
+const B_SPIN := 0
+const B_SALT := 1
+const B_TUSSOCK := 2
+const B_MOUND := 3
+const B_FERN := 4
+const BUSH_VIS := [700.0, 650.0, 420.0, 1000.0, 450.0]
+static var RED_CENTRE := Vector2((132.0 - LON0) * KM_DEG, (24.3 - LAT0) * KM_DEG)
+
+## How wet the country is, 0 (desert) to 1: the green east, the tropical north, the south-west, the
+## south coast, Tasmania.
+func _wet(x: float, z: float, d: float) -> float:
+	var wet := smoothstep(9000.0, 14000.0, x) * (1.0 - smoothstep(5000.0, 11000.0, d))
+	wet = maxf(wet, smoothstep(-6500.0, -12000.0, z) * (1.0 - smoothstep(3500.0, 9000.0, d)) * 0.9)
+	wet = maxf(wet, (1.0 - smoothstep(-17000.0, -14000.0, x)) * smoothstep(4500.0, 7000.0, z) * (1.0 - smoothstep(2000.0, 6000.0, d)))
+	wet = maxf(wet, smoothstep(11500.0, 13500.0, z) * (1.0 - smoothstep(1500.0, 4500.0, d)) * 0.8)
+	return maxf(wet, smoothstep(18500.0, 19500.0, z) * 0.95)
+
+## The Nullarbor ("no trees"): saltbush and bluebush to the horizon.
+static func _nullarbor(x: float, z: float) -> float:
+	return smoothstep(-9800.0, -8600.0, x) * (1.0 - smoothstep(-1800.0, -600.0, x)) * smoothstep(6200.0, 7000.0, z)
+
+## The tropical north: savanna, boabs, pandanus, termite mounds.
+static func _tropic(z: float) -> float:
+	return smoothstep(-6000.0, -8500.0, z)
+
+## Nothing grows here: the rocks, the salt lake, the roads, the towns' middles.
+func _bare(x: float, z: float, road: float) -> bool:
+	if _uluru_r(x, z) < 1.05 or _kata(x, z) > 0.0: return true
+	if road_d(x, z) < road: return true
+	var le := ll(137.3, 28.4)
+	return Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length() < 1.1
+
+## Which tree grows at (x, z) for a roll r (0..1): T_GUM..T_PALM, or -1 for none. Ghost gums where
+## it's wet and along the dry creek lines (river red gums), mulga in groves across the arid middle,
+## desert oaks round the red centre, boabs in the Kimberley, pandanus palms up north.
+func tree_kind(x: float, z: float, h: float, slope: float, r: float) -> int:
+	if h < 2.0 or slope > 0.7: return -1
+	var ov := AusLand.trees(x, z)
+	if ov >= 0.0: return T_GUM if r < ov * 0.75 else (T_PALM if r < ov else -1)
+	for t in towns:
+		if (t[1] as Vector2).distance_to(Vector2(x, z)) < t[2] * 0.8: return T_GUM if r < 0.03 else -1
+	if _bare(x, z, 14.0): return -1
+	var d := inland(x, z)
+	var wet := _wet(x, z, d)
+	var dry := 1.0 - wet
+	var trop := _tropic(z)
+	var grove := smoothstep(-0.15, 0.45, n_grove.get_noise_2d(x, z))
+	var gum := 0.03 + 0.42 * wet + 0.2 * n_col.get_noise_2d(x * 2.0, z * 2.0) * wet + 0.1 * trop
+	var cr := absf(n_veg.get_noise_2d(x, z))
+	if cr < 0.035 and d > 1200.0: gum = maxf(gum, 0.6 * dry * smoothstep(0.035, 0.01, cr))
+	var mulga := dry * smoothstep(1500.0, 4000.0, d) * (0.1 + 0.45 * grove) * (1.0 - 0.75 * trop)
+	var oak := dry * 0.1 * (1.0 - smoothstep(4500.0, 9000.0, Vector2(x, z).distance_to(RED_CENTRE))) * (0.4 + grove)
+	var boab := trop * 0.09 * (1.0 - smoothstep(-6000.0, -3500.0, x))
+	var palm := trop * (0.025 + 0.1 * (1.0 - smoothstep(600.0, 2500.0, d)))
+	var f := 1.0 - _nullarbor(x, z) * 0.97
+	var acc := maxf(gum, 0.0) * f
+	if r < acc: return T_GUM
+	acc += mulga * f
+	if r < acc: return T_MULGA
+	acc += oak * f
+	if r < acc: return T_OAK
+	acc += boab * f
+	if r < acc: return T_BOAB
+	acc += palm * f
+	if r < acc: return T_PALM
+	return -1
+
+## Which low plant grows at (x, z) for a roll r: spinifex hummocks in the arid middle, saltbush in
+## the south and all over the Nullarbor, tussock grass and termite mounds in the tropical savanna,
+## ferns and understorey in the wet forests; -1 for none.
+func bush_kind(x: float, z: float, h: float, slope: float, r: float) -> int:
+	if h < 2.5 or slope > 0.8: return -1
+	for t in towns:
+		if (t[1] as Vector2).distance_to(Vector2(x, z)) < t[2] * 0.7: return -1
+	if _bare(x, z, 10.0): return -1
+	var d := inland(x, z)
+	if d < 300.0: return -1
+	var wet := _wet(x, z, d)
+	var trop := _tropic(z)
+	var nb := _nullarbor(x, z)
+	var dry := (1.0 - wet) * (1.0 - trop)
+	var spin := dry * (1.0 - nb) * smoothstep(1500.0, 3500.0, d) * 0.6 * (1.0 - smoothstep(4000.0, 8000.0, z) * 0.6)
+	var salt := maxf(nb * 0.42, dry * 0.16 * smoothstep(2500.0, 7000.0, z))
+	var tuss := trop * (1.0 - wet * 0.3) * 0.5
+	var mound := trop * 0.03 * smoothstep(800.0, 2500.0, d)
+	var fern := wet * (1.0 - trop) * 0.28
+	var acc := spin
+	if r < acc: return B_SPIN
+	acc += salt
+	if r < acc: return B_SALT
+	acc += tuss
+	if r < acc: return B_TUSSOCK
+	acc += mound
+	if r < acc: return B_MOUND
+	acc += fern
+	if r < acc: return B_FERN
+	return -1
+
+## How scrubby the ground looks from a distance (the freckles in the ground's shader), 0..1.
+func scrub(x: float, z: float, h: float, slope: float) -> float:
+	if h < 2.2: return 0.0
+	var d := inland(x, z)
+	if d < 150.0: return 0.0
+	if _bare(x, z, 9.0): return 0.0
+	var wet := _wet(x, z, d)
+	var grove := smoothstep(-0.3, 0.5, n_grove.get_noise_2d(x, z))
+	var k := 0.3 + 0.3 * grove + 0.35 * wet
+	var cr := absf(n_veg.get_noise_2d(x, z))
+	if cr < 0.04 and d > 1200.0: k = maxf(k, 0.85)
+	k = lerpf(k, 0.55, _nullarbor(x, z))
+	return clampf(k * (1.0 - smoothstep(0.45, 0.8, slope)) * smoothstep(150.0, 600.0, d), 0.0, 1.0)
+
 # ---------- names, for the signs ----------
 ## [the place, the state] at (x, z) of this frame.
 func place(x: float, z: float) -> Array:
@@ -608,7 +738,14 @@ func _make_chunk(key: Vector2i, lod: int) -> Array:
 			var hx := hs[j * n + mini(i + 1, n - 1)] - hs[j * n + maxi(i - 1, 0)]
 			var hz := hs[mini(j + 1, n - 1) * n + i] - hs[maxi(j - 1, 0) * n + i]
 			var slope := Vector2(hx, hz).length() / (2.0 * sp)
-			cols[j * n + i] = colour(x, z, h, slope).srgb_to_linear()
+			var cl := colour(x, z, h, slope).srgb_to_linear()
+			cl.a = scrub(x, z, h, slope)
+			cols[j * n + i] = cl
+	var uvs := PackedVector2Array()
+	uvs.resize(n * n)
+	for j in n:
+		for i in n:
+			uvs[j * n + i] = Vector2(o.x + i * sp, o.y + j * sp)
 	var norms := PackedVector3Array()
 	norms.resize(n * n)
 	for j in n:
@@ -624,37 +761,46 @@ func _make_chunk(key: Vector2i, lod: int) -> Array:
 		verts.append(v - norms[k] * (14.0 + sp * 0.3))
 		norms.append(norms[k])
 		cols.append(cols[k])
+		uvs.append(uvs[k])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_NORMAL] = norms
 	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = uvs
 	arr[Mesh.ARRAY_INDEX] = _idx_cache[n][0]
-	# trees with the middle level; spinifex and low scrub close in
+	# trees with the middle level (by kind, in tiles); the low plants close in
 	var trees: Array = []
 	var shrubs: Array = []
-	for t in TILES * TILES:
-		trees.append([])
-		shrubs.append([])
 	if lod == 1:
+		for kd in tree_meshes.size():
+			var tl := []
+			for t in TILES_T * TILES_T: tl.append([])
+			trees.append(tl)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash(key)
-		var step := 34.0
+		var step := 30.0
 		var m := int(CHUNK / step)
 		for j in m:
 			for i in m:
 				var x := o.x + (i + rng.randf()) * step
 				var z := o.y + (j + rng.randf()) * step
 				var r := rng.randf()
+				var yaw := rng.randf() * TAU
+				var s := 0.7 + rng.randf() * 0.7
 				var h := height(x, z)
-				var k := tree_k(x, z, h, absf(height(x + 6.0, z) - h) / 6.0)
-				if r < k:
-					var p := _lay(x, z, h - 0.3)
-					var up := _up(x, z)
-					var s := 0.7 + rng.randf() * 0.7
-					var b := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
-					trees[_tile(i, j, m)].append(Transform3D(b, p - origin))
+				var kd := tree_kind(x, z, h, absf(height(x + 6.0, z) - h) / 6.0, r)
+				if kd < 0: continue
+				var p := _lay(x, z, h - 0.3)
+				var sc := Vector3.ONE * s
+				if kd == T_MULGA: sc = Vector3(s, s * (0.8 + 0.4 * r), s)
+				var b := Basis(Quaternion(Vector3.UP, _up(x, z))) * Basis(Vector3.UP, yaw).scaled(sc)
+				(trees[kd][_tile2(i, j, m, TILES_T)] as Array).append(Transform3D(b, p - origin))
 	if lod == 2:
+		for kd in bush_meshes.size():
+			var tl := []
+			for t in TILES * TILES: tl.append([])
+			shrubs.append(tl)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash(key) + 7
 		var step := 13.0
@@ -663,18 +809,29 @@ func _make_chunk(key: Vector2i, lod: int) -> Array:
 			for i in m:
 				var x := o.x + (i + rng.randf()) * step
 				var z := o.y + (j + rng.randf()) * step
-				if rng.randf() > 0.45: continue
-				var h := height(x, z)
-				if h < 2.5: continue
-				var d := inland(x, z)
-				if d < 1500.0 or road_d(x, z) < 10.0: continue
-				if _uluru_r(x, z) < 1.04 or _kata(x, z) > 0.0: continue
-				var p := _lay(x, z, h - 0.15)
+				var r := rng.randf()
+				var yaw := rng.randf() * TAU
 				var s := 0.6 + rng.randf() * 0.9
-				shrubs[_tile(i, j, m)].append(Transform3D(Basis(Quaternion(Vector3.UP, _up(x, z))) * Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * (0.6 + rng.randf() * 0.5), s)), p - origin))
+				var r2 := rng.randf()
+				if r > 0.7: continue          # (cheap early out: no kind is likelier than that)
+				var h := height(x, z)
+				var kd := bush_kind(x, z, h, 0.0, r)
+				if kd < 0: continue
+				var p := _lay(x, z, h - 0.15)
+				var sc := Vector3(s, s * (0.6 + r2 * 0.5), s)
+				if kd == B_SPIN: sc *= 1.3
+				if kd == B_MOUND:
+					# the magnetic ones are thin slabs, all facing north-south
+					sc = Vector3(s, s * (0.8 + r2 * 0.7), s * (0.35 if r2 > 0.5 else 1.0))
+					if r2 > 0.5: yaw = 0.0
+				shrubs[kd][_tile(i, j, m)].append(Transform3D(Basis(Quaternion(Vector3.UP, _up(x, z))) * Basis(Vector3.UP, yaw).scaled(sc), p - origin))
 	return [arr, trees, shrubs]
 
 const TILES := 4        # trees and scrub go in tiles of a chunk, each culled at its own distance
+const TILES_T := 2      # (trees in bigger tiles: there are more kinds of them, and they're seen further)
+
+static func _tile2(i: int, j: int, m: int, nt: int) -> int:
+	return mini(j * nt / m, nt - 1) * nt + mini(i * nt / m, nt - 1)
 
 static func _tile(i: int, j: int, m: int) -> int:
 	return mini(j * TILES / m, TILES - 1) * TILES + mini(i * TILES / m, TILES - 1)
@@ -732,7 +889,7 @@ func _install(key: Vector2i, lod: int, arr: Array, trees: Array, shrubs: Array) 
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
-	mi.material_override = mat
+	mi.material_override = tmat
 	mi.position = _lay(ch.c.x, ch.c.y, 0.0)
 	mi.visible = false
 	add_child(mi)
@@ -740,13 +897,35 @@ func _install(key: Vector2i, lod: int, arr: Array, trees: Array, shrubs: Array) 
 	ch.lod[lod] = mi
 	if lod == 1:
 		_free_all(ch.trees)
-		ch.trees = _scatter(trees, tree_mesh, mi.position, 3500.0, true)
+		ch.trees = []
+		for kd in trees.size():
+			ch.trees.append_array(_scatter(trees[kd], tree_meshes[kd], mi.position, TREE_VIS[kd], kd != T_PALM))
 	if lod == 2:
 		_free_all(ch.shrubs)
-		ch.shrubs = _scatter(shrubs, shrub_mesh, mi.position, 700.0, false)
+		ch.shrubs = []
+		for kd in shrubs.size():
+			ch.shrubs.append_array(_scatter(shrubs[kd], bush_meshes[kd], mi.position, BUSH_VIS[kd], kd == B_MOUND))
+
+## How far the trees and plants show, from the view-distance setting (0.5..1 of their full range).
+var detail := 1.0
+
+func set_detail(view: float) -> void:
+	var d := lerpf(0.5, 1.0, clampf((view - 0.4) / 0.6, 0.0, 1.0))
+	if is_equal_approx(d, detail): return
+	var k := d / detail
+	detail = d
+	for key in chunks:
+		var ch: Dictionary = chunks[key]
+		for a in [ch.trees, ch.shrubs]:
+			if a == null: continue
+			for n in a:
+				var mmi := n as MultiMeshInstance3D
+				mmi.visibility_range_end *= k
+				mmi.visibility_range_end_margin *= k
 
 ## MultiMeshes of one mesh, one per tile, each culled by distance on its own.
 func _scatter(tiles: Array, mesh: Mesh, at: Vector3, vis: float, shadow: bool) -> Array:
+	vis *= detail
 	var out := []
 	for xs in tiles:
 		if xs.is_empty(): continue
@@ -818,9 +997,86 @@ func _eucalypt() -> ArrayMesh:
 
 func _shrub() -> ArrayMesh:
 	var g := GeoBuilder.new()
-	var c := Color(0.64, 0.52, 0.3).srgb_to_linear()      # spinifex: a straw-yellow hummock
-	g.sides(-0.6, 0.0, -0.6, 0.6, 0.55, 0.6, c)
-	g.top(-0.6, -0.6, 0.6, 0.6, 0.55, c.lightened(0.08))
+	var c := Color(0.66, 0.56, 0.3).srgb_to_linear()      # spinifex: a straw-yellow, grey-green-tipped hummock
+	g.sides(-0.9, 0.0, -0.9, 0.9, 0.45, 0.9, c)
+	g.top(-0.9, -0.9, 0.9, 0.9, 0.45, c.lightened(0.06))
+	g.box(-0.55, 0.45, -0.6, 0.6, 0.8, 0.55, Color(0.58, 0.58, 0.36).srgb_to_linear())
+	return g.to_mesh()
+
+func _mulga() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var bark := Color(0.32, 0.26, 0.2).srgb_to_linear()
+	var leaf := Color(0.47, 0.5, 0.36).srgb_to_linear()      # mulga: grey-green, a wide flat crown
+	g.sides(-0.12, 0.0, -0.12, 0.12, 2.0, 0.12, bark)
+	g.box(-2.2, 1.7, -1.9, 2.0, 3.2, 2.1, leaf)
+	g.box(-1.2, 3.1, -1.0, 1.4, 3.8, 1.2, leaf.darkened(0.08))
+	return g.to_mesh()
+
+func _oak() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var bark := Color(0.24, 0.2, 0.17).srgb_to_linear()
+	var leaf := Color(0.28, 0.33, 0.26).srgb_to_linear()     # desert oak: dark, drooping, tall and narrow
+	g.sides(-0.22, 0.0, -0.22, 0.22, 4.0, 0.22, bark)
+	g.box(-1.5, 3.0, -1.5, 1.5, 9.0, 1.5, leaf)
+	g.box(-0.9, 9.0, -0.9, 0.9, 11.5, 0.9, leaf.darkened(0.1))
+	return g.to_mesh()
+
+func _boab() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var bark := Color(0.62, 0.56, 0.5).srgb_to_linear()      # boab: a fat grey bottle of a trunk
+	var leaf := Color(0.4, 0.5, 0.27).srgb_to_linear()
+	g.box(-1.3, 0.0, -1.3, 1.3, 2.6, 1.3, bark)
+	g.box(-0.9, 2.6, -0.9, 0.9, 4.4, 0.9, bark)
+	for a in 3:
+		var dx := cos(a * TAU / 3.0 + 0.4) * 1.5
+		var dz := sin(a * TAU / 3.0 + 0.4) * 1.5
+		g.box(dx - 1.2, 4.6, dz - 1.2, dx + 1.2, 5.8, dz + 1.2, leaf)
+	return g.to_mesh()
+
+func _pandanus() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var trunk := Color(0.5, 0.44, 0.36).srgb_to_linear()     # pandanus: a thin trunk, a tuft of spiky fronds
+	var leaf := Color(0.36, 0.5, 0.24).srgb_to_linear()
+	g.sides(-0.14, 0.0, -0.14, 0.14, 4.8, 0.14, trunk)
+	for a in 6:
+		var dir := Vector3(cos(a * TAU / 6.0), 0.0, sin(a * TAU / 6.0))
+		var side := Vector3(-dir.z, 0.0, dir.x) * 0.35
+		var base := Vector3(0, 4.7, 0)
+		var tip := base + dir * 2.6 + Vector3(0, 0.6 - 1.4 * (a % 2), 0)
+		g.face([base - side, base + side, tip], Vector3.UP, leaf)
+		g.face([base - side, tip, base + side], Vector3.DOWN, leaf.darkened(0.2))
+	g.box(-0.4, 4.4, -0.4, 0.4, 5.3, 0.4, leaf)
+	return g.to_mesh()
+
+func _saltbush() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var c := Color(0.55, 0.6, 0.53).srgb_to_linear()          # saltbush and bluebush: silvery grey-green
+	g.sides(-0.7, 0.0, -0.7, 0.7, 0.6, 0.7, c)
+	g.top(-0.7, -0.7, 0.7, 0.7, 0.6, c.lightened(0.1))
+	g.box(-0.4, 0.6, -0.4, 0.4, 0.85, 0.4, c.lightened(0.05))
+	return g.to_mesh()
+
+func _tussock() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var c := Color(0.78, 0.68, 0.38).srgb_to_linear()         # tall golden savanna grass
+	g.pyramid(0.0, 0.0, 0.45, 0.0, 1.3, c)
+	g.pyramid(0.35, 0.2, 0.3, 0.0, 1.0, c.darkened(0.08))
+	return g.to_mesh()
+
+func _mound() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var c := Color(0.72, 0.48, 0.28).srgb_to_linear()         # a termite mound, the red-brown of the dirt
+	g.box(-0.9, 0.0, -0.8, 0.9, 1.4, 0.8, c)
+	g.box(-0.6, 1.4, -0.55, 0.6, 2.8, 0.55, c.darkened(0.04))
+	g.box(-0.35, 2.8, -0.3, 0.35, 3.8, 0.3, c.darkened(0.08))
+	g.pyramid(0.0, 0.0, 0.2, 3.8, 0.7, c.darkened(0.1))
+	return g.to_mesh()
+
+func _fern() -> ArrayMesh:
+	var g := GeoBuilder.new()
+	var c := Color(0.24, 0.38, 0.17).srgb_to_linear()         # the forest's understorey
+	g.box(-0.9, 0.0, -0.8, 0.9, 0.9, 0.8, c)
+	g.box(-0.5, 0.9, -0.5, 0.6, 1.4, 0.4, c.lightened(0.06))
 	return g.to_mesh()
 
 # ---------- the towns and the sights ----------

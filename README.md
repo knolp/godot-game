@@ -216,6 +216,23 @@ Up the airstairs (F) to the flight deck (V switches the view):
 It flies right round the planet like the others: Australia is about eight minutes of cruise away, and
 its airstrips (Alice Springs, Yulara, Sydney, Perth, Darwin) are long enough to land on.
 
+**Airport traffic** (airport_traffic.gd): two more jumbos, Smålandsflyg's SE-LNB and one of Nordlys,
+work the airport on a loop of about twelve minutes, half a loop apart. In from the east down a 3°
+glide path with the landing lights on, a flare, touchdown on 27, roll-out, turn off and taxi to the
+second stand on the apron; parked with the beacon off for a while; pushed back, taxi out along the
+parallel taxiway, line up on 27, take off west and climb away. Their paths are checked never to
+cross on the ground (`--airtest`). They're scenery: they don't hit you, so don't park on the runway.
+
+**On the airways** (airliners.gd): nine more 747s in made-up liveries (Kookaburra, Southern Cross,
+Coral Sea, Nordlys, Outback Freight and Smålandsflyg) cruise at 10-11 km between Småland and Sydney
+(over Torres Strait), Perth (round North West Cape) and Darwin, across the outback from Sydney past
+Alice to Perth, up the east coast from Cairns to Melbourne, and one right round the world high over
+the home map. They leave contrails up high, come down low over the cities at the ends of their
+routes, and bank into their turns. From the ground, a jet beyond the camera's far plane but above
+your horizon is drawn nearer and smaller by the same factor along the same line of sight, so it
+looks exactly as big as it should: a white speck drawing its contrail across the sky. You can fly
+alongside them in Linnéa.
+
 ## East: the archipelago (skärgården)
 
 Summer islands from the East River out to the open sea, big and built-up near the city and
@@ -762,6 +779,14 @@ gums on the hills behind the east coast.
   inside the Reef) and Perth (round North West Cape), coastal shipping round Australia, a cruise
   ship touring the islands, trawlers and yachts nearer the coasts. You'll see them on the horizon
   from the map, and pass them flying out.
+- **The bush** (continent.gd): ghost gums where it's wet, and river red gums lining the dry creek
+  beds that snake across the desert; mulga in groves across the arid middle; desert oaks round
+  the Red Centre; fat boabs in the Kimberley; pandanus palms up north. Close in: spinifex
+  hummocks in the red sand, silvery saltbush in the south and right across the treeless Nullarbor,
+  tall golden tussock grass and termite mounds (some the thin north-south slabs of the magnetic
+  ones) in the tropical savanna, ferns under the wet forests. Further out the ground is freckled
+  with scrub by its shader, so even where the plants themselves have faded out it doesn't look
+  bare.
 - **In the sky**: galahs wheeling over the towns, wedge-tailed eagles soaring over the outback,
   the Royal Flying Doctor between Alice Springs and Barkly Downs Station, a scenic flight
   circling Uluru, a seaplane over the Whitsundays.
@@ -786,8 +811,11 @@ slow to get going, tops out near 105 km/h and wants room to turn; the camera sit
 How it works (continent.gd, aus_cities.gd): the land is cut into 2 km chunks, each built on a worker thread at
 three levels of detail (250, 62.5 and 20 m between points) as you come near, with skirts to hide
 the seams; every point is laid onto the planet's true curved surface, so the continent bends away
-over the horizon. Trees and scrub are scattered per chunk in tiles that are culled by distance on
-their own. Height, colour and names come from the same functions (the coast is a signed distance
+over the horizon. Trees and scrub are scattered per chunk, by kind, in tiles that are culled by
+distance on their own (trees in 1 km tiles, the low plants in 500 m ones, each kind at its own
+range, all scaled by the view-distance setting); the freckles in the ground are a shader on the
+vertex colour (its alpha says how scrubby), so they cost nothing per plant. Against the old bare
+desert it's about 20% more triangles and no more draw calls. Height, colour and names come from the same functions (the coast is a signed distance
 from an outline polygon, with noise, harbours cut in, and towns and airstrips levelled), which the
 ground under your feet also uses.
 
@@ -1138,6 +1166,8 @@ The world is big now, so the far away is cheaper than the near:
   `godot --path . --rendering-method mobile` or `--rendering-method gl_compatibility`.
 - `--stats` (with `--shot`) prints triangles and draw calls for a view; `--tricount` lists where
   the triangles in the world are.
+- **Settings → Show FPS counter** puts frames a second, the average frame time and the worst frame
+  of the last half second under the minimap.
 
 ## Pause menu and map
 
@@ -1148,7 +1178,7 @@ The world is big now, so the far away is cheaper than the near:
   station and the taxis. It takes about 20 s to draw the first time and is cached after that. Mouse wheel zooms, drag pans, click sets a waypoint (shown on the minimap too),
   right-click clears it. On foot you can fast travel to any named place or to the waypoint.
 - **Settings** (saved automatically): mouse sensitivity, invert Y, field of view, render scale,
-  shadows, effects (ambient occlusion, bloom, reflections, grass), live rear-view mirror, fog, snowfall, minimap, VSync, volume.
+  shadows, effects (ambient occlusion, bloom, reflections, grass), live rear-view mirror, fog, snowfall, minimap, FPS counter, VSync, volume.
 - **Controls:** every key for walking, the car, the helicopter, the Cessna and the boats.
 
 ## Layout
@@ -1215,6 +1245,8 @@ scripts/aus_land.gd     Australia's landforms: islands, bays, the sights' shapes
 scripts/aus_sights.gd   Australia's sights (meshes, names) and its wildlife
 scripts/aus_traffic.gd  Australia's traffic, boats, surfers, birds, planes, signs, Big Things
 scripts/shipping.gd     ships on the planet's sea lanes
+scripts/airliners.gd    747s on the airways round the planet, and the jumbo model they share
+scripts/airport_traffic.gd the jumbos landing at and taking off from Småland Airport
 scripts/road_train.gd   the drivable road train's models (its trailers follow in car_fleet.gd)
 scripts/airport.gd      Småland Airport: runway, taxiway, apron, terminal, tower, hangar
 scripts/jumbo.gd        the 747: model, flight model, fly-by-wire, autopilot and autothrottle
@@ -1259,7 +1291,7 @@ shaders/lit_window.gdshader  village windows and lamps that glow at night
 
 ## Screenshot helper
 
-`godot --path . -- --shot out.png [--time Day|Dusk|Night] [--at X Z YAW] [--drive] [--autodrive] [--chase] [--look PITCH YAW] [--selftest] [--heliat X Z Y YAW] [--heli] [--fly] [--cockpit] [--helitest] [--plane] [--planetest] [--menu map|settings|controls] [--boat] [--boattest] [--ferry] [--ferrytest] [--cam X Y Z YAW PITCH] [--cams FILE] [--roadpts]`
+`godot --path . -- --shot out.png [--time Day|Dusk|Night] [--at X Z YAW] [--drive] [--autodrive] [--chase] [--look PITCH YAW] [--selftest] [--heliat X Z Y YAW] [--heli] [--fly] [--cockpit] [--helitest] [--plane] [--planetest] [--menu map|settings|controls] [--boat] [--boattest] [--ferry] [--ferrytest] [--cam X Y Z YAW PITCH] [--cams FILE] [--roadpts]` (a `--cams` line can end with a time of day and a time in the airport traffic's loop, in seconds)
 renders for a few seconds, saves a PNG and quits. `--selftest` presses every cabin control and runs
 a start-up and drive-away, printing the result. `--norwaytest` checks every Norwegian road (grade, ground, obstacles) and `--norwaydrive`
 lets a robot driver go from Midtown along the E16 and over Trollvegen into Finland.
@@ -1268,8 +1300,8 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
-`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`, or `ship K SIDE UP name`, `boat K SOUTH UP PITCH name`, `hwcar K SOUTH UP PITCH name` to find a ship, a harbour boat or a highway car); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
-`--jumbo [--fly] [--cockpit]` puts you in the 747 (in the air on autopilot with --fly); `--jumbotest` takes off from 09, flies the autopilot to a heading, a height and a speed, lets go with the stabiliser, flies an approach to 27 and lands. `--sighttest` checks the islands rise from the sea, the bays are water and the sights stand where they should. `--austrucktest` drives the road train out of Alice Springs and round a corner, and checks the buildings are solid.
+`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`, or `ship K SIDE UP name`, `boat K SOUTH UP PITCH name`, `hwcar K SOUTH UP PITCH name` to find a ship, a harbour boat or a highway car, `liner K BACK SIDE UP name` beside an airliner, `auslook K SIDE name` from the ground looking up at one, `stats name` for the triangles, draw calls and frame time of the view before it); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
+`--jumbo [--fly] [--cockpit]` puts you in the 747 (in the air on autopilot with --fly); `--jumbotest` takes off from 09, flies the autopilot to a heading, a height and a speed, lets go with the stabiliser, flies an approach to 27 and lands. `--airtest` checks the airport traffic's loop and that its two jumbos never meet on the ground, and lists the airliners. `--sighttest` checks the islands rise from the sea, the bays are water and the sights stand where they should. `--austrucktest` drives the road train out of Alice Springs and round a corner, and checks the buildings are solid.
 `--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
