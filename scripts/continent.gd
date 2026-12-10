@@ -404,6 +404,27 @@ func colour(x: float, z: float, h: float, slope: float) -> Color:
 		if td < t[2]: c = c.lerp(Color(0.58, 0.5, 0.42), 0.35 * smoothstep(t[2], t[2] * 0.4, td))
 	return c
 
+## How well tyres grip at a true point: the highways are asphalt, the rest is what's underfoot
+## (loose red dirt and gravel, soft dune sand, the salt pan's crust, grass where it's green).
+func grip(t: Vector3) -> float:
+	var q := local(t)
+	var x := q.x
+	var z := q.y
+	if road_d(x, z) < 6.0: return 1.0
+	for f in flats:
+		var a := (Vector2(x, z) - (f[0] as Vector2)).rotated(-f[2])
+		if absf(a.x) < f[1].x and absf(a.y) < f[1].y: return 1.0
+	for tw in towns:
+		if (tw[1] as Vector2).distance_to(q) < tw[2] * 0.7: return 0.9
+	if _uluru_r(x, z) < 1.0 or _kata(x, z) > 0.0: return 0.95
+	var le := ll(137.3, 28.4)
+	if Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length() < 1.0: return 0.82
+	if q.distance_to(ll(136.6, 25.6)) < 3200.0: return 0.58          # the Simpson's dunes
+	var h := height(x, z)
+	if h < 3.0 and inland(x, z) < 150.0: return 0.6                  # beach sand
+	var c := colour(x, z, h, 0.0)
+	return 0.8 if c.g > c.r * 0.85 else 0.7                          # grass, or red dirt
+
 ## How likely a tree is here, 0..1.
 func tree_k(x: float, z: float, h: float, slope: float) -> float:
 	if h < 2.0 or slope > 0.7: return 0.0
@@ -435,7 +456,7 @@ func place(x: float, z: float) -> Array:
 	if p.distance_to(ll(128.6, 25.2)) < 2200.0: return ["Kata Tjuta", state]
 	var le := ll(137.3, 28.4)
 	if Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length() < 1.3: return ["Kati Thanda–Lake Eyre", state]
-	if p.distance_to(ll(136.6, 25.6)) < 4800.0: return ["The Simpson Desert", state]
+	if p.distance_to(ll(136.6, 25.6)) < 3200.0: return ["The Simpson Desert", state]
 	var rd := road_d(x, z)
 	if rd < 30.0:
 		for r in roads:

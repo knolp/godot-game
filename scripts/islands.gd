@@ -380,7 +380,7 @@ func _australia() -> void:
 	add_child(continent)
 	continent.setup(pose)
 	print("  australia %d ms" % (Time.get_ticks_msec() - t0))
-	list.append({"name": "Australia", "pose": pose, "size": 34000.0, "shallow": 0.0, "height": continent.height, "node": continent, "hello": HELLO["Australia"], "place": continent.place, "local": continent.local})
+	list.append({"name": "Australia", "pose": pose, "size": 34000.0, "shallow": 0.0, "height": continent.height, "node": continent, "hello": HELLO["Australia"], "place": continent.place, "local": continent.local, "grip": continent.grip})
 
 # ---------- Antipoden ----------
 func _antipode(pose: Transform3D) -> void:

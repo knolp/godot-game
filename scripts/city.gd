@@ -148,7 +148,7 @@ static func land_y(x: float, z: float) -> float:
 
 ## How much grip the surface gives a tyre: 1 on city tarmac, less on snow and much less on ice.
 static func grip(x: float, z: float) -> float:
-	if Planet.far: return 1.0
+	if Planet.far: return Planet.grip(x, z)
 	if moon and moon.contains(x, z): return 0.7
 	if north and z < ZMIN - 2 and north.bridge_y(x, z) < -90: return north.grip(x, z)
 	if arch and x > XMAX + 1 and arch.contains(x, z): return arch.grip(x, z)

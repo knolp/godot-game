@@ -123,6 +123,16 @@ static func ground(x: float, z: float) -> float:
 			g = maxf(g, (X * ((s[0] as Vector3) + (s[1] as Vector3) * h)).y)
 	return g
 
+## How well tyres grip at (x, z) in the chart: whatever the land there says, else firm.
+static func grip(x: float, z: float) -> float:
+	if me and me.islands:
+		var t := Xi * Vector3(x, SEA, z)
+		for isl in me.islands.list:
+			if not isl.has("grip"): continue
+			if ((isl.pose as Transform3D).origin as Vector3).distance_to(t) > isl.size + 50.0: continue
+			return (isl.grip as Callable).call(t)
+	return 1.0
+
 ## Dry land under (x, z) in the chart (for things that ask about the land, not the sea floor).
 static func land(x: float, z: float) -> float:
 	var g := ground(x, z)

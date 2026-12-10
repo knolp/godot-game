@@ -952,6 +952,29 @@ func _dev_args() -> void:
 				var gy := City.ground_y(player.x, player.z)
 				if f % 60 == 0: print("auswalk %d: ground %.2f" % [f, gy])
 			print("auswalk: walked 30 m, ground from %.1f to %.1f" % [y0, City.ground_y(player.x, player.z)])
+	if args.has("--ausrally"):
+		# the rally car to Alice Springs, flat out into the desert, and home again
+		if driving == null: _enter_car(fleet.rally_car)
+		var car := driving
+		interior.press("IGN", 1); interior.press("IGN", 1)
+		_travel_far("Alice Springs")
+		var ct: Continent = planet.islands.continent
+		var t0 := Time.get_ticks_usec()
+		var steps := 0
+		for f in (240 if args.has("--keep") else 900):
+			var st := 0.0 if f < 450 else 0.4
+			fleet.drive(car, 1.0 / 30.0, 1.0, 0.0, st, f > 700 and f < 760, "D", true)
+			player.x = car.x; player.y = car.y; player.z = car.z
+			planet.update(1.0 / 30.0, Vector3(car.x, car.y, car.z), cam)
+			steps += 1
+			if f % 150 == 0:
+				var lq := ct.local(Planet.to_true(Vector3(car.x, car.y, car.z)))
+				printerr("ausrally %4.1fs: %.0f km/h, grip %.2f, ground %.2f car y %.2f, air %s, at %s %s" % [f / 30.0, car.v * 3.6, City.grip(car.x, car.z), City.ground_y(car.x, car.z), car.y, car.air, ct.place(lq.x, lq.y), lq])
+		printerr("ausrally: %.2f ms per step, far %s" % [(Time.get_ticks_usec() - t0) / 1000.0 / steps, Planet.far])
+		if not args.has("--keep"):
+			_fast_travel(Vector2(City.ave_x(4) - 6, City.st_z(5)))
+			printerr("ausrally home: far %s, driving %s, car at (%.0f, %.1f, %.0f), out cars %d" % [Planet.far, driving == car, car.x, car.y, car.z, _out_cars.size()])
+			get_tree().quit()
 	if args.has("--groundbench"):
 		# how long a ground lookup costs: at home, out at sea, on the continent
 		var ct: Continent = planet.islands.continent
@@ -1379,7 +1402,7 @@ func _dev_args() -> void:
 	if planet and planet.islands.continent and Planet.far:
 		var t0 := Time.get_ticks_msec()
 		await _aus_settle()
-		print("continent settled in %d ms" % (Time.get_ticks_msec() - t0))
+		printerr("continent settled in %d ms" % (Time.get_ticks_msec() - t0))
 		if args.has("--ausdbg"): planet.islands.continent.debug()
 	var ak := args.find("--ausshots")
 	if ak >= 0:
@@ -1394,7 +1417,7 @@ func _dev_args() -> void:
 			var im := get_viewport().get_texture().get_image()
 			if im:
 				im.save_png(path.get_base_dir().path_join(w[5] + ".png"))
-				print("saved ", w[5])
+				printerr("saved ", w[5])
 		get_tree().quit()
 		return
 	if args.has("--stats"):
@@ -1409,7 +1432,7 @@ func _dev_args() -> void:
 	var img := get_viewport().get_texture().get_image()
 	if img:   # null in --headless runs, which are only for the tests
 		img.save_png(path)
-		print("saved ", path)
+		printerr("saved ", path)
 	get_tree().quit()
 
 func _register_input() -> void:
@@ -1652,7 +1675,7 @@ func _toggle_car() -> void:
 	if rocket.near(me):
 		_enter_air(rocket)
 		return
-	var car := fleet.nearest(player.x, player.z)
+	var car := _near_car()
 	if car == null: return
 	_enter_car(car)
 	hud.show_toast("Vind RS: 340 km/h, careful" if car.hyper else ("Ulv R4 rally car · Space: handbrake" if car.rally else ("Taxi" if car.taxi else "Sedan")))
@@ -1792,7 +1815,19 @@ func _runs(v) -> bool:
 ## the UI, the things in your hands.
 func _planet_keep() -> Array:
 	if flying and aircraft and not aircraft in _out: _out.append(aircraft)
-	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu] + _out
+	var cars := []
+	for c in _out_cars:
+		if c.model: cars.append(c.model)
+		if c.solo: cars.append(c.solo)
+	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu] + _out + cars
+
+## The car within reach to get into: at home the street grid knows; out round the planet only
+## the cars you brought out are there.
+func _near_car() -> Vehicle:
+	if not Planet.far: return fleet.nearest(player.x, player.z)
+	for c in _out_cars:
+		if c.contains(player.x, player.z, 1.6): return c
+	return null
 
 ## The chart moved (planet.gd): carry you and everything with you across to the new one.
 func _on_recentered(D: Transform3D) -> void:
@@ -1802,6 +1837,11 @@ func _on_recentered(D: Transform3D) -> void:
 	player.yaw += yaw_d
 	var pv := D.basis * Vector3(player.vx, player.vy, player.vz)
 	player.vx = pv.x; player.vy = pv.y; player.vz = pv.z
+	for c in _out_cars:
+		var cp := D * Vector3(c.x, c.y, c.z)
+		c.x = cp.x; c.y = cp.y; c.z = cp.z
+		c.yaw += yaw_d
+		fleet.place(c)
 	for v in _out:
 		if v.has_method("planet_move"): v.planet_move(D)
 		else:
@@ -2036,6 +2076,7 @@ var _carcass := {}
 var rocket: Rocket
 var planet: Planet
 var _out: Array = []          # vehicles out at sea, beyond the map (they go with the chart)
+var _out_cars: Array = []     # cars taken out round the planet (Vehicle data, moved with the chart)
 var rod_prop: Node3D
 var lap_best := INF
 func _lap_timer(car: Vehicle, x0: float, z0: float, dt: float) -> void:
@@ -2357,7 +2398,7 @@ func _update_hint() -> void:
 		t = "A fishing rod, left on a crate: press F to pick it up."
 	elif fishing.holding and fishing.busy():
 		t = fishing.hint()
-	elif fleet.nearest(player.x, player.z) != null:
+	elif _near_car() != null:
 		t = "Press F to get in the car."
 	elif fishing.holding:
 		t = fishing.hint()
@@ -2454,12 +2495,33 @@ func _feed_menu() -> void:
 	menu.world_map.lines = receiver.lines()
 	menu.world_map.planet_view = Planet.far
 	if Planet.far: menu.world_map.planet_info = _planet_info()
-	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, driving == null and not flying and not on_ferry)
+	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, driving == null and not flying and not on_ferry, driving != null)
 
 func _fast_travel(to: Vector2) -> void:
 	planet.go_home()
 	if not City.in_world(to.x, to.y, 0.5):
 		hud.show_toast("You can't travel into the water")
+		return
+	if driving:
+		# the car comes along: find it a clear spot near there, facing any way that's free
+		var car := driving
+		for r in [0.0, 4.0, 8.0, 12.0, 18.0, 26.0, 36.0]:
+			for k in (1 if r == 0.0 else 12):
+				var a: float = k * TAU / 12.0
+				var p: Vector2 = to + Vector2(cos(a), sin(a)) * r
+				if not City.in_world(p.x, p.y, 2.5): continue
+				for yw in [0.0, PI * 0.5, PI, -PI * 0.5]:
+					if fleet._blocked(car, p.x, p.y, yw): continue
+					_out_cars.erase(car)
+					car.x = p.x; car.z = p.y; car.yaw = yw
+					car.y = City.ground_y(p.x, p.y)
+					car.v = 0; car.vs = 0; car.w = 0; car.vy = 0; car.air = false
+					col.update_car(car)
+					fleet.place(car)
+					player.x = car.x; player.y = car.y; player.z = car.z
+					hud.show_toast("Travelled (the car came too)")
+					return
+		hud.show_toast("No room for the car there")
 		return
 	var y := City.ground_y(to.x, to.y)
 	if col.hits(to.x, to.y, y + 0.1):
@@ -2497,6 +2559,12 @@ func _travel_far(name: String) -> void:
 	planet.go_home()
 	var q := ct.arrive(name)
 	var T: Vector3 = ct.pose * ct._lay(q.x, q.y, ct.height(q.x, q.y) + 1.0)
+	var car := driving
+	if car:
+		# the car comes too: it leaves the map's street grid and goes with the chart from now on
+		car.v = 0; car.vs = 0; car.w = 0; car.vy = 0; car.air = false
+		car.x = T.x; car.y = T.y; car.z = T.z
+		if not car in _out_cars: _out_cars.append(car)
 	player.x = T.x; player.y = T.y; player.z = T.z
 	player.vx = 0; player.vy = 0; player.vz = 0
 	if not alien in _out: _out.append(alien)
@@ -2511,7 +2579,11 @@ func _travel_far(name: String) -> void:
 	alien.vel = Vector3.ZERO
 	alien.landing = true
 	alien.on_ground = true
-	hud.show_toast("Travelled: %s, Australia" % name)
+	if car:
+		car.y = City.ground_y(car.x, car.z)
+		player.x = car.x; player.y = car.y; player.z = car.z
+		fleet.place(car)
+	hud.show_toast("Travelled: %s, Australia%s" % [name, " (the car came too)" if car else ""])
 
 func _apply_settings(s: Dictionary) -> void:
 	settings = s

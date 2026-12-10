@@ -352,6 +352,8 @@ func _blocked(car: Vehicle, nx: float, nz: float, nyaw: float) -> bool:
 			var px: float = nx + s * f + c * r
 			var pz: float = nz + c * f - s * r
 			if not City.in_world(px, pz, 0.6): return true
+			# round the planet there's no map edge, only the sea: drive to the water's edge, no further
+			if Planet.far and City.ground_y(px, pz) < Planet.SEA - 0.4: return true
 			if col.hits(px, pz, car.y + 0.3, 0.05, car): return true
 	return false
 
@@ -444,7 +446,7 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	var hr := City.ground_y(car.x - fs * 2.0, car.z - fc * 2.0)
 	var hlft := City.ground_y(car.x + fc * 0.9, car.z - fs * 0.9)
 	var hrgt := City.ground_y(car.x - fc * 0.9, car.z + fs * 0.9)
-	var off_island := car.z < City.ZMIN - 1 or car.x < City.XMIN - 1 or car.x > City.XMAX + 1 or car.z > City.ZMAX + 1
+	var off_island := Planet.far or car.z < City.ZMIN - 1 or car.x < City.XMIN - 1 or car.x > City.XMAX + 1 or car.z > City.ZMAX + 1
 	var sp := -atan2(hf - hr, 4.0) if off_island else 0.0
 	var sr := atan2(hlft - hrgt, 1.8) if off_island else 0.0
 	if off_island:
@@ -465,7 +467,7 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	var k := minf(1, dt * 6)
 	car.roll += (a_lat * 0.0035 * Vehicle.HEIGHT - car.roll) * k
 	car.pit += (clampf(-a * 0.0028, -0.035, 0.035) - car.pit) * k
-	col.update_car(car)
+	if not Planet.far: col.update_car(car)     # (out round the planet, the map's grid isn't where you are)
 	place(car)
 	return bumped
 

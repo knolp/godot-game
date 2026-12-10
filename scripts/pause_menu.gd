@@ -30,6 +30,7 @@ var map_tex: Texture2D
 var world_map: WorldMap
 var pages := {}
 var on_foot := true
+var in_car := false       # driving: fast travel takes the car along
 var _travel_box: VBoxContainer
 var _ui := {}
 
@@ -302,7 +303,7 @@ func _map_page() -> Control:
 	h.add_child(side)
 	side.add_child(_heading("Fast travel"))
 	var note := Label.new()
-	note.text = "On foot only. Click the map to set a waypoint; right-click clears it."
+	note.text = "On foot, or in a car (it comes with you). Click the map to set a waypoint; right-click clears it."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_color_override("font_color", MUTED)
 	note.add_theme_font_size_override("font_size", 13)
@@ -330,8 +331,8 @@ func _map_page() -> Control:
 		_travel_box.add_child(_button(d[0], func(): _travel(to)))
 	for nm in ["Alice Springs", "Uluru", "Sydney"]:
 		var n2: String = nm
-		_travel_box.add_child(_button("Australia: " + n2 + " (with the alien craft)", func():
-			if on_foot:
+		_travel_box.add_child(_button("Australia: " + n2, func():
+			if on_foot or in_car:
 				travel_far.emit(n2)
 				resume()))
 	var wb := _button("Travel to waypoint", func(): if world_map.waypoint != null: _travel(world_map.waypoint))
@@ -368,18 +369,19 @@ func _on_map_click(w: Vector2) -> void:
 	world_map.queue_redraw()
 
 func _travel(to: Vector2) -> void:
-	if not on_foot:
+	if not on_foot and not in_car:
 		return
 	travel.emit(to)
 	resume()
 
-func update_map(player: Vector3, markers: Array, can_travel: bool) -> void:
+func update_map(player: Vector3, markers: Array, can_travel: bool, car := false) -> void:
 	world_map.tex = map_tex
 	world_map.player = player
 	world_map.markers = markers
 	on_foot = can_travel
+	in_car = car
 	for b in _travel_box.get_children():
-		(b as Button).disabled = not can_travel
+		(b as Button).disabled = not (can_travel or car)
 	world_map.queue_redraw()
 
 # ---------- settings ----------

@@ -662,7 +662,12 @@ or less. Heights are real, distances are squeezed (a degree is 1.2 km, so Perth 
 
 Get there by air (the VX-1 does it in four minutes, the alien craft's warp faster), or by fast
 travel: the pause menu has Alice Springs, Uluru and Sydney, and puts the alien craft down beside
-you so you can get about once you're there. The signs give the town or region and the state;
+you so you can get about once you're there. **Fast travel in a car and the car comes too**: any
+of them, the sedans, a taxi, the Vind or the Ulv R4 rally car. Out there the ground decides the
+grip: asphalt on the highways and airstrips, loose red dirt (where the rally car's tyres come
+into their own), soft sand on the Simpson's dunes and the beaches, the salt pan's crust, grass
+in the green east. You can drive to the water's edge, not into it. Fast travel home in it and
+it comes back with you; get out and leave it, and it waits where you parked it. The signs give the town or region and the state;
 near the continent the radar shows the nearest towns; the planet map draws its coast.
 
 How it works (continent.gd): the land is cut into 2 km chunks, each built on a worker thread at
@@ -1141,7 +1146,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
-`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--groundbench` times a ground lookup at home, at sea and on the continent.
+`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
 `--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
