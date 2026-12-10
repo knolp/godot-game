@@ -718,6 +718,37 @@ in the green east. You can drive to the water's edge, not into it. Fast travel h
 it comes back with you; get out and leave it, and it waits where you parked it. The signs give the town or region and the state;
 near the continent the radar shows the nearest towns; the planet map draws its coast.
 
+**Sights**, the iconic landscapes, named on the signs and marked on the radar as you come near:
+
+- **The Twelve Apostles** off new limestone cliffs on the Victorian coast (eight still stand, as
+  in life), London Arch, and a clifftop lookout.
+- **The Three Sisters** on the Blue Mountains' escarpment, with Echo Point's lookout across the
+  Jamison Valley. The escarpment itself: a plateau broken off in a long sandstone cliff.
+- **Wilpena Pound** in the Flinders Ranges: a ring of jagged peaks round a raised, sunken floor.
+- **Kings Canyon**: a red sandstone plateau cut by a sheer gorge, the Garden of Eden's pool in it.
+- **The Bungle Bungles** (Purnululu): a crowd of beehive domes banded orange and grey-black.
+- **Mitchell Falls** in the Kimberley: the creek stepping down four red terraces into pools.
+- **Kakadu**: Yellow Water Billabong, lilies and paperbarks, crocodiles on the banks.
+- **Karlu Karlu** (the Devils Marbles) beside the Stuart Highway: round granite boulders, some
+  balanced on others.
+- **K'gari** (Fraser Island), the sand island, reached across a sandbar at its south tip: 75 Mile
+  Beach to drive, the wreck of the SS Maheno, Lake McKenzie's blue water on white sand, dingoes.
+- **The Whitsundays**: green island hills, **Whitehaven Beach**'s white silica sand and the
+  swirls of Hill Inlet.
+- **Kangaroo Island** with the **Remarkable Rocks**, orange with lichen, on its southern cliffs.
+- **Wineglass Bay** curving into Tasmania's east coast under the pink granite **Hazards** of the
+  Freycinet Peninsula; the **Bay of Fires**' orange-lichen boulders up the coast.
+- **Ball's Pyramid**, a 550 m spike of rock out in the Tasman, east of Sydney.
+- **The Daintree**, rainforest dense right down to the sea north of Cairns; **Kati Thanda–Lake
+  Eyre** is pink now, as its salt-loving algae make it; Shark Bay's white **Shell Beach**.
+
+**Wildlife**: mobs of kangaroos, flocks of **emus** that sprint off when you come near, wild
+**camels** in the desert and a **camel train** plodding up and down **Cable Beach** at Broome,
+**crocodiles** on the banks of the billabong and the Top End's rivers (they slide away if you get
+close), **dingoes** on K'gari, **dolphins** circling and leaping in Shark Bay, **humpback whales**
+off Sydney, the Gold Coast and in Hervey Bay that breach every so often, and **koalas** up in the
+gums on the hills behind the east coast.
+
 **The cities sprawl**: each grows a grid of streets out from its middle (every fourth an arterial
 with a centre line) until it meets the water or its ragged edge, with houses along the streets
 (red tile and iron roofs, brick and weatherboard, a pool or a gum tree out the back), towers in
@@ -1157,6 +1188,8 @@ scripts/planet.gd       the planet: its shape, the moving chart, the ocean, the 
 scripts/islands.gd      the islands round the world
 scripts/continent.gd    Australia: streamed terrain, towns, highways, road trains, kangaroos
 scripts/aus_cities.gd   Australia's cities grown out: streets, houses, parks, landmarks
+scripts/aus_land.gd     Australia's landforms: islands, bays, the sights' shapes and colours
+scripts/aus_sights.gd   Australia's sights (meshes, names) and its wildlife
 scripts/road_train.gd   the drivable road train's models (its trailers follow in car_fleet.gd)
 scripts/airport.gd      Småland Airport: runway, taxiway, apron, terminal, tower, hangar
 scripts/jumbo.gd        the 747: model, flight model, fly-by-wire, autopilot and autothrottle
@@ -1211,7 +1244,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
 `--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
-`--jumbo [--fly] [--cockpit]` puts you in the 747 (in the air on autopilot with --fly); `--jumbotest` takes off from 09, flies the autopilot to a heading, a height and a speed, lets go with the stabiliser, flies an approach to 27 and lands. `--austrucktest` drives the road train out of Alice Springs and round a corner, and checks the buildings are solid.
+`--jumbo [--fly] [--cockpit]` puts you in the 747 (in the air on autopilot with --fly); `--jumbotest` takes off from 09, flies the autopilot to a heading, a height and a speed, lets go with the stabiliser, flies an approach to 27 and lands. `--sighttest` checks the islands rise from the sea, the bays are water and the sights stand where they should. `--austrucktest` drives the road train out of Alice Springs and round a corner, and checks the buildings are solid.
 `--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.

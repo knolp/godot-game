@@ -77,6 +77,8 @@ var roads: Array = []                    # [name, PackedVector2Array]
 var harbours: Array = []
 var road_cells := {}                     # Vector2i (1 km) -> [[a, b], ...]
 var reefs: Array = []                    # true centre, radius: the Great Barrier Reef's shallows
+var pois: Array = []                     # [name, Vector2 (this frame)]: sights for the radar
+var sights: AusSights
 var landmarks: Array = []                # [name, Vector2 (this frame), radius]: for the street signs
 var solids := {}                         # Vector2i (25 m cell) -> [[centre, half size, height], ...]
 var n_solids := 0
@@ -106,6 +108,7 @@ static func ll(lon: float, lat: float) -> Vector2:
 func setup(p: Transform3D) -> void:
 	pose = p
 	pose_i = p.affine_inverse()
+	AusLand.init()
 	process_priority = 1000          # after main has put the camera where it goes this frame
 	n_hill.seed = 9001; n_hill.frequency = 0.00012; n_hill.fractal_octaves = 3
 	n_det.seed = 9002; n_det.frequency = 0.0016; n_det.fractal_octaves = 2
@@ -155,11 +158,13 @@ func setup(p: Transform3D) -> void:
 			var land := false
 			for k in 25:
 				var q := c + Vector2((k % 5 - 2) * CHUNK * 0.24, (k / 5 - 2) * CHUNK * 0.24)
-				if _sdf(q.x, q.y) > -700.0: land = true
+				if _sdf(q.x, q.y) > -700.0 or AusLand.isle_sd(q.x, q.y) > -300.0: land = true
 			if land: chunks[Vector2i(i, j)] = {"c": c, "lod": [null, null, null], "trees": null, "shrubs": null, "want": 2}
 	_build_places()
 	_build_roads()
 	_build_life()
+	sights = AusSights.new(self)
+	sights.build()
 	_thread = Thread.new()
 	_thread.start(_worker)
 	for k in chunks: _queue(k, 0)
@@ -248,15 +253,16 @@ func _sdf(x: float, z: float) -> float:
 ## Metres inland (negative out at sea), with the coast's own wiggles and the harbours cut in.
 func inland(x: float, z: float) -> float:
 	var d := _sdf(x, z)
-	if d < -1500.0: return d
-	var calm := 1.0
+	if d < -1500.0: return maxf(d, AusLand.isle_sd(x, z))
+	var calm := AusLand.calm(x, z)
 	for t in towns:
 		var td: float = (t[1] as Vector2).distance_to(Vector2(x, z))
 		if td < t[2] * 2.5: calm = minf(calm, smoothstep(t[2] * 0.6, t[2] * 2.5, td))
 	d += (n_coast.get_noise_2d(x, z) * 420.0 + n_det.get_noise_2d(x * 1.7, z * 1.7) * 70.0) * calm
 	for h in harbours:
 		d = minf(d, _seg_d(Vector2(x, z), h[0], h[1]) - h[2] * (1.0 + 0.35 * calm * n_det.get_noise_2d(x * 3.0, z * 3.0)))
-	return d
+	d = AusLand.bays(x, z, d)
+	return maxf(d, AusLand.isle_sd(x, z) + 30.0 * n_det.get_noise_2d(x * 2.0, z * 2.0))
 
 ## The land as nature left it (no towns, no airstrips).
 func _natural(x: float, z: float) -> float:
@@ -296,6 +302,7 @@ func _natural(x: float, z: float) -> float:
 		var u := x * 0.95 + z * 0.31
 		var dune := pow(1.0 - absf(sin(u / 160.0 * PI)), 3.0)
 		h += 9.0 * dune * smoothstep(4800.0, 3000.0, sd)
+	h = AusLand.shape(x, z, h, d, n_det)
 	# Lake Eyre: salt, flat and white, a little above the sea here
 	var le := ll(137.3, 28.4)
 	var lq := Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length()
@@ -367,7 +374,7 @@ func colour(x: float, z: float, h: float, slope: float) -> Color:
 	if h < 0.2: return Color(0.5, 0.45, 0.32)
 	var nc := n_col.get_noise_2d(x, z)
 	var nd := n_det.get_noise_2d(x * 3.0, z * 3.0)
-	if h < 3.0 and d < 120.0: return Color(0.86, 0.78, 0.6).lerp(Color(0.8, 0.7, 0.52), 0.5 + 0.5 * nd)     # beach
+	if h < 3.0 and d < 120.0: return AusLand.tint(x, z, h, slope, Color(0.86, 0.78, 0.6).lerp(Color(0.8, 0.7, 0.52), 0.5 + 0.5 * nd))     # beach
 	# how wet: the green east, the tropical north, the south-west corner, the south coast
 	var wet := smoothstep(9000.0, 14000.0, x) * (1.0 - smoothstep(5000.0, 11000.0, d))
 	wet = maxf(wet, smoothstep(-6500.0, -12000.0, z) * (1.0 - smoothstep(3500.0, 9000.0, d)) * 0.9)
@@ -386,7 +393,7 @@ func colour(x: float, z: float, h: float, slope: float) -> Color:
 	# Lake Eyre's salt
 	var le := ll(137.3, 28.4)
 	var lq := Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length()
-	if lq < 1.05: c = c.lerp(Color(0.92, 0.9, 0.86), smoothstep(1.05, 0.8, lq))
+	if lq < 1.05: c = c.lerp(Color(0.93, 0.74, 0.78), smoothstep(1.05, 0.8, lq))    # pink, with the salt-loving algae
 	# rock where it's steep; Uluru and Kata Tjuta their own deep orange-red, with dark streaks
 	# where the water runs down
 	var ur := _uluru_r(x, z)
@@ -407,6 +414,7 @@ func colour(x: float, z: float, h: float, slope: float) -> Color:
 	for t in towns:
 		var td: float = (t[1] as Vector2).distance_to(Vector2(x, z))
 		if td < t[2]: c = c.lerp(Color(0.58, 0.5, 0.42), 0.35 * smoothstep(t[2], t[2] * 0.4, td))
+	c = AusLand.tint(x, z, h, slope, c)
 	return c
 
 ## How well tyres grip at a true point: the highways are asphalt, the rest is what's underfoot
@@ -461,6 +469,8 @@ func _reg(x0: float, z0: float, x1: float, z1: float, h: float) -> void:
 ## How likely a tree is here, 0..1.
 func tree_k(x: float, z: float, h: float, slope: float) -> float:
 	if h < 2.0 or slope > 0.7: return 0.0
+	var ov := AusLand.trees(x, z)
+	if ov >= 0.0: return ov
 	if _uluru_r(x, z) < 1.05 or _kata(x, z) > 0.0: return 0.0
 	for t in towns:
 		if (t[1] as Vector2).distance_to(Vector2(x, z)) < t[2] * 0.8: return 0.02
@@ -709,6 +719,7 @@ func _process(dt: float) -> void:
 		_mutex.unlock()
 	_choose(Vector2(lc.x, lc.z), maxf(0.0, lc.y))
 	_animate(dt, Vector2(lc.x, lc.z))
+	if sights: sights.animate(dt, Vector2(lc.x, lc.z))
 
 func _install(key: Vector2i, lod: int, arr: Array, trees: Array, shrubs: Array) -> void:
 	var ch: Dictionary = chunks[key]

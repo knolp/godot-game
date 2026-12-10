@@ -1140,6 +1140,18 @@ func _dev_args() -> void:
 				if ct.solid_true(ct.pose * ct._lay(c.x, c.y, ct.height(c.x, c.y) + 1.0), 1.0, 0.3): hit += 1
 		printerr("austrucktest: landmark buildings solid %d of %d" % [hit, tries])
 		get_tree().quit()
+	if args.has("--sighttest"):
+		var ct: Continent = planet.islands.continent
+		for I in AusLand.ISLES:
+			var c: Vector2 = I[0]
+			printerr("sighttest island %s: height %.1f in the middle, inland %.0f" % [I[4], ct.height(c.x, c.y), ct.inland(c.x, c.y)])
+		var bc: Vector2 = AusLand.BAYS[0][0]
+		printerr("sighttest Wineglass Bay: height %.1f in the middle" % ct.height(bc.x, bc.y))
+		for nm in [["Wilpena ring", AusLand.WILPENA + Vector2(1050, 0)], ["Wilpena floor", AusLand.WILPENA], ["Kings plateau", AusLand.KINGS + Vector2(500, -300)], ["Bungle", AusLand.BUNGLE], ["Mitchell top", AusLand.MITCHELL + Vector2(0, -300)], ["Mitchell foot", AusLand.MITCHELL + Vector2(0, 400)], ["Sisters plateau", AusLand.SISTERS + Vector2(0, -200)], ["Jamison Valley", AusLand.SISTERS + Vector2(0, 500)], ["Hazards", AusLand.HAZARDS]]:
+			var q: Vector2 = nm[1]
+			printerr("sighttest %s: height %.0f, called %s" % [nm[0], ct.height(q.x, q.y), ct.place(q.x, q.y)])
+		printerr("sighttest: %d pois, %d landmarks, %d animals" % [ct.pois.size(), ct.landmarks.size(), ct.sights.animals.size()])
+		get_tree().quit()
 	if args.has("--groundbench"):
 		# how long a ground lookup costs: at home, out at sea, on the continent
 		var ct: Continent = planet.islands.continent
@@ -2541,6 +2553,7 @@ func _process(delta: float) -> void:
 				var near := []
 				for tw in ct.towns: near.append([tw[0], tw[1]])
 				near.append(["Uluru", Continent.ll(131.04, 25.34)])
+				for po in ct.pois: near.append([po[0], po[1]])
 				near.sort_custom(func(a, b): return (a[1] as Vector2).distance_to(lh) < (b[1] as Vector2).distance_to(lh))
 				for j in mini(4, near.size()):
 					var tp: Vector2 = near[j][1]
