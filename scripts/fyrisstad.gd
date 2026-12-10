@@ -998,6 +998,7 @@ func plant(summer: Dictionary, key_fn: Callable, col: CityCollision) -> int:
 		var z: float = t[1]
 		var garden: bool = int(t[3]) == 1
 		if S.mask_at(x, z) & NorwayLand.M_ROAD: continue
+		if Airport.ready and Airport.inside(x, z, 15.0): continue      # the plan's woods east of the E4 are the airfield now
 		if (S.has_method("lake_at") and not S.lake_at(x, z).is_empty()) or on_river(x, z): continue
 		var hh := absi(hash(int(x * 10.0) * 7919 + int(z * 10.0)))
 		var kind := ""

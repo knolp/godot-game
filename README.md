@@ -173,6 +173,45 @@ avionics switches, the magneto key, light switches, carb heat, throttle and mixt
 parking brake; the trim wheel and fuel selector sit between the seats. Magneto drop, carb heat
 and running a tank dry all do what they should.
 
+### Småland Airport and the 747
+
+East of Fyrisstad, between lake Möckeln and the coast, **Småland Airport**: runway 09/27, 1.3 km
+long (short for a jumbo, but this is a small country), with threshold markings, a touchdown zone,
+PAPI lights and edge lights, a parallel taxiway, the apron, a glass terminal with a jet bridge, a
+control tower, Smålandsflyg's hangar and the car park. Flygplatsvägen leads in off the E4. Fast
+travel: "Småland Airport: the 747".
+
+On the stand: **SE-LNA "Linnéa"**, a Boeing 747-like jumbo (four engines, the hump, swept wings).
+Up the airstairs (F) to the flight deck (V switches the view):
+
+- **The flight deck**: primary flight displays (attitude, speed, altitude, heading, vertical
+  speed, the autopilot's modes), navigation displays, the engine display in the middle (four N1
+  and EGT dials, flaps, gear, spoilers, fuel), the gear lever, the autobrake knob; the **mode
+  control panel** along the glareshield with its windows and knobs for speed, heading, vertical
+  speed and altitude and its mode buttons (A/T ARM, SPD, HDG SEL, HDG HOLD, V/S, ALT HOLD, A/P CMD,
+  STAB, A/P DISC); the **overhead panel** (battery, generators, four engine start switches, fuel
+  pumps, hydraulics, packs, anti-ice, IRS, every light, the cabin signs, the APU); the **pedestal**
+  with four thrust levers, the reversers, the speedbrake and flap levers, four fuel control
+  switches, the parking brake and the radios. Everything can be clicked (left and right click).
+- **Starting**: I does it all. By hand: BATTERY on, APU on then START, then each engine's START
+  switch and its FUEL CONTROL to RUN.
+- **Flying**: Space/Shift thrust, W/S pitch, A/D roll, Q/E rudder (and A/D steer the nose wheel
+  while slow), ] and [ flaps (0-1-5-10-20-25-30), G gear, B brakes, P parking brake, R reversers,
+  K spoilers/speedbrake, O autobrake. Take off with flaps 10 or 20, rotate at 140 kt.
+- **The stabiliser** (STAB, Y, on by default): the controls are fly-by-wire. Let go of the stick
+  and it holds the flight path and rolls the wings level.
+- **The autopilot**: set a heading and let it be. Z engages it (in the air); it turns to the
+  selected heading at up to 25° of bank, climbs or descends at the selected vertical speed to the
+  selected altitude and holds it. T is the autothrottle, which holds the selected speed. H takes
+  the heading you're on, J the altitude you're at; -/= turn the heading bug (Shift for 10°),
+  PgUp/PgDn the altitude by 1000 ft, Home/End the speed. Touch the stick and it lets go.
+- **Landing**: flaps 30, gear down, spoilers armed (K), autobrake 3 or MAX (O), about 145 kt down
+  a 3° slope; R for the reversers once down. Too hard, banked or gear up is a crash (Linnéa is
+  towed back to her stand).
+
+It flies right round the planet like the others: Australia is about eight minutes of cruise away, and
+its airstrips (Alice Springs, Yulara, Sydney, Perth, Darwin) are long enough to land on.
+
 ## East: the archipelago (skärgården)
 
 Summer islands from the East River out to the open sea, big and built-up near the city and
@@ -645,12 +684,17 @@ or less. Heights are real, distances are squeezed (a degree is 1.2 km, so Perth 
 - **The Red Centre**: red sand and spinifex, flat to the horizon. **Uluru** stands straight out of
   it, sheer-walled and streaked where the rain runs down; **Kata Tjuta**'s domes huddle to the
   west; **Yulara** resort and its airstrip to the north.
-- **Alice Springs** among the long ridges of the **MacDonnell Ranges**: low buildings with
-  verandas, the dry sand bed of the Todd River lined with ghost gums, an airstrip south of town.
+- **Alice Springs** among the long ridges of the **MacDonnell Ranges**: Todd Mall's low buildings
+  with verandas, the dry sand bed of the Todd River lined with ghost gums, Anzac Hill, the old
+  Telegraph Station up the river, the Ghan in at its station, an airstrip south of town.
 - **Sydney** on its harbour: towers, Sydney Tower, the **Harbour Bridge** (a steel arch, granite
-  pylons, the deck hung from it), the **Opera House**'s white shells on the point, suburbs of red
-  roofs on the hills, the Blue Mountains behind.
-- **Perth**, **Darwin** and **Cairns** on the coasts; **Coober Pedy** among its mullock heaps;
+  pylons, the deck hung from it), the **Opera House**'s white shells on the point, the Royal
+  Botanic Garden, Hyde Park, the Cricket Ground, **Bondi Beach**, Taronga Zoo, and suburbs of red
+  roofs spreading inland to the Blue Mountains.
+- **Perth** between the Swan River and the sea (Kings Park, the Bell Tower, Elizabeth Quay, the
+  stadium, Cottesloe Beach); **Darwin** (Parliament House, Mindil Beach and its market, Stokes
+  Hill Wharf) and **Cairns** (the Esplanade Lagoon, the marina) in the tropics, their houses up on
+  stilts under iron roofs and palms; **Coober Pedy** among its mullock heaps;
   roadhouses at **Katherine**, **Tennant Creek**, **Erldunda** and **Port Augusta** (fuel, a road
   train parked out the back, a windmill).
 - **Kati Thanda–Lake Eyre**'s white salt, the **Simpson Desert**'s red dunes, the **Flinders
@@ -670,7 +714,18 @@ in the green east. You can drive to the water's edge, not into it. Fast travel h
 it comes back with you; get out and leave it, and it waits where you parked it. The signs give the town or region and the state;
 near the continent the radar shows the nearest towns; the planet map draws its coast.
 
-How it works (continent.gd): the land is cut into 2 km chunks, each built on a worker thread at
+**The cities sprawl**: each grows a grid of streets out from its middle (every fourth an arterial
+with a centre line) until it meets the water or its ragged edge, with houses along the streets
+(red tile and iron roofs, brick and weatherboard, a pool or a gum tree out the back), towers in
+the middle, parks, and its landmarks, named on the signs as you pass. There are streets to drive
+round in all of them, and the buildings are solid: cars, you and aircraft all bump into them.
+
+**A road train to drive**: a red prime mover with a roo bar and twin stacks, and three trailers
+that follow it round the corners, 53 m of it. One waits on the Stuart Highway just south of Alice
+Springs (fast travel to Alice Springs puts you beside it), another north of Port Augusta. It's
+slow to get going, tops out near 105 km/h and wants room to turn; the camera sits well back.
+
+How it works (continent.gd, aus_cities.gd): the land is cut into 2 km chunks, each built on a worker thread at
 three levels of detail (250, 62.5 and 20 m between points) as you come near, with skirts to hide
 the seams; every point is laid onto the planet's true curved surface, so the continent bends away
 over the horizon. Trees and scrub are scattered per chunk in tiles that are culled by distance on
@@ -1097,6 +1152,11 @@ scripts/note_ui.gd      letters and logbook pages, on paper
 scripts/planet.gd       the planet: its shape, the moving chart, the ocean, the sky as you climb, the map out at sea
 scripts/islands.gd      the islands round the world
 scripts/continent.gd    Australia: streamed terrain, towns, highways, road trains, kangaroos
+scripts/aus_cities.gd   Australia's cities grown out: streets, houses, parks, landmarks
+scripts/road_train.gd   the drivable road train's models (its trailers follow in car_fleet.gd)
+scripts/airport.gd      Småland Airport: runway, taxiway, apron, terminal, tower, hangar
+scripts/jumbo.gd        the 747: model, flight model, fly-by-wire, autopilot and autothrottle
+scripts/jumbo_cockpit.gd the 747's flight deck: displays, mode control panel, overhead, pedestal
 shaders/ocean.gdshader  the planet's ocean, laid onto the curved surface
 scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
@@ -1147,6 +1207,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
 `--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
+`--jumbo [--fly] [--cockpit]` puts you in the 747 (in the air on autopilot with --fly); `--jumbotest` takes off from 09, flies the autopilot to a heading, a height and a speed, lets go with the stabiliser, flies an approach to 27 and lands. `--austrucktest` drives the road train out of Alice Springs and round a corner, and checks the buildings are solid.
 `--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.

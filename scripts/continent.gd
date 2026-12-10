@@ -77,6 +77,11 @@ var roads: Array = []                    # [name, PackedVector2Array]
 var harbours: Array = []
 var road_cells := {}                     # Vector2i (1 km) -> [[a, b], ...]
 var reefs: Array = []                    # true centre, radius: the Great Barrier Reef's shallows
+var landmarks: Array = []                # [name, Vector2 (this frame), radius]: for the street signs
+var solids := {}                         # Vector2i (25 m cell) -> [[centre, half size, height], ...]
+var n_solids := 0
+var _cur: AusCities = null               # the city being built (its buildings register as solid)
+const SOLID_CELL := 25.0
 
 var chunks := {}                         # Vector2i -> {c: Vector2, lod: [MeshInstance3D x3], trees, want}
 var mat: StandardMaterial3D
@@ -132,7 +137,7 @@ func setup(p: Transform3D) -> void:
 					if not road_cells.has(k): road_cells[k] = []
 					road_cells[k].append([a, b])
 	# airstrips (and Ayers Rock's), level
-	for f in [[133.93, 24.45, 0.1], [130.5, 24.75, 0.3], [151.17, 34.00, 0.0], [115.97, 31.90, 1.1], [130.88, 12.40, 0.4]]:
+	for f in [[133.93, 24.45, 0.1], [130.5, 24.75, 0.3], [150.61, 34.33, 0.25], [116.25, 31.95, 1.1], [131.1, 12.55, 0.4]]:
 		var c := ll(f[0], f[1])
 		flats.append([c, Vector2(650.0, 22.0), f[2], maxf(3.0, _natural(c.x, c.y) * 0.6 + 2.0)])
 	for r in [[144.3, 13.4, 1300.0], [145.9, 15.4, 1500.0], [146.9, 17.3, 1500.0], [148.2, 18.9, 1600.0], [149.8, 20.5, 1600.0], [151.4, 22.1, 1500.0], [152.6, 23.4, 1200.0]]:
@@ -425,6 +430,34 @@ func grip(t: Vector3) -> float:
 	var c := colour(x, z, h, 0.0)
 	return 0.8 if c.g > c.r * 0.85 else 0.7                          # grass, or red dirt
 
+## A building, to bump into: a box in this frame's x, z, so tall over the ground.
+func add_solid(c: Vector2, half: Vector2, h: float) -> void:
+	var lo := Vector2i(int(floor((c.x - half.x) / SOLID_CELL)), int(floor((c.y - half.y) / SOLID_CELL)))
+	var hi := Vector2i(int(floor((c.x + half.x) / SOLID_CELL)), int(floor((c.y + half.y) / SOLID_CELL)))
+	for i in range(lo.x, hi.x + 1):
+		for j in range(lo.y, hi.y + 1):
+			var k := Vector2i(i, j)
+			if not solids.has(k): solids[k] = []
+			solids[k].append([c, half, h])
+	n_solids += 1
+
+## Is a true point inside a building? above: its height over the ground; rad: how fat it is.
+func solid_true(t: Vector3, above: float, rad: float) -> bool:
+	if solids.is_empty(): return false
+	var q := local(t)
+	var k := Vector2i(int(floor(q.x / SOLID_CELL)), int(floor(q.y / SOLID_CELL)))
+	if not solids.has(k): return false
+	for b in solids[k]:
+		var d: Vector2 = (q - (b[0] as Vector2)).abs()
+		var hs: Vector2 = b[1]
+		if d.x < hs.x + rad and d.y < hs.y + rad and above < b[2] - 0.2 and above > -2.0: return true
+	return false
+
+## Register a box of the city being built (site coordinates) as solid.
+func _reg(x0: float, z0: float, x1: float, z1: float, h: float) -> void:
+	if _cur == null: return
+	_cur.solid_only(x0, z0, x1, z1, h)
+
 ## How likely a tree is here, 0..1.
 func tree_k(x: float, z: float, h: float, slope: float) -> float:
 	if h < 2.0 or slope > 0.7: return 0.0
@@ -450,6 +483,8 @@ func place(x: float, z: float) -> Array:
 	elif z > 18000.0: state = "Tasmania"
 	elif x > 9000.0: state = "Queensland" if z < 6500.0 else ("New South Wales" if z < 12800.0 else "Victoria")
 	elif z > 6500.0: state = "South Australia"
+	for lm in landmarks:
+		if (lm[1] as Vector2).distance_to(p) < lm[2]: return [lm[0], state]
 	for t in towns:
 		if (t[1] as Vector2).distance_to(p) < t[2] * 2.2: return [t[0], state]
 	if p.distance_to(ll(131.04, 25.34)) < 2500.0: return ["Uluru", state]
@@ -824,6 +859,8 @@ func _build_places() -> void:
 		var n := _site(t[0], t[1])
 		var g := GeoBuilder.new()
 		var gf := func(x: float, z: float) -> float: return site_ground(n.transform, x, z)
+		var spr: Dictionary = SPRAWL.get(t[0], {})
+		_cur = AusCities.new(self, n, g, spr.get("r", 300.0), t[0].hash())
 		match t[3]:
 			"city": _sydney(n, g, gf)
 			"town": _town(n, g, gf, t[0], t[2])
@@ -831,7 +868,9 @@ func _build_places() -> void:
 			"opal": _coober(n, g, gf)
 			"resort": _yulara(n, g, gf)
 			_: _roadhouse(n, g, gf, t[0])
+		if not spr.is_empty(): _grow(t[0], _cur, spr)
 		_mesh(n, g, 14000.0)
+		_cur = null
 		_label(n, t[0], Vector3(0, 220.0 if t[3] == "city" else 120.0, 0), 0.6 if t[3] == "city" else 0.4)
 	# Uluru and Kata Tjuta's names, high over them
 	var u := _site("Uluru", ll(131.04, 25.34))
@@ -909,18 +948,6 @@ func _sydney(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 	var glass := [_c(0x5f7a8c), _c(0x7a8e9a), _c(0x46586a), _c(0x9aa6ae), _c(0xc8c2b4)]
 	# the harbour runs east-west just north of the middle (z about -260 here)
 	var hz := (33.84 - 33.90) * KM_DEG
-	# the CBD: towers south of the water
-	for i in 70:
-		var x := -380.0 + R.next() * 700.0
-		var z := hz + 230.0 + R.next() * 400.0
-		if Vector2(x - 120.0, z - (hz + 235.0)).length() < 140.0 or absf(x + 40.0) < 30.0: continue   # the Opera House, the bridge road
-		var gy: float = gf.call(x, z)
-		if gy < 2.0: continue
-		var w := 9.0 + R.next() * 12.0
-		var h := 35.0 + pow(R.next(), 1.6) * 200.0
-		var c: Color = glass[int(R.next() * glass.size())]
-		g.box(x - w, gy - 1.0, z - w, x + w, gy + h, z + w, c)
-		g.box(x - w * 0.7, gy + h, z - w * 0.7, x + w * 0.7, gy + h + 4.0, z + w * 0.7, c.darkened(0.2))
 	# Sydney Tower: a thin shaft and its golden turret, over the city
 	var st := Vector3(-90.0, 0, hz + 430.0)
 	st.y = gf.call(st.x, st.z)
@@ -928,6 +955,7 @@ func _sydney(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 		var a := k * TAU / 8.0
 		g.box(st.x + cos(a) * 3.5 - 0.6, st.y, st.z + sin(a) * 3.5 - 0.6, st.x + cos(a) * 3.5 + 0.6, st.y + 236.0, st.z + sin(a) * 3.5 + 0.6, _c(0xb8bcc0))
 	g.box(st.x - 2.5, st.y, st.z - 2.5, st.x + 2.5, st.y + 236.0, st.z + 2.5, _c(0x9aa0a6))
+	_reg(st.x - 4.5, st.z - 4.5, st.x + 4.5, st.z + 4.5, 268.0)
 	for k in 6:
 		var r := 13.0 - absf(k - 2.5) * 1.6
 		g.box(st.x - r, st.y + 218.0 + k * 3.2, st.z - r, st.x + r, st.y + 221.2 + k * 3.2, st.z + r, _c(0xc9a24a) if k % 2 == 0 else _c(0x5a6a7a))
@@ -936,6 +964,7 @@ func _sydney(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 	var op := Vector3(120.0, 0, hz + 235.0)
 	op.y = gf.call(op.x, op.z)
 	g.box(op.x - 62, op.y - 2, op.z - 38, op.x + 62, op.y + 7, op.z + 38, _c(0xc9a88a))
+	_reg(op.x - 62, op.z - 38, op.x + 62, op.z + 38, 30.0)
 	g.box(op.x - 70, op.y - 2, op.z - 46, op.x + 70, op.y + 1.5, op.z + 46, _c(0xb89a80))
 	for sl in [[-42.0, -8.0, 34.0, -1.0], [-22.0, -8.0, 28.0, -1.0], [-6.0, -8.0, 20.0, -1.0], [-34.0, 16.0, 16.0, 1.0],
 			[8.0, 14.0, 30.0, -1.0], [27.0, 14.0, 25.0, -1.0], [42.0, 14.0, 18.0, -1.0], [20.0, -20.0, 14.0, 1.0]]:
@@ -954,6 +983,7 @@ func _sydney(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 		for e in [-19.0, 19.0]:
 			var py: float = gf.call(bx + e, bz)
 			g.box(bx + e - 6, py - 2, bz - 11, bx + e + 6, deck + 38.0, bz + 11, stone)
+			_reg(bx + e - 6, bz - 11, bx + e + 6, bz + 11, deck + 38.0 - py)
 			g.box(bx + e - 7, deck + 36.0, bz - 12, bx + e + 7, deck + 39.0, bz + 12, stone.darkened(0.08))
 	var yb := func(t: float) -> float: return deck - 14.0 + 112.0 * 4.0 * t * (1.0 - t)
 	var yt := func(t: float) -> float: return deck + 22.0 + 86.0 * 4.0 * t * (1.0 - t)
@@ -997,17 +1027,6 @@ func _sydney(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 			var yy0 := lerpf(deck, gy2 + 1.0, clampf(k / 8.0, 0.0, 1.0))
 			g.box(bx - 18, minf(yy, yy0) - 2.0, minf(za2, zb2), bx + 18, maxf(yy, yy0), maxf(za2, zb2), _c(0x3a3a3a))
 			g.box(bx - 4, gy2 - 1.0, zb2 - 2, bx + 4, minf(yy, yy0) - 2.0, zb2 + 2, stone)
-	# the suburbs: red tile roofs among the gums, on the hills round the harbour
-	for i in 260:
-		var a := R.next() * TAU
-		var rr := 600.0 + R.next() * 1200.0
-		var x := cos(a) * rr
-		var z := sin(a) * rr
-		var gy: float = gf.call(x, z)
-		if gy < 2.5: continue
-		var w := 6.0 + R.next() * 4.0
-		g.box(x - w, gy - 1.0, z - w * 0.8, x + w, gy + 3.2, z + w * 0.8, _c(0xe8dcc8) if R.next() < 0.6 else _c(0xb89070))
-		g.gable(x - w - 0.6, z - w * 0.8 - 0.6, x + w + 0.6, z + w * 0.8 + 0.6, gy + 3.2, 2.6, 0.4, _c(0xa84a30) if R.next() < 0.7 else _c(0x6a6a6a), _c(0xe8dcc8), R.next() < 0.5)
 
 ## One of the Opera House's shells: a pointed white hood, its open mouth facing along z (dir).
 func _sail(g: GeoBuilder, at: Vector3, h: float, dir: float) -> void:
@@ -1027,33 +1046,139 @@ func _sail(g: GeoBuilder, at: Vector3, h: float, dir: float) -> void:
 	g.face([B, Bk, R1], Vector3(1, 0.3, 0), shade)
 	g.face([A, B, T], Vector3(0, 0.2, dir), _c(0xb8ab94))     # the glass wall under the mouth
 
+# ---------- the cities grown out ----------
+## How far each city spreads, its street spacing, its towers, its style.
+const SPRAWL := {
+	"Sydney": {"r": 2400.0, "sp": 100.0, "cbd_c": Vector2(-60, 400), "cbd": 520.0, "style": "suburb"},
+	"Perth": {"r": 1700.0, "sp": 95.0, "cbd_c": Vector2(0, 0), "cbd": 330.0, "style": "suburb"},
+	"Darwin": {"r": 1150.0, "sp": 90.0, "cbd_c": Vector2(60, -60), "cbd": 220.0, "style": "tropical"},
+	"Cairns": {"r": 1050.0, "sp": 90.0, "cbd_c": Vector2(80, 0), "cbd": 160.0, "style": "tropical"},
+	"Alice Springs": {"r": 1150.0, "sp": 110.0, "cbd_c": Vector2(0, 0), "cbd": 0.0, "style": "outback"},
+}
+
+func _grow(name: String, C: AusCities, spr: Dictionary) -> void:
+	var keep := []
+	match name:
+		"Sydney":
+			var hz := (33.84 - 33.90) * KM_DEG
+			# the bridge and its approaches, the Opera House, Sydney Tower stay clear of the grid
+			for k in 12: keep.append([Vector2(-40.0, hz - 500.0 + k * 90.0), 40.0])
+			keep.append([Vector2(120.0, hz + 235.0), 120.0])
+			keep.append([Vector2(-90.0, hz + 430.0), 30.0])
+			keep.append([Vector2(260.0, 150.0), 110.0])        # the Botanic Garden
+			keep.append([Vector2(-60.0, 300.0), 90.0])         # Hyde Park
+			keep.append([Vector2(-260.0, 470.0), 115.0])       # the cricket ground
+			keep.append([Vector2(390.0, 240.0), 90.0])         # Bondi
+			keep.append([Vector2(220.0, -420.0), 120.0])       # the zoo
+		"Perth":
+			keep.append([Vector2(-110.0, 120.0), 90.0])        # Kings Park
+			keep.append([Vector2(20.0, 125.0), 30.0])          # the Bell Tower
+			keep.append([Vector2(320.0, 60.0), 120.0])         # the stadium
+		"Darwin":
+			keep.append([Vector2(60.0, -120.0), 60.0])         # Parliament House
+			keep.append([Vector2(-300.0, -40.0), 80.0])        # Mindil Beach
+		"Cairns":
+			keep.append([Vector2(150.0, 0.0), 60.0])           # the Lagoon
+		"Alice Springs":
+			keep.append([Vector2(0.0, 30.0), 480.0])           # the old town and Todd Mall
+			keep.append([Vector2(-360.0, -60.0), 60.0])        # the Ghan's station
+			for k in 30: keep.append([Vector2(40.0 * sin(k * 0.6 * 0.3 * 3.0), -1100.0 + k * 75.0), 45.0])   # the Todd's bed
+	# the airstrips are kept clear of streets and houses
+	for f in flats:
+		var fc := C.from_cont(f[0])
+		if fc.length() > C.R + 800.0: continue
+		var fd := Vector2(cos(f[2]), sin(f[2]))
+		var t := -680.0
+		while t <= 680.0:
+			keep.append([fc + fd * t, 55.0])
+			t += 40.0
+	C.grow(spr.sp, spr.cbd_c, spr.cbd, spr.style, keep)
+	match name:
+		"Sydney":
+			C.park(Vector2(260.0, 150.0), 90.0, 60.0)
+			C.landmark("Royal Botanic Garden", Vector2(260.0, 150.0), 30.0, 110.0)
+			C.park(Vector2(-60.0, 300.0), 55.0, 85.0)
+			C.landmark("Hyde Park", Vector2(-60.0, 300.0), 25.0, 90.0)
+			C.stadium(Vector2(-260.0, 470.0), 75.0, 60.0, "Sydney Cricket Ground")
+			C.beach(Vector2(395.0, 240.0), Vector2(-0.15, 1.0), "Bondi Beach")
+			C.park(Vector2(220.0, -420.0), 100.0, 80.0)
+			C.landmark("Taronga Zoo", Vector2(220.0, -420.0), 30.0, 120.0)
+			C.landmark("Sydney Harbour Bridge", Vector2(-40.0, -72.0), 150.0, 240.0)
+			C.landmark("Sydney Opera House", Vector2(120.0, 163.0), 70.0, 120.0)
+			C.landmark("Sydney Tower", Vector2(-90.0, 358.0), 300.0, 40.0)
+			C.landmark("Darling Harbour", Vector2(-260.0, -10.0), 30.0, 120.0)
+			C.landmark("Blue Mountains", Vector2(-2600.0, 600.0), 400.0, 900.0)
+		"Perth":
+			C.park(Vector2(-110.0, 120.0), 75.0, 55.0)
+			C.landmark("Kings Park", Vector2(-110.0, 120.0), 30.0, 90.0)
+			var bt := Vector2(20.0, 125.0)
+			var by := C.hq(bt.x, bt.y)
+			for k in 10:
+				var r := 7.0 - k * 0.6
+				C.g.box(bt.x - r, by + k * 7.0, bt.y - r, bt.x + r, by + k * 7.0 + 7.0, bt.y + r, City.col(0x6a8a9a) if k % 2 == 0 else City.col(0x9ab8c4))
+			C.solid_only(bt.x - 7.0, bt.y - 7.0, bt.x + 7.0, bt.y + 7.0, 70.0)
+			C.landmark("The Bell Tower", bt, 85.0, 40.0)
+			C.landmark("Elizabeth Quay", Vector2(40.0, 150.0), 20.0, 60.0)
+			C.stadium(Vector2(320.0, 60.0), 80.0, 62.0, "Perth Stadium")
+			C.beach(Vector2(-178.0, -260.0), Vector2(0.0, 1.0), "Cottesloe Beach")
+			C.landmark("Swan River", Vector2(-80.0, 185.0), 20.0, 70.0)
+		"Darwin":
+			var ph := Vector2(60.0, -120.0)
+			C.solid(ph.x - 35.0, ph.y - 22.0, ph.x + 35.0, ph.y + 22.0, C.hq(ph.x, ph.y), 22.0, City.col(0xf2f0ea), City.col(0xb8b4ac))
+			C.landmark("Parliament House", ph, 40.0, 60.0)
+			C.beach(Vector2(-300.0, -50.0), Vector2(0.9, -0.5), "Mindil Beach", false)
+			for k in 8:
+				var sp := Vector2(-300.0 + k * 9.0, 0.0)
+				var sy := C.hq(sp.x, sp.y)
+				C.g.pyramid(sp.x, sp.y, 3.2, sy + 2.4, 1.6, [City.col(0xd02020), City.col(0xf0c020), City.col(0x2a8a4a)][k % 3])
+				C.g.box(sp.x - 3.0, sy, sp.y - 3.0, sp.x + 3.0, sy + 2.4, sp.y + 3.0, City.col(0xe8dcc0))
+			C.landmark("Mindil Beach Markets", Vector2(-270.0, 0.0), 20.0, 50.0)
+			var wh := Vector2(150.0, -230.0)
+			C.g.box(wh.x - 12.0, -2.0, wh.y - 140.0, wh.x + 12.0, 2.6, wh.y, City.col(0x8a8070))
+			C.landmark("Stokes Hill Wharf", wh + Vector2(0, -70), 20.0, 80.0)
+		"Cairns":
+			var lg := Vector2(150.0, 0.0)
+			var ly := C.hq(lg.x, lg.y)
+			C.g.box(lg.x - 45.0, ly - 0.5, lg.y - 20.0, lg.x + 45.0, ly + 0.15, lg.y + 20.0, City.col(0x3fb0d8))
+			C.g.box(lg.x - 50.0, ly - 0.6, lg.y - 25.0, lg.x + 50.0, ly + 0.08, lg.y + 25.0, City.col(0xe8dcc0))
+			for k in 8: C.palm(Vector3(lg.x - 50.0 + k * 14.0, ly, lg.y - 28.0), 9.0)
+			C.landmark("Esplanade Lagoon", lg, 25.0, 60.0)
+			for k in 6:
+				var bp := Vector2(230.0 + k * 14.0, 180.0)
+				C.g.box(bp.x - 2.0, -0.4, bp.y - 8.0, bp.x + 2.0, 1.4, bp.y + 8.0, City.col(0xf0f0f0))
+				C.g.box(bp.x - 0.1, 1.4, bp.y - 0.1, bp.x + 0.1, 12.0, bp.y + 0.1, City.col(0xd0d0d0))
+			C.landmark("Marlin Marina", Vector2(260.0, 180.0), 20.0, 70.0)
+		"Alice Springs":
+			var ah := Vector2(380.0, -380.0)
+			var ay := C.hq(ah.x, ah.y)
+			C.g.box(ah.x - 2.0, ay, ah.y - 2.0, ah.x + 2.0, ay + 14.0, ah.y + 2.0, City.col(0xd8c8a8))
+			C.g.pyramid(ah.x, ah.y, 2.2, ay + 14.0, 2.0, City.col(0xd8c8a8))
+			C.landmark("Anzac Hill", ah, 30.0, 60.0)
+			C.landmark("Todd Mall", Vector2(-60.0, 0.0), 18.0, 120.0)
+			# the Telegraph Station, north up the Todd: stone buildings in the gums
+			var tg := Vector2(80.0, -950.0)
+			for k in 4:
+				var o := tg + Vector2((k % 2) * 30.0 - 15.0, (k / 2) * 24.0 - 12.0)
+				C.solid(o.x - 8.0, o.y - 5.0, o.x + 8.0, o.y + 5.0, C.hq(o.x, o.y), 3.2, City.col(0xb08a68), City.col(0x8a9096), 1.4)
+			C.landmark("Telegraph Station", tg, 22.0, 70.0)
+			# the Ghan, in at the station: a platform and a long silver train
+			var gs := Vector2(-360.0, -60.0)
+			var gy0 := C.hq(gs.x, gs.y)
+			C.ribbon(Vector2(gs.x - 4.0, gs.y - 500.0), Vector2(gs.x - 4.0, gs.y + 500.0), 3.2, 0.25, City.col(0x5a4a3a))
+			C.g.box(gs.x + 0.5, gy0 - 0.5, gs.y - 120.0, gs.x + 6.0, gy0 + 1.0, gs.y + 120.0, City.col(0xc8b8a0))
+			for k in 14:
+				var cz := gs.y - 110.0 + k * 17.0
+				var cy := C.hq(gs.x - 4.0, cz)
+				C.g.box(gs.x - 5.6, cy + 0.6, cz - 8.0, gs.x - 2.4, cy + 4.4, cz + 8.0, City.col(0xc8ccd0) if k > 0 else City.col(0xb02a20))
+				C.g.box(gs.x - 5.65, cy + 3.0, cz - 7.5, gs.x - 2.35, cy + 3.5, cz + 7.5, City.col(0xb02a20))
+			C.solid_only(gs.x - 5.6, gs.y - 120.0, gs.x - 2.4, gs.y + 130.0, 4.4)
+			C.landmark("The Ghan", gs, 14.0, 130.0)
+	print("  %s: %d streets, %d buildings" % [name, C.streets, C.houses])
+
 # ---------- small towns ----------
 func _town(n: Node3D, g: GeoBuilder, gf: Callable, name: String, rad: float) -> void:
 	var R := Rng.new(name.hash())
 	var tropical := name == "Darwin" or name == "Cairns"
-	var towers := 9 if name == "Perth" else 3
-	for i in towers:
-		var x := -120.0 + R.next() * 240.0
-		var z := -120.0 + R.next() * 240.0
-		var gy: float = gf.call(x, z)
-		if gy < 2.0: continue
-		var w := 14.0 + R.next() * 12.0
-		var h := 25.0 + R.next() * (110.0 if name == "Perth" else 40.0)
-		g.box(x - w, gy - 1.0, z - w, x + w, gy + h, z + w, [_c(0x6f8696), _c(0xb8b0a0), _c(0x8a9aa4)][i % 3])
-	for i in int(rad * 0.14):
-		var a := R.next() * TAU
-		var rr := 140.0 + R.next() * rad * 0.9
-		var x := cos(a) * rr
-		var z := sin(a) * rr
-		var gy: float = gf.call(x, z)
-		if gy < 2.5: continue
-		var w := 6.0 + R.next() * 4.0
-		g.box(x - w, gy - 1.0 + (1.6 if tropical else 0.0), z - w * 0.8, x + w, gy + (4.8 if tropical else 3.2), z + w * 0.8, _c(0xf0ece0) if tropical else _c(0xe0d4c0))
-		if tropical:
-			for sx in [-w + 0.5, w - 0.5]:
-				for sz in [-w * 0.8 + 0.5, w * 0.8 - 0.5]:
-					g.box(x + sx - 0.2, gy - 1.0, z + sz - 0.2, x + sx + 0.2, gy + 1.6, z + sz + 0.2, _c(0x8a8a8a))     # on stilts
-		g.gable(x - w - 0.8, z - w * 0.8 - 0.8, x + w + 0.8, z + w * 0.8 + 0.8, gy + (4.8 if tropical else 3.2), 2.2, 0.5, _c(0x9aa0a4) if tropical else _c(0xa84a30), _c(0xf0ece0), R.next() < 0.5)
 	if tropical:
 		for i in 40:
 			var a := R.next() * TAU
@@ -1076,6 +1201,7 @@ func _palm(g: GeoBuilder, p: Vector3, h: float, a: float) -> void:
 ## A building with a corrugated roof and a veranda all round: the outback's way of building.
 func _veranda(g: GeoBuilder, x: float, z: float, gy: float, w: float, d: float, wall: Color, roof: Color) -> void:
 	g.box(x - w, gy - 1.0, z - d, x + w, gy + 3.4, z + d, wall)
+	_reg(x - w, z - d, x + w, z + d, 5.0)
 	g.box(x - w - 2.4, gy + 3.4, z - d - 2.4, x + w + 2.4, gy + 3.6, z + d + 2.4, roof)
 	for sx in [-w - 2.2, w + 2.2]:
 		for sz in [-d - 2.2, d + 2.2]:
@@ -1155,6 +1281,7 @@ func _yulara(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 		var z := sin(a) * 80.0
 		var gy: float = gf.call(x, z)
 		g.box(x - 16, gy - 1, z - 8, x + 16, gy + 5, z + 8, _c(0xc8a07a))
+		_reg(x - 16, z - 8, x + 16, z + 8, 7.0)
 		g.pyramid(x, z, 9.0, gy + 5.0, 5.0, _c(0xf4f1ea))
 	_roadsign(g, gf, Vector3(0.0, 0, 220.0), "ULURU-KATA TJUTA", n)
 
@@ -1313,10 +1440,25 @@ func _animate(dt: float, me: Vector2) -> void:
 
 # ---------- for the menus ----------
 ## Where fast travel puts you: beside the town, out of its buildings.
-const ARRIVE := {"Alice Springs": [133.88, 23.70, 0.0, 520.0], "Uluru": [131.04, 25.34, 0.0, 700.0], "Sydney": [151.19, 33.90, -900.0, 250.0]}
+const ARRIVE := {"Uluru": [131.04, 25.34, 0.0, 700.0], "Sydney": [151.19, 33.90, -800.0, 250.0]}
 func arrive(name: String) -> Vector2:
+	if name == "Alice Springs":
+		var ts: Array = truck_spots()[0]
+		return (ts[0] as Vector2) + Vector2(-(ts[1] as Vector2).y, (ts[1] as Vector2).x) * 16.0
 	var a: Array = ARRIVE[name]
 	return ll(a[0], a[1]) + Vector2(a[2], a[3])
+
+## Where the road trains wait to be driven: on the Stuart Highway south of Alice Springs, facing
+## into town, and north of Port Augusta, facing up the track. [position, direction] in this frame.
+func truck_spots() -> Array:
+	var out := []
+	var alice := ll(133.88, 23.70)
+	var d1 := (ll(133.2, 25.2) - alice).normalized()
+	out.append([alice + d1 * 1500.0 + Vector2(-d1.y, d1.x) * 2.0, -d1])
+	var pa := ll(137.77, 32.49)
+	var d2 := (ll(136.2, 30.6) - pa).normalized()
+	out.append([pa + d2 * 420.0 + Vector2(-d2.y, d2.x) * 2.0, d2])
+	return out
 
 ## The coast for the planet map (which is drawn out from home: a point rho over the surface at
 ## bearing phi sits at (cos phi, sin phi) * rho). That far round the world the map would smear

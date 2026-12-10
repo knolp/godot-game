@@ -1151,7 +1151,7 @@ func _set_hover(c: Dictionary) -> void:
 
 # ---------- per frame ----------
 func _update_transform() -> void:
-	global_transform = car.xform()
+	global_transform = car.cab_xform()
 
 func set_cockpit(on: bool, cam: Camera3D) -> void:
 	cockpit = on
@@ -1169,7 +1169,7 @@ func set_mirror(on: bool) -> void:
 	if mirror_vp: mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on and cockpit and visible else SubViewport.UPDATE_DISABLED
 
 func eye_transform(pitch: float, look: float) -> Transform3D:
-	var xf := car.xform()
+	var xf := car.cab_xform()
 	var e := Vector3(-EYE.x, EYE.y - (0.12 if car.hyper else (0.06 if car.rally else 0.0)), -EYE.z)   # cabin space to car space (you sit lower in the hypercar)
 	return Transform3D(xf.basis * Basis.from_euler(Vector3(pitch, PI + look, 0), EULER_ORDER_YXZ), xf * e)
 

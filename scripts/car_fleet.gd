@@ -292,6 +292,7 @@ func body_box(car: Vehicle) -> AABB:
 
 func place(car: Vehicle) -> void:
 	var xf := car.xform()
+	if car.truck: _trail(car)
 	if car.solo:
 		car.solo.visible = not car.hidden
 		car.solo.multimesh.set_instance_transform(0, Transform3D(Basis.IDENTITY, Vector3.ZERO))
@@ -330,6 +331,73 @@ func make_rally(root: Node3D, x: float, z: float, yaw: float) -> void:
 	place(car)
 	rally_car = car
 	print("  rally car at (%.1f, %.1f)" % [x, z])
+
+## A road train: a prime mover and three trailers following on behind (Australia, continent.gd),
+## at (x, y, z) facing yaw. Not one of the street cars: its own models, and out round the planet.
+func make_truck(root: Node3D, p: Vector3, yaw: float) -> Vehicle:
+	var car := Vehicle.new()
+	car.index = cars.size()
+	car.x = p.x; car.y = p.y; car.z = p.z; car.yaw = yaw
+	car.truck = true
+	car.top = 29.0           # about 105 km/h
+	car.acc = 2.6
+	car.grip_k = 0.85
+	car.drag_k = 0.0009
+	car.half_len = 3.4
+	car.wheelbase = 4.6
+	car.cab_lift = Vector3(0, 1.25, 1.3)
+	car.paint = Color(0.7, 0.12, 0.1)
+	var tm := RoadTrain.meshes()
+	car.model = Node3D.new()
+	root.add_child(car.model)
+	var mi := MeshInstance3D.new()
+	mi.mesh = tm[0]
+	mi.material_override = RoadTrain.material()
+	car.model.add_child(mi)
+	var wheels := []
+	for wz in [2.6, -2.0]:
+		for wx in [-1.15, 1.15]:
+			var wn := Node3D.new()
+			wn.position = Vector3(wx, 0.55, wz)
+			var wm := MeshInstance3D.new()
+			var cy := CylinderMesh.new()
+			cy.top_radius = 0.55; cy.bottom_radius = 0.55; cy.height = 0.35; cy.radial_segments = 14
+			wm.mesh = cy
+			wm.rotation.z = PI / 2
+			wm.material_override = RoadTrain.tyre()
+			wn.add_child(wm)
+			car.model.add_child(wn)
+			wheels.append(wn)
+	car.model.set_meta("wheels", wheels)
+	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	for k in 3:
+		var tn := MeshInstance3D.new()
+		tn.mesh = tm[1]
+		tn.material_override = RoadTrain.material()
+		root.add_child(tn)
+		car.trailers.append(tn)
+		car.t_pos.append(p - fwd * (3.0 + 15.5 * (k + 1) - 6.0))
+		car.t_yaw.append(yaw)
+	cars.append(car)
+	place(car)
+	return car
+
+## Trailers follow the unit in front: each one's nose is pulled to the hitch behind it.
+func _trail(car: Vehicle) -> void:
+	var hitch := Vector3(car.x, car.y, car.z) - Vector3(sin(car.yaw), 0, cos(car.yaw)) * 2.6
+	for k in car.trailers.size():
+		var a: Vector3 = car.t_pos[k]
+		var d := Vector3(hitch.x - a.x, 0, hitch.z - a.z)
+		if d.length() > 0.01:
+			car.t_yaw[k] = atan2(d.x, d.z)
+		var f := Vector3(sin(car.t_yaw[k]), 0, cos(car.t_yaw[k]))
+		a = hitch - f * 12.0
+		a.y = City.ground_y(a.x, a.z)
+		car.t_pos[k] = a
+		var front_y := City.ground_y(hitch.x, hitch.z)
+		var pitch := atan2(front_y - a.y, 12.0)
+		(car.trailers[k] as Node3D).global_transform = Transform3D(Basis(Vector3.UP, car.t_yaw[k]) * Basis(Vector3.RIGHT, -pitch), a)
+		hitch = a - f * 2.6
 
 ## The car whose outline is within reach of the player, closest first.
 func nearest(px: float, pz: float, reach := 1.6) -> Vehicle:
@@ -401,9 +469,9 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	car.v += a * dt
 	av = absf(car.v)
 	# steering: full lock sits just past the grip limit at speed
-	var lock := minf(MAX_STEER, atan(WHEELBASE * GRIP * (0.5 + 0.5 * surf) * 1.25 / maxf(av * av, 1)))
+	var lock := minf(MAX_STEER, atan(car.wheelbase * GRIP * (0.5 + 0.5 * surf) * 1.25 / maxf(av * av, 1)))
 	car.steer += (steer_in * lock - car.steer) * minf(1, dt * (7.0 if steer_in == 0 else 5.0))
-	var wk := car.v / WHEELBASE * tan(car.steer)
+	var wk := car.v / car.wheelbase * tan(car.steer)
 	var need := absf(wk * car.v)
 	if handbrake: wk *= 1.3
 	elif need > G: wk *= 0.5 + 0.5 * G / need

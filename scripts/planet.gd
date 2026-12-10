@@ -123,6 +123,16 @@ static func ground(x: float, z: float) -> float:
 			g = maxf(g, (X * ((s[0] as Vector3) + (s[1] as Vector3) * h)).y)
 	return g
 
+## Is (x, y, z) of the chart inside a building out round the planet (a continent's)? rad: how fat.
+static func solid(x: float, z: float, y: float, rad: float) -> bool:
+	if me and me.islands:
+		var t := Xi * Vector3(x, SEA, z)
+		for isl in me.islands.list:
+			if not isl.has("solid"): continue
+			if ((isl.pose as Transform3D).origin as Vector3).distance_to(t) > isl.size + 50.0: continue
+			return (isl.solid as Callable).call(Xi * Vector3(x, y, z), y - ground(x, z), rad)
+	return false
+
 ## How well tyres grip at (x, z) in the chart: whatever the land there says, else firm.
 static func grip(x: float, z: float) -> float:
 	if me and me.islands:

@@ -34,6 +34,7 @@ var alien: AlienCraft
 var landmarks: Landmarks
 var heli: Helicopter
 var plane: Cessna
+var jumbo: Jumbo
 var aircraft = null          # the Helicopter or Cessna you are in (same interface), or null
 var flying := false
 var menu: PauseMenu
@@ -121,6 +122,11 @@ func _ready() -> void:
 	plane.setup(col, north.cessna_spot)
 	plane.toast.connect(hud.show_toast)
 	plane.exit_requested.connect(_exit_air)
+	jumbo = Jumbo.new()
+	add_child(jumbo)
+	jumbo.setup(col, Airport.spawn())
+	jumbo.toast.connect(hud.show_toast)
+	jumbo.exit_requested.connect(_exit_air)
 	jet = Jet.new()
 	add_child(jet)
 	jet.setup(col, north.jet_spawn)
@@ -276,6 +282,15 @@ func _ready() -> void:
 	planet.toast.connect(hud.show_toast)
 	planet.recentered.connect(_on_recentered)
 	planet.keep_fn = _planet_keep
+	# road trains to drive, parked in Australia: at Alice Springs and at Port Augusta
+	var ct: Continent = planet.islands.continent
+	if ct:
+		for spot in ct.truck_spots():
+			var q: Vector2 = spot[0]
+			var T: Vector3 = ct.pose * ct._lay(q.x, q.y, ct.height(q.x, q.y))
+			var tk := fleet.make_truck(self, T, 0.0)
+			tk.set_meta("spot", spot)
+			_out_cars.append(tk)
 	_apply_settings(menu.settings)
 	print("Midtown built in %d ms: %d boxes, %d trees, %d cars" % [Time.get_ticks_msec() - t0, col.boxes.size() / 6, city.trees.size(), fleet.cars.size()])
 	_dev_args()
@@ -778,6 +793,17 @@ func _dev_args() -> void:
 			plane.cockpit.instant_run(); plane.throttle = 0.75; plane.park_brake = false
 			plane.global_position += Vector3(0, 250, 0); plane.on_ground = false
 			plane.vel = plane.global_basis.z * 50.0
+	if args.has("--jumbo"):
+		_enter_air(jumbo)
+		if args.has("--fly"):
+			jumbo.cockpit.instant_run()
+			for k in 4: jumbo.n1[k] = 0.8; jumbo.thr[k] = 0.75
+			jumbo.park_brake = false; jumbo.gear_down = false; jumbo.gear_pos = 0.0
+			jumbo.global_transform = Transform3D(Basis(Vector3.UP, atan2(Airport.U.x, Airport.U.y)), Vector3(Airport.C.x - 900.0, 420.0, Airport.C.y - 200.0))
+			jumbo.on_ground = false
+			jumbo.vel = jumbo.global_basis.z * 125.0
+			jumbo.sel_hdg = 94.0; jumbo.sel_alt = 1400.0; jumbo.sel_spd = 250.0
+			jumbo.ap = true; jumbo.at = true; jumbo.vert_mode = "ALT HOLD"
 	if args.has("--boat"):
 		_enter_air(speedboat)
 		speedboat.engine = true
@@ -975,6 +1001,130 @@ func _dev_args() -> void:
 			_fast_travel(Vector2(City.ave_x(4) - 6, City.st_z(5)))
 			printerr("ausrally home: far %s, driving %s, car at (%.0f, %.1f, %.0f), out cars %d" % [Planet.far, driving == car, car.x, car.y, car.z, _out_cars.size()])
 			get_tree().quit()
+	if args.has("--jumbotest"):
+		var J := jumbo
+		J.toast.connect(func(t): printerr("jumbotest   [toast] ", t, " at ", Airport.local(J.global_position.x, J.global_position.z)))
+		var lg := func(tag: String): printerr("jumbotest %s: %s, IAS %d kt, alt %d ft, hdg %03d trk %03d, bank %.0f, vs %+d fpm, n1 %.2f, gear %.1f flaps %d, ap %s %s/%s, at %s" % [tag,
+			"ground" if J.on_ground else "air", int(J.ias_kt()), int(J.altitude_ft()), int(J.hdg()), int(J.track()), rad_to_deg(J._bank()), int(J.vs_fpm()), J.n1[0], J.gear_pos, Jumbo.FLAPS[J.flap_i], J.ap, J.lat_mode, J.vert_mode, J.at])
+		var step := func(n: int):
+			for f in n:
+				J.fly(1.0 / 30.0)
+				planet.update(1.0 / 30.0, J.global_position, cam)
+		# taxi out to 09's threshold, lined up
+		var th := Airport.w(-Airport.HL + 40.0, 0.0)
+		J.global_transform = Transform3D(Basis(Vector3.UP, atan2(Airport.U.x, Airport.U.y)), Vector3(th.x, Airport.y0, th.y))
+		_enter_air(J)
+		J.cockpit.instant_run()
+		J.park_brake = false; J.flap_i = 4
+		for k in 4: J.n1[k] = 0.25
+		J.bot = {"t": 1.0}
+		var x0 := J.global_position
+		var lifted := 0.0
+		var rot_t := 0.0
+		for f in 1800:
+			if J.ias_kt() > 138.0 or rot_t > 0.0:
+				rot_t += 1.0 / 30.0
+				J.bot["e"] = -0.6 if rot_t < 4.0 else 0.0
+			step.call(1)
+			if not J.on_ground and lifted == 0.0:
+				lifted = Vector2(J.global_position.x - x0.x, J.global_position.z - x0.z).length()
+				lg.call("lift-off after %d m" % int(lifted))
+				J.bot.erase("e")
+			if not J.on_ground and J.altitude() > 120.0 and J.gear_down: J.gear_down = false
+			if J.altitude() > 300.0 and f % 30 == 0 and J.flap_i > 0: J.flap_i -= 1
+			if J.altitude() > 400.0: break
+		J.bot = {"t": 0.9}
+		step.call(300)
+		lg.call("climbing")
+		# the autopilot: heading 180, 8000 ft, 280 kt
+		J.bot = {"x": 1}
+		J.sel_hdg = 180.0; J.sel_alt = 8000.0; J.sel_vs = 2500.0; J.sel_spd = 280.0
+		J.cockpit.press("AT", 1); J.sel_spd = 280.0
+		J.cockpit.press("AP", 1)
+		for k in 8:
+			step.call(30 * 20)
+			lg.call("A/P t+%ds" % ((k + 1) * 20))
+		# hands off with the stabiliser: knock it into a bank, let go
+		J.ap = false
+		J.bot = {"a": 0.8}
+		step.call(90)
+		lg.call("rolled")
+		J.bot = {"x": 1}
+		step.call(30 * 15)
+		lg.call("stab, 15 s hands off")
+		# an approach to 27: 3 km out on the centre line, 160 m up, gear down, flaps 30
+		planet.go_home()
+		var ap0 := Airport.w(Airport.HL + 2500.0, 0.0)
+		var yaw27 := atan2(-Airport.U.x, -Airport.U.y)
+		J.global_transform = Transform3D(Basis(Vector3.UP, yaw27) * Basis(Vector3.RIGHT, -0.05), Vector3(ap0.x, Airport.y0 + 133.0, ap0.y))
+		J.vel = -Vector3(Airport.U.x, 0, Airport.U.y) * 74.0 + Vector3(0, -3.5, 0)
+		J.gear_down = true; J.gear_pos = 1.0; J.flap_i = 6; J.flap_pos = 1.0; J.spoiler_arm = true; J.autobrake = 4
+		J.sel_hdg = fposmod(Airport.runway_hdg() + 180.0, 360.0); J.lat_mode = "HDG SEL"
+		J.sel_alt = -2000.0; J.sel_vs = 750.0; J.vert_mode = "V/S"; J.ap = true
+		J.at = true; J.sel_spd = 145.0
+		J.cockpit.press("AP", 1); J.cockpit.press("AP", 1)
+		J.ap = true
+		var landed := false
+		var t27 := Airport.w(Airport.HL, 0.0)
+		for f in 30 * 90:
+			var ag: float = J.altitude()
+			if not J.on_ground and ag < 11.0 and J.ap:
+				J.ap = false; J.at = false
+				J.bot = {"t": 0.0, "e": 0.0}
+			if not J.on_ground and not J.ap and J.bot.has("e"):
+				# the flare: ease the sink to about 200 fpm
+				J.bot["e"] = -clampf((-1.0 - J.vel.y) * 0.35, -0.6, 0.6)
+			step.call(1)
+			if f % 150 == 0 and not landed:
+				var tp := Planet.to_true(J.global_position)
+				var dl := Airport.local(tp.x, tp.z)
+				lg.call("approach %d m from 27, %d m off, %d m up" % [int(dl.x - Airport.HL), int(dl.y), int(J.altitude())])
+			if J.on_ground and not landed:
+				landed = true
+				var tp2 := Planet.to_true(J.global_position)
+				var d := Airport.local(tp2.x, tp2.z)
+				lg.call("touchdown %d m past 27's threshold, %d m off the centre line" % [int(Airport.HL - d.x), int(d.y)])
+				J.bot = {"t": 0.0}
+				J.reverse = true
+				for k in 4: J.thr[k] = 0.6
+			if landed and J.vel.length() < 15.0 and J.reverse:
+				J.reverse = false
+				for k in 4: J.thr[k] = 0.0
+			if landed and J.vel.length() < 0.5: break
+		var tp3 := Planet.to_true(J.global_position)
+		var dd := Airport.local(tp3.x, tp3.z)
+		lg.call("stopped %d m past 27's threshold (runway %d m)" % [int(Airport.HL - dd.x), int(2 * Airport.HL)])
+		get_tree().quit()
+	if args.has("--austrucktest"):
+		var ct: Continent = planet.islands.continent
+		printerr("austrucktest: %d solids, %d landmarks" % [ct.n_solids, ct.landmarks.size()])
+		_travel_far("Alice Springs")
+		var tk: Vehicle = _out_cars[0]
+		printerr("austrucktest: truck at (%.1f, %.1f, %.1f), me at (%.1f, %.1f), ground there %.1f" % [tk.x, tk.y, tk.z, player.x, player.z, City.ground_y(tk.x, tk.z)])
+		_enter_car(tk)
+		var bumps := 0
+		for f in 1200:
+			var st := 0.0 if f < 450 else (0.5 if f < 700 else 0.0)
+			var b := fleet.drive(tk, 1.0 / 30.0, 1.0, 0.0, st, false, "D", true)
+			if b > 0.0: bumps += 1
+			player.x = tk.x; player.y = tk.y; player.z = tk.z
+			planet.update(1.0 / 30.0, Vector3(tk.x, tk.y, tk.z), cam)
+			if f % 150 == 0:
+				var last: Vector3 = tk.t_pos[2]
+				var lq := ct.local(Planet.to_true(Vector3(tk.x, tk.y, tk.z)))
+				printerr("austrucktest %4.1fs: %.0f km/h, yaw %.0f, trailer yaws %.0f/%.0f/%.0f, last trailer %.1f m behind, ground %.1f y %.1f, at %s" % [f / 30.0, tk.v * 3.6,
+					rad_to_deg(tk.yaw), rad_to_deg(tk.t_yaw[0]), rad_to_deg(tk.t_yaw[1]), rad_to_deg(tk.t_yaw[2]), Vector2(last.x - tk.x, last.z - tk.z).length(), City.ground_y(tk.x, tk.z), tk.y, ct.place(lq.x, lq.y)])
+		printerr("austrucktest: %d bumps" % bumps)
+		# a building in town: is it solid?
+		var hit := 0
+		var tries := 0
+		for lm in ct.landmarks:
+			if lm[0] == "Telegraph Station" or lm[0] == "Parliament House" or lm[0] == "Sydney Opera House":
+				var c: Vector2 = lm[1]
+				tries += 1
+				if ct.solid_true(ct.pose * ct._lay(c.x, c.y, ct.height(c.x, c.y) + 1.0), 1.0, 0.3): hit += 1
+		printerr("austrucktest: landmark buildings solid %d of %d" % [hit, tries])
+		get_tree().quit()
 	if args.has("--groundbench"):
 		# how long a ground lookup costs: at home, out at sea, on the continent
 		var ct: Continent = planet.islands.continent
@@ -1666,6 +1816,9 @@ func _toggle_car() -> void:
 	if plane.near(me):
 		_enter_air(plane)
 		return
+	if jumbo.near(me):
+		_enter_air(jumbo)
+		return
 	if jet.near(me):
 		_enter_air(jet)
 		return
@@ -1678,7 +1831,7 @@ func _toggle_car() -> void:
 	var car := _near_car()
 	if car == null: return
 	_enter_car(car)
-	hud.show_toast("Vind RS: 340 km/h, careful" if car.hyper else ("Ulv R4 rally car · Space: handbrake" if car.rally else ("Taxi" if car.taxi else "Sedan")))
+	hud.show_toast("Road train: a prime mover and three trailers, 53 m of it. Keep left." if car.truck else "Vind RS: 340 km/h, careful" if car.hyper else ("Ulv R4 rally car · Space: handbrake" if car.rally else ("Taxi" if car.taxi else "Sedan")))
 
 func _enter_air(a) -> void:
 	aircraft = a
@@ -1688,7 +1841,7 @@ func _enter_air(a) -> void:
 	player.pitch = 0.0
 	a.enter()
 	a.set_cockpit(false, cam)
-	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat")))))))
+	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Boeing 747 SE-LNA \"Linnéa\" · I quick start, V flight deck" if a == jumbo else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat"))))))))
 
 func _exit_air() -> void:
 	if aircraft == null or not aircraft.leave(): return
@@ -1705,6 +1858,7 @@ func _exit_air() -> void:
 
 func _enter_car(car: Vehicle) -> void:
 	driving = car
+	car.set_meta("touched", true)
 	drive_look = 0.0
 	lap_t = -1.0
 	fleet.adopt(car)
@@ -1754,8 +1908,8 @@ func _drive(dt: float) -> void:
 	if chase:
 		var H := car.yaw + drive_look
 		var el := clampf(0.3 - player.pitch, -0.08, 1.4)
-		var D := 7.5
-		var ty := car.y + Vehicle.HEIGHT * 0.6
+		var D := 22.0 if car.truck else 7.5
+		var ty := car.y + (3.2 if car.truck else Vehicle.HEIGHT * 0.6)
 		var p := Vector3(car.x - sin(H) * cos(el) * D, ty + sin(el) * D, car.z - cos(H) * cos(el) * D)
 		p.y = maxf(p.y, City.ground_y(p.x, p.z) + 0.6)
 		cam.position = p
@@ -1819,7 +1973,28 @@ func _planet_keep() -> Array:
 	for c in _out_cars:
 		if c.model: cars.append(c.model)
 		if c.solo: cars.append(c.solo)
+		cars.append_array(c.trailers)
 	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu] + _out + cars
+
+## The parked road trains, set down on their spots in the chart (until someone drives one away).
+func _seat_trucks() -> void:
+	var ct: Continent = planet.islands.continent
+	if ct == null or not Planet.far: return
+	for c in _out_cars:
+		if not c.truck or c.has_meta("touched") or not c.has_meta("spot"): continue
+		var sp: Array = c.get_meta("spot")
+		var q: Vector2 = sp[0]
+		var d: Vector2 = sp[1]
+		var P := Planet.X * (ct.pose * ct._lay(q.x, q.y, ct.height(q.x, q.y)))
+		var d3 := Planet.X.basis * (ct.pose.basis * Vector3(d.x, 0.0, d.y))
+		c.x = P.x; c.z = P.z
+		c.y = City.ground_y(P.x, P.z)
+		c.yaw = atan2(d3.x, d3.z)
+		var f := Vector3(sin(c.yaw), 0, cos(c.yaw))
+		for k in c.t_pos.size():
+			c.t_pos[k] = Vector3(c.x, c.y, c.z) - f * (2.6 + 12.0 + 14.6 * k)
+		c.v = 0.0
+		fleet.place(c)
 
 ## The car within reach to get into: at home the street grid knows; out round the planet only
 ## the cars you brought out are there.
@@ -1841,6 +2016,7 @@ func _on_recentered(D: Transform3D) -> void:
 		var cp := D * Vector3(c.x, c.y, c.z)
 		c.x = cp.x; c.y = cp.y; c.z = cp.z
 		c.yaw += yaw_d
+		for k in c.t_pos.size(): c.t_pos[k] = D * (c.t_pos[k] as Vector3)
 		fleet.place(c)
 	for v in _out:
 		if v.has_method("planet_move"): v.planet_move(D)
@@ -1849,6 +2025,9 @@ func _on_recentered(D: Transform3D) -> void:
 			if "vel" in v: v.vel = D.basis * v.vel
 	cam.global_transform = D * cam.global_transform
 	if free_cam != null: free_cam = D * free_cam
+	if Planet.far and not _far_seen:
+		call_deferred("_seat_trucks")      # (once the chart has finished moving)
+	_far_seen = Planet.far
 	if not Planet.far:
 		# home: anything that came back inside the map's circle is part of the map again
 		_out = _out.filter(func(v): return Planet.rho_of(v.global_position) > Planet.D0)
@@ -2076,6 +2255,7 @@ var _carcass := {}
 var rocket: Rocket
 var planet: Planet
 var _out: Array = []          # vehicles out at sea, beyond the map (they go with the chart)
+var _far_seen := false
 var _out_cars: Array = []     # cars taken out round the planet (Vehicle data, moved with the chart)
 var rod_prop: Node3D
 var lap_best := INF
@@ -2217,7 +2397,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
+	for f in ["scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -2240,7 +2420,7 @@ func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1
-	for v in [heli, plane, jet, alien, rocket]:
+	for v in [heli, plane, jumbo, jet, alien, rocket]:
 		if _runs(v): v.fly(dt)
 	if home:
 		speedboat.fly(dt)
@@ -2371,6 +2551,8 @@ func _update_hint() -> void:
 		t = "Press F to board the helicopter."
 	elif plane.near(Vector3(player.x, player.y, player.z)):
 		t = "Press F to board the Cessna."
+	elif jumbo.near(Vector3(player.x, player.y, player.z)):
+		t = "Press F to board Linnéa, the 747 (up the airstairs to the flight deck)."
 	elif ferry.at_stop >= 0 and Vector2(player.x, player.z).distance_to(arch.stops[ferry.at_stop].gang) < 10.0:
 		t = "M/S Tärnan is at the jetty: press F to board."
 	elif speedboat.near(Vector3(player.x, player.y, player.z), 3.5):
@@ -2457,6 +2639,7 @@ func _feed_menu() -> void:
 	mk.append([Vector2(City.ave_x(4), City.st_z(5)), Color("f4f0e6"), "Midtown", true])
 	mk.append([Vector2(heli.global_position.x, heli.global_position.z), Color("6fd6ff"), "Helicopter", true])
 	mk.append([Vector2(plane.global_position.x, plane.global_position.z), Color("ff9a3c"), "Cessna", true])
+	mk.append([Vector2(jumbo.global_position.x, jumbo.global_position.z), Color("4a8ad8"), "747 Linnéa", true])
 	mk.append([Vector2(jet.global_position.x, jet.global_position.z), Color("b8c4d0"), "VX-1", true])
 	mk.append([north.pumps[0], Color("3fd07a"), "Fuel", true])
 	mk.append([Vector2(speedboat.global_position.x, speedboat.global_position.z), Color("d84aff"), "Speedboat", true])
@@ -2579,9 +2762,18 @@ func _travel_far(name: String) -> void:
 	alien.vel = Vector3.ZERO
 	alien.landing = true
 	alien.on_ground = true
+	_seat_trucks()
+	# not inside a house: walk out to the street if need be
+	var k := 0
+	while Planet.solid(player.x, player.z, player.y + 0.5, 1.5 if car else 0.5) and k < 40:
+		var a := k * 2.4
+		player.x += cos(a) * 3.0 * (1.0 + k * 0.2); player.z += sin(a) * 3.0 * (1.0 + k * 0.2)
+		player.y = City.ground_y(player.x, player.z) + 0.05
+		k += 1
 	if car:
+		car.x = player.x; car.z = player.z
 		car.y = City.ground_y(car.x, car.z)
-		player.x = car.x; player.y = car.y; player.z = car.z
+		player.y = car.y
 		fleet.place(car)
 	hud.show_toast("Travelled: %s, Australia%s" % [name, " (the car came too)" if car else ""])
 

@@ -59,7 +59,7 @@ func add_circle(x: float, z: float, r: float, y0 := -2.0, y1 := 7.0) -> void:
 
 ## Would a body of radius rad, standing at height y (1.8 tall), overlap anything?
 func hits(x: float, z: float, y: float, rad := 0.45, skip_car = null) -> bool:
-	if Planet.far: return false           # out at sea the map's boxes are somewhere else entirely
+	if Planet.far: return Planet.solid(x, z, y, rad)    # out round the planet the map's boxes are somewhere else entirely
 	var cell := _cj(z) * gnx + _ci(x)
 	for id in box_grid[cell]:
 		var o: int = id * 6
@@ -85,7 +85,7 @@ func hits(x: float, z: float, y: float, rad := 0.45, skip_car = null) -> bool:
 
 ## Is the point (x, y, z) inside anything solid (a wall, a trunk, a car)? For bullets.
 func solid_at(x: float, y: float, z: float) -> bool:
-	if Planet.far: return false
+	if Planet.far: return Planet.solid(x, z, y, 0.0)
 	for id in box_grid[_cj(z) * gnx + _ci(x)]:
 		var o: int = id * 6
 		if x > boxes[o] and x < boxes[o + 2] and z > boxes[o + 1] and z < boxes[o + 3] and y > boxes[o + 4] and y < boxes[o + 5]:

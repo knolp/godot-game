@@ -26,6 +26,7 @@ var visby := Vector2(2060, 2080)
 var osterby := Vector2(330, 2990)
 var town: Fyrisstad              # Fyrisstad, built from its plan (fyrisstad.gd)
 var racetrack_place := []
+var airport_place := []            # Småland Airport's place entry (airport.gd)
 var rod_spot := Vector3.INF      # where the fishing rod waits, on Österby's pier        # Skåneringen's place entry (racetrack.gd), added after the signs
 
 func _grid() -> void:
@@ -67,6 +68,7 @@ func grip(x: float, z: float) -> float:
 ## Skåneringen's site is levelled before the roads are carved (so the road to it meets it flat).
 func _carve_roads() -> void:
 	Racetrack.level(self)
+	Airport.level(self)
 	Jaktbod.level(self)
 	Stuga.level(self)
 	super()
@@ -126,6 +128,11 @@ func _natural(x: float, z: float) -> float:
 func _road_ground(x: float, z: float) -> float:
 	return town.road_ground(x, z, terrain(x, z)) if town else terrain(x, z)
 
+## How far inside the airport's fence (negative outside).
+func _air_d(x: float, z: float) -> float:
+	var l := Airport.local(x, z)
+	return minf(minf(Airport.HL + 30.0 - absf(l.x), l.y + 45.0), 300.0 - l.y)
+
 func _keep_ground(x: float, z: float) -> bool:
 	return town != null and town.keep_ground(x, z)
 
@@ -146,6 +153,10 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 		c = c.lerp(City.col(0xc8c4b4), smoothstep(0.3, 0.8, sl) + smoothstep(0.35, 0.6, n_field.get_noise_2d(x * 0.5, z * 0.5)) * 0.4)
 		c = c.lerp(City.col(0x7a7670), smoothstep(0.6, 1.1, sl))
 		if h < 1.4: c = c.lerp(City.col(0xb8b4a8).lerp(City.col(0x8a8270), clampf(-h / 3.0, 0, 1)), smoothstep(1.4, 0.1, h))
+	elif Airport.ready and Airport.inside(x, z, 40.0):
+		# the airfield's mown grass
+		var ag := City.col(0x6f9a44).lerp(City.col(0x7da64c), 0.5 + 0.5 * n_d.get_noise_2d(x * 2.0, z * 2.0))
+		return ag.lerp(World.color(x, z, h, sl), smoothstep(0.0, 40.0, -_air_d(x, z)))
 	elif Racetrack.ready and Racetrack.inside(x, z, 40.0):
 		# mown grass round the circuit, in broad stripes; the gravel a pale sandy brown
 		if m & Racetrack.M_GRAVEL: return City.col(0xb49c78)
@@ -169,6 +180,7 @@ func _details() -> void:
 	Props.commit(F, root, G)
 	_direction_signs()
 	if not racetrack_place.is_empty(): places.append(racetrack_place)
+	if not airport_place.is_empty(): places.append(airport_place)
 	var B := GeoBuilder.new()
 	_countryside(B)
 	_midsummer(B)
@@ -320,6 +332,7 @@ func map_color(x: float, z: float) -> Variant:
 	if mask_at(x, z) & M_ROAD: return Color("4a4d52")
 	if mask_at(x, z) & Racetrack.M_GRAVEL: return Color("c2ab84")
 	if Racetrack.ready and Racetrack.inside(x, z): return Color("6a9a40")
+	if Airport.ready and Airport.inside(x, z): return Color("7aa04c")
 	if on_gotland(x, z):
 		if h < 1.4: return Color("c8c4b4")
 		return Color("9aa070").lerp(Color("b8b49a"), smoothstep(0.35, 0.6, n_field.get_noise_2d(x * 0.5, z * 0.5)) * 0.6)
@@ -363,6 +376,8 @@ func _layout_roads() -> void:
 	_road("Väg 148", [Vector3(vg.x, NAN, vg.y), Vector3(2150, NAN, 2050), Vector3(2250, NAN, 1950), Vector3(2340, NAN, 1810), Vector3(2410, NAN, 1650), Vector3(2440, NAN, 1560)], 3.0, "main")
 	_road("Flygfältsvägen", [Vector3(2150, NAN, 2050), Vector3(2185, NAN, 2250), Vector3(2195, NAN, 2380)], 2.8, "track")
 	if town: town.add_roads()
+	# Flygplatsvägen: east off the E4 to the airport's terminal
+	_road("Flygplatsvägen", Airport.road_ctrl(), 3.2, "main")
 	# the gravel road out to Skåneringen, east off the E4
 	_road("Ringvägen", [Vector3(164, NAN, 2270), Vector3(300, NAN, 2250), Vector3(450, NAN, 2200), Vector3(580, NAN, 2152), Vector3(688, NAN, 2136)], 3.0, "track")
 
@@ -420,6 +435,7 @@ func _places() -> void:
 	Jakttorn.build(self, Rect2(-1300, 420, 1550, 1150), 7, 7311, "Småland")
 	_build_skane()
 	Racetrack.build(self)
+	Airport.build(self)
 	Jakttorn.build(self, Rect2(-1350, 2080, 2550, 800), 5, 7312, "Skåne")
 	_build_gotland()
 	A.height_fn = Callable()

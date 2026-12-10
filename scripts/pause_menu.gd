@@ -319,7 +319,7 @@ func _map_page() -> Control:
 	sc.add_child(_travel_box)
 	for d in [["Midtown, 7th Ave", Vector2(City.ave_x(4) - 6, City.st_z(5))], ["Midtown Central (train)", Vector2(-453.5, -262)], ["Jakt & Fiske, Ekeby (hunting)", Jaktbod.SHOP + Vector2(1.0, 9.0)], ["Stugan vid Åsnen (the cabin)", Stuga.C + Vector2(6.5, 9.0)], ["Ale stenar", Vector2(540, 2985)], ["Ice hotel", Vector2(-1150, -2055)], ["Fire tower", Vector2(-800, 1110)], ["Old copper mine", Vector2(-860, 600)], ["Castle ruin", Vector2(-1080, 1505)], ["Fyrisstad, Domkyrkan", Vector2(-520, 1540)], ["Fyrisstad C (train)", Vector2(-268, 1505)], ["Sunnersta beach", Vector2(-385, 1935)], ["Åbo, Kauppatori", Vector2(714, -893)], ["Åbo, by the cathedral", Vector2(683, -1010)], ["TV mast (Masten radioklubb)", Vector2(650, 1550)], ["Road 51 north", Vector2(52, -380)],
 			["Huoltoasema", Vector2(75, -610)], ["Kuusijärvi village", Vector2(40, -985)], ["Kuusijärvi lake (sauna)", Vector2(-175, -1012)],
-			["Airfield: helicopter", Vector2(560, -1385)], ["Airfield: Cessna", Vector2(455, -1385)],
+			["Airfield: helicopter", Vector2(560, -1385)], ["Airfield: Cessna", Vector2(455, -1385)], ["Småland Airport: the 747", Airport.door()],
 			["Stadsholmen, old town", Vector2(625, -75)], ["Speedboat jetty", Vector2(580, 60)], ["Gröna Ängen funfair", Vector2(860, 245)],
 			["Ytterholm harbour", Vector2(1450, 150)], ["Rödholmen cabins", Vector2(1866, 380)],
 			["E16 west into Norway", Vector2(-450, 124)], ["Fjordbu", Vector2(-1400, 322)], ["Trollvegen: Utsikten", Vector2(-1440, -190)],
@@ -343,7 +343,7 @@ func _map_page() -> Control:
 	lg.columns = 2
 	lg.add_theme_constant_override("h_separation", 14)
 	side.add_child(lg)
-	for l in [["You", Color.WHITE], ["Helicopter", Color("6fd6ff")], ["Cessna", Color("ff9a3c")], ["VX-1 jet", Color("b8c4d0")], ["Vind RS", Color("f28a12")], ["Speedboat", Color("d84aff")], ["Ferry", Color("ffe04a")], ["Snowmobile", Color("ff5a3c")], ["Train", Color("e8742a")], ["Station", Color("c0392b")], ["Landmark", Color("b06ad8")], ["Fuel", Color("3fd07a")], ["Hunting", Color("3a9a4a")], ["Radio", Color("ff8a2a")], ["Taxi", Color("f6c21c")], ["Waypoint", Color("ff4fd8")]]:
+	for l in [["You", Color.WHITE], ["Helicopter", Color("6fd6ff")], ["Cessna", Color("ff9a3c")], ["VX-1 jet", Color("b8c4d0")], ["Vind RS", Color("f28a12")], ["Speedboat", Color("d84aff")], ["Ferry", Color("ffe04a")], ["Snowmobile", Color("ff5a3c")], ["Train", Color("e8742a")], ["Station", Color("c0392b")], ["Landmark", Color("b06ad8")], ["Fuel", Color("3fd07a")], ["Hunting", Color("3a9a4a")], ["747", Color("4a8ad8")], ["Radio", Color("ff8a2a")], ["Taxi", Color("f6c21c")], ["Waypoint", Color("ff4fd8")]]:
 		var r := HBoxContainer.new()
 		var sw := ColorRect.new()
 		sw.color = l[1]

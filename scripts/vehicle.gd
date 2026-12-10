@@ -36,14 +36,26 @@ var model: Node3D = null   # a car with its own model instead of the shared seda
 var look := -1           # which of the fleet's models it is drawn with (-1: the plain boxes only)
 var solo: MultiMeshInstance3D = null   # its own copy of that model, once you've driven it
 var cab := {}      # dashboard state: ignition, lights, radio... (see CarInterior)
+var truck := false       # a road train: a prime mover and its trailers (car_fleet.gd)
+var half_len := HALF_LEN
+var wheelbase := 2.8
+var cab_lift := Vector3.ZERO   # where the cabin sits, from the car's middle (up and forward in a truck)
+var trailers: Array = []       # Node3D per trailer
+var t_pos: Array = []          # each trailer's axle centre (Vector3)
+var t_yaw: Array = []
 
 func contains(px: float, pz: float, rad: float) -> bool:
 	var dx := px - x
 	var dz := pz - z
-	if absf(dx) > 3.5 + rad or absf(dz) > 3.5 + rad: return false
+	if absf(dx) > half_len + 1.2 + rad or absf(dz) > half_len + 1.2 + rad: return false
 	var s := sin(yaw)
 	var c := cos(yaw)
-	return absf(dx * s + dz * c) < HALF_LEN + rad and absf(dx * c - dz * s) < HALF_WID + rad
+	return absf(dx * s + dz * c) < half_len + rad and absf(dx * c - dz * s) < HALF_WID * (1.25 if truck else 1.0) + rad
+
+## The cabin's frame (the dashboard and the eye are built from it).
+func cab_xform() -> Transform3D:
+	var xf := xform()
+	return Transform3D(xf.basis, xf * cab_lift)
 
 func forward() -> Vector3: return Vector3(sin(yaw), 0, cos(yaw))
 func right() -> Vector3: return Vector3(-cos(yaw), 0, sin(yaw))
