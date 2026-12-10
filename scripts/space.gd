@@ -119,6 +119,14 @@ func xz_of(ll: Vector2) -> Vector2:
 	var v := (LAT0 - ll.x) / (LAT0 - LAT1)
 	return Vector2(lerpf(City.WORLD_X0, City.WORLD_X1, u), lerpf(City.WORLD_Z0, City.WORLD_Z1, v))
 
+## Which way the Moon is in the sky from a point on the Earth's map (a unit vector in the world's
+## frame), whether or not it's up.
+func moon_dir(p: Vector3) -> Vector3:
+	var ll := latlon_of(clampf(p.x, City.WORLD_X0, City.WORLD_X1), clampf(p.z, City.WORLD_Z0, City.WORLD_Z1))
+	var F := frame(ll)
+	var ps := E + dir_of(ll) * RE
+	return F.inverse() * (M - ps).normalized()
+
 static func dir_of(ll: Vector2) -> Vector3:
 	return Vector3(cos(ll.x) * sin(ll.y), sin(ll.x), -cos(ll.x) * cos(ll.y))
 

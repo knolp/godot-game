@@ -46,7 +46,7 @@ func setup(i: Inventory) -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 8)
 	scroll.add_child(list)
-	v.add_child(_lbl("I or Esc closes · 1 rod · 2 rifle · 3 rangefinder · 4 wind meter (takes it out or puts it away) · C crouch", 13, Color("b3b7bf")))
+	v.add_child(_lbl("I or Esc closes · 1 rod · 2 rifle · 3 rangefinder · 4 wind meter · 5 receiver (takes it out or puts it away) · C crouch", 13, Color("b3b7bf")))
 	visible = false
 	refresh()
 
@@ -74,7 +74,8 @@ func _bar(frac: float, c: Color) -> Control:
 	back.add_child(fill)
 	return back
 
-const KEYS := {"rod": "1", "rifle": "2", "rangefinder": "3", "windmeter": "4"}
+var hunt: Foxhunt
+const KEYS := {"rod": "1", "rifle": "2", "rangefinder": "3", "windmeter": "4", "receiver": "5"}
 
 func refresh() -> void:
 	if list == null: return
@@ -135,6 +136,10 @@ func refresh() -> void:
 		list.add_child(row)
 	if not any:
 		list.add_child(_lbl("Nothing yet. There's a fishing rod left on the pier at Österby harbour, in Skåne, and Jakt & Fiske in Ekeby sells the rest.", 15, Color("b3b7bf")))
+	if hunt and inv.marks.has("radio_intro"):
+		_section("Radio log · rävjakt")
+		for ln in hunt.log_lines():
+			list.add_child(_lbl(ln, 14 if not ln.begins_with("Next") else 13, Color("f4f0e6") if not ln.begins_with("Next") else Color("f6c21c")))
 	if not inv.trophies.is_empty():
 		_section("Trophies")
 		var ts := inv.trophies.duplicate()

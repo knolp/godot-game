@@ -38,6 +38,7 @@ class WorldMap extends Control:
 	var scale_px := 1.0             # screen pixels per metre
 	var origin := Vector2.ZERO      # world point at the control's top-left
 	var markers: Array = []         # [Vector2 world, Color, String label, bool big]
+	var lines: Array = []           # [Vector2 from, Vector2 to, Color]: the receiver's bearings
 	var player := Vector3.ZERO      # x, z, yaw
 	var waypoint: Variant = null
 	var fitted := false
@@ -83,6 +84,10 @@ class WorldMap extends Control:
 			var br := w2s(Vector2(City.WORLD_X1, City.WORLD_Z1))
 			draw_texture_rect(tex, Rect2(tl, br - tl), false)
 		var font := ThemeDB.fallback_font
+		for ln in lines:
+			draw_line(w2s(ln[0]), w2s(ln[1]), Color(0, 0, 0, 0.6), 4.0, true)
+			draw_line(w2s(ln[0]), w2s(ln[1]), ln[2], 2.0, true)
+			draw_circle(w2s(ln[0]), 3.5, ln[2])
 		var taken: Array[Rect2] = []
 		for m in markers:
 			if m[3]: taken.append(Rect2(w2s(m[0]) - Vector2(6, 6), Vector2(12, 12)))
@@ -239,7 +244,7 @@ func _map_page() -> Control:
 	_travel_box.add_theme_constant_override("separation", 6)
 	_travel_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(_travel_box)
-	for d in [["Midtown, 7th Ave", Vector2(City.ave_x(4) - 6, City.st_z(5))], ["Midtown Central (train)", Vector2(-453.5, -262)], ["Jakt & Fiske, Ekeby (hunting)", Jaktbod.SHOP + Vector2(1.0, 9.0)], ["Stugan vid Åsnen (the cabin)", Stuga.C + Vector2(6.5, 9.0)], ["Ale stenar", Vector2(540, 2985)], ["Ice hotel", Vector2(-1150, -2055)], ["Fire tower", Vector2(-800, 1110)], ["Old copper mine", Vector2(-860, 600)], ["Castle ruin", Vector2(-1080, 1505)], ["Fyrisstad, Domkyrkan", Vector2(-520, 1540)], ["Fyrisstad C (train)", Vector2(-268, 1505)], ["Sunnersta beach", Vector2(-385, 1935)], ["Åbo, Kauppatori", Vector2(714, -893)], ["Åbo, by the cathedral", Vector2(683, -1010)], ["TV mast", Vector2(650, 1550)], ["Road 51 north", Vector2(52, -380)],
+	for d in [["Midtown, 7th Ave", Vector2(City.ave_x(4) - 6, City.st_z(5))], ["Midtown Central (train)", Vector2(-453.5, -262)], ["Jakt & Fiske, Ekeby (hunting)", Jaktbod.SHOP + Vector2(1.0, 9.0)], ["Stugan vid Åsnen (the cabin)", Stuga.C + Vector2(6.5, 9.0)], ["Ale stenar", Vector2(540, 2985)], ["Ice hotel", Vector2(-1150, -2055)], ["Fire tower", Vector2(-800, 1110)], ["Old copper mine", Vector2(-860, 600)], ["Castle ruin", Vector2(-1080, 1505)], ["Fyrisstad, Domkyrkan", Vector2(-520, 1540)], ["Fyrisstad C (train)", Vector2(-268, 1505)], ["Sunnersta beach", Vector2(-385, 1935)], ["Åbo, Kauppatori", Vector2(714, -893)], ["Åbo, by the cathedral", Vector2(683, -1010)], ["TV mast (Masten radioklubb)", Vector2(650, 1550)], ["Road 51 north", Vector2(52, -380)],
 			["Huoltoasema", Vector2(75, -610)], ["Kuusijärvi village", Vector2(40, -985)], ["Kuusijärvi lake (sauna)", Vector2(-175, -1012)],
 			["Airfield: helicopter", Vector2(560, -1385)], ["Airfield: Cessna", Vector2(455, -1385)],
 			["Stadsholmen, old town", Vector2(625, -75)], ["Speedboat jetty", Vector2(580, 60)], ["Gröna Ängen funfair", Vector2(860, 245)],
@@ -259,7 +264,7 @@ func _map_page() -> Control:
 	lg.columns = 2
 	lg.add_theme_constant_override("h_separation", 14)
 	side.add_child(lg)
-	for l in [["You", Color.WHITE], ["Helicopter", Color("6fd6ff")], ["Cessna", Color("ff9a3c")], ["VX-1 jet", Color("b8c4d0")], ["Vind RS", Color("f28a12")], ["Speedboat", Color("d84aff")], ["Ferry", Color("ffe04a")], ["Snowmobile", Color("ff5a3c")], ["Train", Color("e8742a")], ["Station", Color("c0392b")], ["Landmark", Color("b06ad8")], ["Fuel", Color("3fd07a")], ["Hunting", Color("3a9a4a")], ["Taxi", Color("f6c21c")], ["Waypoint", Color("ff4fd8")]]:
+	for l in [["You", Color.WHITE], ["Helicopter", Color("6fd6ff")], ["Cessna", Color("ff9a3c")], ["VX-1 jet", Color("b8c4d0")], ["Vind RS", Color("f28a12")], ["Speedboat", Color("d84aff")], ["Ferry", Color("ffe04a")], ["Snowmobile", Color("ff5a3c")], ["Train", Color("e8742a")], ["Station", Color("c0392b")], ["Landmark", Color("b06ad8")], ["Fuel", Color("3fd07a")], ["Hunting", Color("3a9a4a")], ["Radio", Color("ff8a2a")], ["Taxi", Color("f6c21c")], ["Waypoint", Color("ff4fd8")]]:
 		var r := HBoxContainer.new()
 		var sw := ColorRect.new()
 		sw.color = l[1]

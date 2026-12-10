@@ -245,6 +245,34 @@ func _ready() -> void:
 	space.toast.connect(hud.show_toast)
 	space.earth_far = cam.far
 	rocket.space = space
+	# rävjakt: the transmitters out in the world and the story they tell, the receiver, its face,
+	# and the paper the story comes on
+	RadioProp.col = col
+	foxhunt = Foxhunt.new()
+	add_child(foxhunt)
+	foxhunt.setup(inv)
+	var tf0 := Time.get_ticks_msec()
+	foxhunt.build(col, arch, moon)
+	print("  foxhunt %d ms" % (Time.get_ticks_msec() - tf0))
+	foxhunt.clear_grass()
+	foxhunt.lit_fn = func() -> bool: return arch.lighthouse_light != null and arch.lighthouse_light.visible
+	foxhunt.moon_dir_fn = func(from: Vector3) -> Vector3:
+		var d: Vector3 = space.moon_dir(from)
+		return d if d.y > 0.0 else Vector3.ZERO
+	foxhunt.toast.connect(hud.show_toast)
+	note_ui = NoteUI.new()
+	hud.add_child(note_ui)
+	foxhunt.note.connect(note_ui.show_note)
+	receiver = Receiver.new()
+	add_child(receiver)
+	receiver.setup(cam, player, inv, foxhunt)
+	receiver.toast.connect(hud.show_toast)
+	inv_ui.hunt = foxhunt
+	rcv_ui = ReceiverOverlay.new()
+	rcv_ui.rcv = receiver
+	hud.add_child(rcv_ui)
+	hud.move_child(rcv_ui, 1)
+	print("foxhunt: ", foxhunt.describe())
 	_setup_snow()
 	menu = PauseMenu.new()
 	add_child(menu)
@@ -554,6 +582,108 @@ func _dev_args() -> void:
 					var info := wildlife.dress(an)
 					dressed = "dressed %d kg%s" % [info.kg, (", trophy " + info.trophy.label) if not info.trophy.is_empty() else ""]
 				print("hunttest %s: shot %s; state %d after 10 s, ran %.0f m; %s" % [sp, what, st, Vector2(an.pos.x - ap.x, an.pos.z - ap.z).length(), dressed])
+	if args.has("--radioshot") or args.has("--radiomap") or args.has("--foxshot"):
+		inv.save_enabled = false
+		inv.mark("radio_intro"); inv.mark("radio_sonde")
+		if not inv.has("receiver"): inv.add("receiver")
+		var which: String = args[args.find("--foxshot") + 1] if args.has("--foxshot") else "MOE"
+		var tr: Dictionary = {}
+		for x in foxhunt.tx:
+			if x.id == which: tr = x
+		var tf: Vector3 = tr.find
+		if args.has("--foxshot"):
+			var e: Vector2 = Vector2(tf.x, tf.z) + (tr.face * 9.0 + Vector2(tr.face.y, -tr.face.x) * 3.0 if tr.has("face") else Vector2(2.2, 2.2))
+			var ey := City.ground_y(e.x, e.y) + (2.0 if tr.has("face") else 1.3)
+			free_cam = Transform3D(Basis.looking_at(tf + Vector3(0, 0.4, 0) - Vector3(e.x, ey, e.y), Vector3.UP), Vector3(e.x, ey, e.y))
+			player.x = e.x; player.z = e.y
+			hud.visible = false
+		else:
+			inv.hold("receiver")
+			receiver.set_on(true)
+			receiver.ch = tr.ch
+			# two bearings already taken from elsewhere, then stand somewhere a third of the way round
+			for a in [0.6, 2.2]:
+				var bp := Vector2(tf.x, tf.z) + Vector2(cos(a), sin(a)) * 380.0
+				receiver.bearings.append({"p": bp, "d": (Vector2(tf.x, tf.z) - bp).normalized().rotated(0.03), "ch": tr.ch, "t": 0.0})
+			var sp := Vector2(tf.x, tf.z) + Vector2(cos(4.0), sin(4.0)) * 260.0
+			player.x = sp.x; player.z = sp.y; player.y = City.ground_y(sp.x, sp.y)
+			var to := Vector2(tf.x, tf.z) - sp
+			player.yaw = atan2(-to.x, -to.y) + 0.12
+			player.pitch = 0.0
+			receiver.aiming = true
+			# keep the fox on the air for the picture
+			foxhunt.t = 20.0 * tr.get("slot", 0) + 0.05
+			if args.has("--radiomap"):
+				call_deferred("_open_map_for_shot")
+	if args.has("--noteshot"):
+		inv.save_enabled = false
+		inv.marks.erase("radio_intro")
+		foxhunt.intro()
+	if args.has("--foxtest"):
+		# the whole story, walked: the intro, each transmitter in order, the notes, the money, the
+		# channels as they open up; and the receiver run for a few seconds at each
+		inv.save_enabled = false
+		var m0 := inv.money
+		foxhunt.intro()
+		var log := ["intro: receiver %s, channels %s" % [inv.has("receiver"), str(foxhunt.unlocked())]]
+		inv.hold("receiver")
+		receiver.set_on(true)
+		for tr in foxhunt.tx:
+			var f: Vector3 = tr.find
+			if tr.get("world", "") != "moon":
+				player.x = f.x + 1.0; player.z = f.z; player.y = City.ground_y(f.x + 1.0, f.z)
+				cam.global_position = Vector3(player.x, player.y + 1.6, player.z)
+				receiver.ch = tr.ch
+				for k in 30: receiver.update(1.0 / 30.0)
+			var me := Vector3(f.x + 1.0, f.y, f.z)
+			var what := _interaction(me)
+			if what == "fox": _interact("fox", me)
+			log.append("%s: interaction '%s', notes queued %d, channels %s, level %.0f dBm" % [tr.id, what, note_ui.queue.size() + (1 if note_ui.visible else 0), str(foxhunt.unlocked()), receiver.level])
+		log.append("money +%d; marks %s" % [inv.money - m0, str(inv.marks.keys().filter(func(k): return k.begins_with("fox_") or k.begins_with("radio_")))])
+		log.append("lead: " + foxhunt.lead())
+		for l in log: print("foxtest ", l)
+		get_tree().quit()
+	if args.has("--radiotest"):
+		# for every transmitter: from rings of points round it, can you hear it, and how far off is
+		# the loudest bearing from the true one?
+		foxhunt.lit_fn = func() -> bool: return true
+		for night in [0.0, 1.0]:
+			foxhunt.night = night
+			for tr in foxhunt.tx:
+				if night > 0.0 and tr.kind != "bunker": continue
+				receiver.ch = tr.ch
+				receiver._direct.clear(); receiver._refl_pow.clear()
+				var line := "radiotest %s%s:" % [tr.id, " (night)" if night > 0.0 else ""]
+				var errs := []
+				for r in [120.0, 400.0, 900.0, 1600.0, 2600.0]:
+					var heard := 0
+					var tot := 0
+					var esum := 0.0
+					for k in 8:
+						var a := k * TAU / 8.0
+						var q: Vector2 = Vector2(tr.find.x, tr.find.z) + Vector2(cos(a), sin(a)) * r
+						if tr.get("world", "") == "moon":
+							if not moon.contains(q.x, q.y, 50.0): continue
+						elif City.ground_y(q.x, q.y) < 0.5: continue
+						var rx := Vector3(q.x, City.ground_y(q.x, q.y) + 1.6, q.y)
+						tot += 1
+						var b: Array = receiver.sweep(rx, tr)
+						if args.has("--radiodebug") and r == 400.0 and tr.kind == "fox":
+							var pths: Array = receiver._paths(tr, rx)
+							var desc := []
+							for pth in pths:
+								var hh := fposmod(rad_to_deg(atan2(pth[0].x, -pth[0].z)), 360.0)
+								desc.append("%03d°:%.0f" % [hh, pth[1]])
+							desc.sort_custom(func(x, y): return float(x.split(":")[1]) > float(y.split(":")[1]))
+							print("  dbg %s at %s true %03d° best %03d°: %s  losses %s" % [tr.id, str(Vector2i(q)), fposmod(rad_to_deg(atan2(tr.p.x - rx.x, -(tr.p.z - rx.z))), 360.0), b[0], " ".join(desc.slice(0, 6)), str(RadioProp.path_losses(tr.p, rx, tr.f))])
+						var snr: float = b[1] - RadioProp.noise(tr.f, night)
+						if snr < 3.0: continue
+						heard += 1
+						var true_h := fposmod(rad_to_deg(atan2(tr.p.x - rx.x, -(tr.p.z - rx.z))), 360.0)
+						esum += absf(wrapf(b[0] - true_h, -180.0, 180.0))
+					line += "  %dm %d/%d heard%s" % [r, heard, tot, (" err %.0f°" % (esum / heard)) if heard > 0 else ""]
+				print(line)
+		get_tree().quit()
 	if args.has("--towershot") or args.has("--towerview"):
 		print("jakttorn: ", Jakttorn.towers.size(), " towers: ", Jakttorn.towers.map(func(t): return t.p))
 		var twi := int(args[args.find("--towershot") + 1]) if args.has("--towershot") else int(args[args.find("--towerview") + 1])
@@ -1254,6 +1384,11 @@ func _next_time() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not playing: return
 	var on_foot: bool = driving == null and not flying and not on_ferry
+	if note_ui.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_F, KEY_ENTER, KEY_SPACE, KEY_ESCAPE, KEY_KP_ENTER]:
+			note_ui.close()
+			get_viewport().set_input_as_handled()
+		return
 	for ui in [inv_ui, shop_ui]:
 		if ui.visible:
 			if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_I, KEY_ESCAPE]:
@@ -1264,18 +1399,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_I:
 			inv_ui.open()
 			return
-		var slot := {KEY_1: "rod", KEY_2: "rifle", KEY_3: "rangefinder", KEY_4: "windmeter"}
+		var slot := {KEY_1: "rod", KEY_2: "rifle", KEY_3: "rangefinder", KEY_4: "windmeter", KEY_5: "receiver"}
 		if slot.has(event.physical_keycode):
 			var id: String = slot[event.physical_keycode]
 			if inv.has(id): inv.hold("" if inv.held == id else id)
 			else: hud.show_toast({"rod": "You've no rod yet. There's one on the pier at Österby harbour, or buy one at Jakt & Fiske in Ekeby.",
 				"rifle": "No rifle. Jakt & Fiske in Ekeby sells them (with a hunting licence).",
-				"rangefinder": "No rangefinder. Jakt & Fiske in Ekeby has them.", "windmeter": "No wind meter. Jakt & Fiske in Ekeby has them."}[id])
+				"rangefinder": "No rangefinder. Jakt & Fiske in Ekeby has them.", "windmeter": "No wind meter. Jakt & Fiske in Ekeby has them.",
+				"receiver": "No receiver yet. Masten radioklubb have one for you; their letter will come."}[id])
 			return
 		if event.physical_keycode == KEY_C:
 			player.crouch = not player.crouch
 			return
 		if gear.mode == "rifle" and gear.key(event.physical_keycode):
+			return
+		if receiver.on and receiver.key(event.physical_keycode):
 			return
 	if on_foot and fishing.holding and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -1283,6 +1421,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if on_foot and gear.mode != "" and event is InputEventMouseButton and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		gear.press(event.button_index, event.pressed)
+		return
+	if on_foot and receiver.on and event is InputEventMouseButton and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		receiver.press(event.button_index, event.pressed)
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
 		menu.open("map")
@@ -1487,6 +1628,15 @@ func _inv_changed() -> void:
 	Stuga.refresh(inv)
 
 # ---------- the hunting life ----------
+func _open_map_for_shot() -> void:
+	await get_tree().create_timer(1.0).timeout
+	menu.open("map")
+	_feed_menu()
+	var c := Vector2(player.x, player.z)
+	menu.world_map.scale_px = 0.9
+	menu.world_map.origin = c - menu.world_map.size / 0.9 * 0.5
+	menu.world_map.queue_redraw()
+
 func _letter() -> void:
 	hud.show_toast("A letter from your great-aunt Signe's lawyer: 11 000 kr, and a note in her hand: \"Go and see Ture at Jakt & Fiske in Ekeby. And buy the cabin by Åsnen if you ever can.\"")
 
@@ -1500,6 +1650,8 @@ func _interaction(me: Vector3) -> String:
 	if inv.cabin and Stuga.bed != Vector3.INF and me.distance_to(Stuga.bed) < 1.6: return "bed"
 	_tower = Jakttorn.near(me)
 	if not _tower.is_empty(): return "tower_" + _tower[1]
+	_fox = foxhunt.near(me)
+	if not _fox.is_empty(): return "fox"
 	return ""
 
 func _interact(what: String, me: Vector3) -> void:
@@ -1529,6 +1681,9 @@ func _interact(what: String, me: Vector3) -> void:
 				inv.save()
 				stuga_sign.visible = false
 				hud.show_toast("Signed! The cabin by Åsnen is yours. The key's under the mat. The bed's made, and there's a whole wall waiting for trophies.")
+		"fox":
+			foxhunt.find(_fox)
+			Stuga.refresh(inv)
 		"tower_up", "tower_down":
 			var tw: Dictionary = Jakttorn.towers[_tower[0]]
 			var tf: Vector2 = tw.f
@@ -1688,6 +1843,12 @@ var scope_ui: ScopeOverlay
 var stuga_sign: Node3D
 var _moon_marked := false
 var _tower: Array = []
+var foxhunt: Foxhunt
+var receiver: Receiver
+var rcv_ui: ReceiverOverlay
+var note_ui: NoteUI
+var _fox: Dictionary = {}
+var _intro_t := 30.0
 var _carcass := {}
 var rocket: Rocket
 var space: Space
@@ -1913,6 +2074,13 @@ func _process(delta: float) -> void:
 				jobs.event({"type": "moon"})
 		fishing.set_holding(inv.held == "rod" and driving == null and not flying and not on_ferry)
 		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and driving == null and not flying and not on_ferry else "")
+		receiver.set_on(inv.held == "receiver" and driving == null and not flying and not on_ferry)
+		foxhunt.night = {"Night": 1.0, "Dusk": 0.5}.get(tod.current_name(), 0.0)
+		foxhunt.update(dt)
+		receiver.update(dt)
+		if not inv.marks.has("radio_intro"):
+			_intro_t -= dt
+			if _intro_t <= 0.0 and not note_ui.visible and not inv_ui.visible and not shop_ui.visible: foxhunt.intro()
 		if driving != null or flying or on_ferry:
 			player.zoom = 1.0
 		# the game hears you: running carries far, creeping crouched hardly at all; engines further
@@ -1933,7 +2101,7 @@ func _process(delta: float) -> void:
 	if flying and aircraft == alien: alien.look_dir = -cam.global_basis.z
 	for v in [alien, rocket]: space.carry(v)
 	space.update(dt, cam, free_cam.origin if free_cam != null else cam.global_position)
-	var zoom_held: bool = playing and gear.mode == "" and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
+	var zoom_held: bool = playing and gear.mode == "" and not receiver.on and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
 	var zf := player.fov * zoom_k
 	if absf(cam.fov - zf) > 0.04: cam.fov = zf
@@ -1948,6 +2116,7 @@ func _process(delta: float) -> void:
 			[Vector2(speedboat.global_position.x, speedboat.global_position.z), Color("d84aff")], [Vector2(ferry.global_position.x, ferry.global_position.z), Color("ffe04a")]]
 		if waypoint != null: mk.append([waypoint, Color("ff4fd8")])
 		hud.map.markers = mk
+		hud.map.lines = receiver.lines()
 		hud.update_signs(player.x, player.z, player.yaw, extra)
 		_update_hint()
 
@@ -1976,6 +2145,7 @@ func _update_hint() -> void:
 			"sign": t = "F: buy the cabin, %s kr (you have %s)" % [ShopUI._kr(Stuga.PRICE), ShopUI._kr(inv.money)]
 			"bed": t = "F: sleep till morning"
 			"tower_up": t = "F: climb the hunting tower"
+			"fox": t = "F: look at the transmitter"
 			"tower_down": t = "F: climb down"
 	elif gear.mode == "rifle":
 		t = "Right mouse: scope (wheel: power) · left: fire · C crouch · Shift hold breath · ↑↓ elevation, ←→ windage (0 zero) · R reload · %d+%d" % [gear.mag, inv.count("ammo")]
@@ -1983,6 +2153,8 @@ func _update_hint() -> void:
 		t = "Right mouse: look through it · left: range"
 	elif gear.mode == "windmeter":
 		t = "The wind meter: speed, where from, and the crosswind part · C crouch"
+	elif receiver.on:
+		t = "Right mouse: raise the aerial and turn · left: take a bearing · ←→ channel · ↑↓ / wheel attenuator · X clear bearings · Tab map"
 	elif rod_prop and rod_prop.visible and Vector3(player.x, player.y, player.z).distance_to(rod_prop.position) < 2.6:
 		t = "A fishing rod, left on a crate: press F to pick it up."
 	elif fishing.holding and fishing.busy():
@@ -2069,11 +2241,19 @@ func _feed_menu() -> void:
 	mk.append([Jaktbod.SHOP, Color("3a9a4a"), "Jakt & Fiske", true])
 	mk.append([Stuga.C, Color("3a9a4a"), "Stugan" if inv.cabin else "Stuga till salu", true])
 	for tw in Jakttorn.towers: mk.append([tw.p, Color("3a9a4a"), "", false])
+	# rävjakt: the club at the mast, and the transmitters you've found
+	if inv.marks.has("radio_intro"):
+		mk.append([Vector2(650, 1550), Color("ff8a2a"), "Masten radioklubb", true])
+		for tr in foxhunt.tx:
+			if tr.get("world", "") == "moon": continue
+			if inv.marks.has(("fox_" + tr.id) if tr.kind == "fox" else ("radio_" + tr.kind)):
+				mk.append([Vector2(tr.find.x, tr.find.z), Color("ff8a2a"), "", false])
 	var tp: Vector2 = train.points()[0]
 	mk.append([tp, Color("e8742a"), "Train", true])
 	for car in fleet.cars:
 		if car.taxi: mk.append([Vector2(car.x, car.z), Color("f6c21c"), "", false])
 	menu.world_map.waypoint = waypoint
+	menu.world_map.lines = receiver.lines()
 	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, driving == null and not flying and not on_ferry)
 
 func _fast_travel(to: Vector2) -> void:

@@ -38,9 +38,9 @@ The city is generated at startup from a fixed seed, so it is the same every run.
 | Tab | World map |
 | Esc | Pause menu (map, settings, controls, quit) |
 | I | Backpack |
-| 1 2 3 4 | Take out / put away the rod, rifle, rangefinder, wind meter |
+| 1 2 3 4 5 | Take out / put away the rod, rifle, rangefinder, wind meter, rävjakt receiver |
 | C | Crouch |
-| F (on foot) | Use what's in front of you: the shop counter, the noticeboard, a carcass, a hunting tower's ladder, the cabin's sign or bed |
+| F (on foot) | Use what's in front of you: the shop counter, the noticeboard, a carcass, a hunting tower's ladder, the cabin's sign or bed, a transmitter |
 
 ### In the car
 
@@ -519,6 +519,55 @@ the best moose antlers and roe antlers on shields, the boar's head with its tusk
 fish, and on the shelf whatever you've done that deserves remembering: a rock from the Moon, the
 Skåneringen lap cup, the 500 m plate, a blurry photograph of a flying saucer.
 
+## Rävjakt: the signal
+
+Thirty seconds into the game a letter comes from **Masten radioklubb** (SK7XM), who meet at the foot
+of Ljungbymasten, the TV mast in Småland: they've been hearing something on 403.500 MHz they can't
+pin down, and they've left you a receiver. **5** takes it out.
+
+It's real radio direction finding. **Right mouse** raises the aerial in front of you; turn slowly
+and listen: the tone is loudest, and the S-meter's needle highest, when the aerial points down the
+path the signal is arriving by. **Left mouse** takes a bearing, a line on your map and minimap from
+where you're standing. Take another from somewhere else and the lines cross at the transmitter.
+**← →** change channel, **↑ ↓** (or the wheel) the attenuator: close to a transmitter the signal
+swamps the receiver from every direction, the meter pins and the tone saturates, until you knock
+it down 20 or 30 dB. **X** clears your bearings. The compass tape along the top shows your
+heading and the bearings you've already taken. When you're standing on the thing, F.
+
+The physics (radio_prop.gd) is a link budget per path, in dBm:
+
+- **Free space**: 20·log10(4πd/λ), with the distance scaled ×12 because the map is a miniature of
+  Scandinavia.
+- **Diffraction** over the real terrain between you: the worst obstruction is treated as a knife
+  edge, its Fresnel parameter v = h·√(2(d1+d2)/(λ·d1·d2)), the loss from the ITU's formula. So a
+  ridge between you costs much more on 70 cm than on 2 m, and almost nothing on 80 m.
+- **Forest** soaks up VHF and UHF where the path runs through the canopy; Midtown's walls take a
+  bite each.
+- **Reflections**: the receiver keeps sweeping outward from you for faces that can reflect (steep
+  slopes, cliffs, Midtown's towers) and every one the transmitter can light becomes a second path,
+  arriving from the face's direction. Behind a mountain, or down among tall buildings, the loudest
+  bearing may point at a rock face. Take bearings from high, open ground.
+- **80 m** (3.5 MHz): the receiver switches to its ferrite loop, a cardioid with a broad peak and a
+  sharp null behind. The ground wave dies away over land within a couple of kilometres; at night
+  the ionosphere bounces the signal back down from the sky, so you hear it everywhere, fading in
+  and out, from a direction that wanders round the true one.
+- **Aerials**: a three-element Yagi on 2 m and 70 cm (about 75° wide, 15 dB down at the back), the
+  loop on 80 m, a narrow helix on 13 cm.
+
+What you'll hunt:
+
+| Channel | What | |
+| --- | --- | --- |
+| 144.500 MHz | Three practice foxes, MOE, MOI and MOS, in the woods round the mast | each keys its name in Morse for twenty seconds of every minute, as real rävjakt is run |
+| 403.500 MHz | The warbler, in the radiosonde band | a data burst every four seconds |
+| 3.585 MHz | Five-figure groups on the 80-metre band | a music-box tune, then numbers as pips |
+| 432.100 MHz | Something that only transmits when a certain lighthouse is lit | |
+| 2287.500 MHz | The old Apollo band | |
+
+Each find opens the next channel, comes with a letter or a logbook page, and pays the club's
+finder's fee. The backpack's **Radio log** keeps track of where you've got to and what to look for
+next. The practice foxes stay out at the mast afterwards, for practice.
+
 ## Kiruna rymdbas and Nordstjärnan
 
 Out on the north-western fells, after Esrange (the real range east of Kiruna), is **Kiruna
@@ -968,6 +1017,11 @@ scripts/jakttorn.gd     the hunting towers at the woods' edges
 scripts/stuga.gd        Stugan vid Åsnen: the cabin, its jetty, and the trophy wall
 scripts/jobs.gd         the noticeboard's jobs
 scripts/shop_ui.gd      the shop's counter: buy, sell, the noticeboard
+scripts/radio_prop.gd   radio propagation: free space, knife-edge diffraction, forest, walls, reflections, 80 m ground and sky wave
+scripts/receiver.gd     the rävjakt receiver: aerials, the measurement, the S-meter, bearings, the audio
+scripts/receiver_overlay.gd the receiver's face: LCD, S-meter, compass tape
+scripts/foxhunt.gd      the transmitters, their keying, where they are, and the story
+scripts/note_ui.gd      letters and logbook pages, on paper
 scripts/alien_cockpit.gd  the alien craft's inside: flesh, orbs, crystal, glyphs, eye, heart
 scripts/landmarks.gd    the landmarks, the northern lights
 scripts/norway.gd       Norway: terrain, fjords, roads, villages, farms, waterfalls, Reinvik, Sápmi
@@ -1015,7 +1069,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--alien [--fly [--warp]] [--cockpit]` puts you in the alien craft (and flies it out of the hangar, into warp).
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
-`--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life.
+`--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.
 `--traintest` drives the train over every line (Kuusijärvi, Österby, through the points to Fjordbu); `--train [--cabview] [--fly]` puts you in it.
 `--nomap` skips drawing the world map. `--bridgetest` walks every bridge and reports anywhere you'd be stopped. `--ferrytest` runs the timetable for 40 minutes

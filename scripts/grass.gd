@@ -11,6 +11,7 @@ const RADIUS := 62.0
 const SPACING := 0.6
 
 var map: Image
+static var clear_spots: Array = []   # [Vector2, radius]: trodden flat (round the rävjakt transmitters)
 var cells := {}          # Vector2i -> Node3D of tufts (or null where there was no grass)
 var mat: ShaderMaterial
 var meshes: Array = []   # [grass, meadow]
@@ -67,6 +68,8 @@ func _green(mc: Color) -> bool:
 	return mc.g >= mc.r * 1.04 and mc.g >= mc.b * 1.15 and mc.g >= 0.2
 
 func _on_road(x: float, z: float) -> bool:
+	for cs in clear_spots:
+		if Vector2(x, z).distance_to(cs[0]) < cs[1]: return true
 	if City.north and City.north.contains(x, z): return City.north.mask_at(x, z) & (NorthLand.M_ROAD | NorthLand.M_PAD) != 0
 	# (and no grass on the decks: quays, or up on Prekestolen and Trollstunga's bare rock)
 	if City.norway and City.norway.contains(x, z): return City.norway.mask_at(x, z) & NorwayLand.M_ROAD != 0 or City.norway.deck_y(x, z) > -90.0

@@ -304,7 +304,7 @@ static func refresh(inv: Inventory) -> void:
 			wall.add_child(fm)
 			_tag(wall, Vector3(0, 1.2, 0.06), "%s · %.2f kg · %s" % [hf.name, hf.kg, hf.get("where", "")])
 	# the shelf: souvenirs, either side of the fish
-	var spots := [-3.1, -1.6, 1.6, 3.1]
+	var spots := [-3.25, -2.4, -1.5, 1.5, 2.4, 3.25]
 	var si := 0
 	var sx: float = spots[0]
 	if inv.marks.has("moon"):
@@ -366,6 +366,43 @@ static func refresh(inv: Inventory) -> void:
 		_box(wall, Vector3(0.12, 0.025, 0.005), Vector3(sx + 0.04, 1.24, 0.058), gl, Vector3(-0.08, 0, 0.15))
 		_box(wall, Vector3(0.22, 0.06, 0.005), Vector3(sx - 0.03, 1.1, 0.058), ph.duplicate(), Vector3(-0.08, 0, 0))
 		_tag(wall, Vector3(sx, 0.9, 0.24), "?")
+		si += 1
+		sx = spots[mini(si, spots.size() - 1)]
+	if inv.marks.has("radio_sonde"):
+		# the RS41 from the bog, its little wire aerial still on
+		var poly := StandardMaterial3D.new()
+		poly.albedo_color = Color(0.95, 0.95, 0.92)
+		_box(wall, Vector3(0.09, 0.2, 0.06), Vector3(sx, 1.09, 0.12), poly, Vector3(0, 0.3, 0))
+		var wm := StandardMaterial3D.new()
+		wm.albedo_color = Color(0.7, 0.7, 0.7)
+		wm.metallic = 0.8
+		_box(wall, Vector3(0.004, 0.004, 0.22), Vector3(sx + 0.05, 1.0, 0.2), wm)
+		_tag(wall, Vector3(sx, 0.9, 0.24), "RS41 · 403,500")
+		si += 1
+		sx = spots[mini(si, spots.size() - 1)]
+	if inv.marks.has("radio_moon"):
+		# the sliver of the ring, under a glass dome
+		var gm := StandardMaterial3D.new()
+		gm.albedo_color = Color(0.55, 0.85, 0.95, 0.7)
+		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gm.emission_enabled = true
+		gm.emission = Color(0.3, 0.8, 1.0)
+		gm.emission_energy_multiplier = 0.35
+		gm.metallic = 0.6
+		gm.roughness = 0.05
+		_box(wall, Vector3(0.03, 0.14, 0.02), Vector3(sx, 1.08, 0.12), gm, Vector3(0, 0.4, 0.35))
+		var dome := MeshInstance3D.new()
+		var dsm := SphereMesh.new()
+		dsm.radius = 0.1; dsm.height = 0.2
+		dome.mesh = dsm
+		var dmm := StandardMaterial3D.new()
+		dmm.albedo_color = Color(1, 1, 1, 0.12)
+		dmm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dmm.roughness = 0.0
+		dome.material_override = dmm
+		dome.position = Vector3(sx, 1.1, 0.12)
+		wall.add_child(dome)
+		_tag(wall, Vector3(sx, 0.9, 0.24), "2287,5")
 		si += 1
 		sx = spots[mini(si, spots.size() - 1)]
 	if empty:

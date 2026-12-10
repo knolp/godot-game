@@ -35,6 +35,7 @@ class MiniMap extends Control:
 	var fleet: CarFleet
 	var tex: Texture2D
 	var markers: Array = []   # [Vector2 world, Color]
+	var lines: Array = []     # [Vector2 from, Vector2 to, Color]: the receiver's bearings
 	func _p(x: float, z: float) -> Vector2:
 		return size / 2 + Vector2(x - px, z - pz) / VIEW_M
 	func _draw() -> void:
@@ -46,6 +47,8 @@ class MiniMap extends Control:
 		if fleet:
 			for car in fleet.cars:
 				if car.taxi: draw_rect(Rect2(_p(car.x, car.z) - Vector2(1.5, 1.5), Vector2(3, 3)), Color("f6c21c"))
+		for ln in lines:
+			draw_line(_p(ln[0].x, ln[0].y), _p(ln[1].x, ln[1].y), ln[2], 1.5, true)
 		for m in markers:
 			var q := _p(m[0].x, m[0].y)
 			draw_rect(Rect2(q - Vector2(3, 3), Vector2(6, 6)), m[1])

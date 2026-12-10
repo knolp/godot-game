@@ -19,6 +19,7 @@ const ITEMS := {
 	"rifle": ["Rifle, 6.5×55 Swedish", "A bolt-action hunting rifle in the classic Swedish moose calibre, with a 3–12× scope (mil reticle in the first focal plane, 0.1 mil clicks), zeroed at 100 m. Hold it (2). Right mouse: the scope.", true, 0],
 	"ammo": ["6.5×55 cartridges", "140 grain soft points: 790 m/s at the muzzle, ballistic coefficient 0.47 (G1).", false, 0],
 	"rangefinder": ["Laser rangefinder", "7× and a laser: hold it (3), aim, click, and it gives the distance and the angle.", true, 0],
+	"receiver": ["Rävjakt receiver", "Masten radioklubb's handheld receiver, with a three-element Yagi for 2 m and 70 cm and a ferrite loop for 80 m. Hold it (5), raise the aerial (right mouse) and turn: loudest where the signal's coming from. Click to take a bearing; they go on your map.", true, 0],
 	"windmeter": ["Wind meter", "A pocket anemometer. Hold it (4) up: it gives the wind's speed and where it's coming from, across your line of sight.", true, 0],
 	"boot": ["Old boot", "A waterlogged rubber boot. Someone in Midtown is walking about in just the one.", false, 5],
 	"bicycle": ["Rusty bicycle", "Hauled up off the bottom. It has seen better days, and the harbour.", false, 40],
