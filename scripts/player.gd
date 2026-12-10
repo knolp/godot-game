@@ -104,5 +104,7 @@ func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: 
 	cam.rotation = Vector3(pitch, yaw, 0)
 	var want := base_fov + minf(20, maxf(0, Vector3(vx, vy, vz).length() - 9) * 0.7)
 	if zoom > 1.01:
+		# through glass: the optics decide, exactly (the reticle is drawn to match)
 		fov = zoom_fov(zoom, base_fov)
-	fov += (want - fov) * minf(1, dt * 4)
+	else:
+		fov += (want - fov) * minf(1, dt * 4)

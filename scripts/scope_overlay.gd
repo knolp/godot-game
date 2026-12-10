@@ -11,6 +11,7 @@ extends Control
 
 var gear: Gear
 var font: Font
+var dope := {}       # the card taped to the stock: range -> [drop m, mil, drift5 m, drift mil, ...]
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -105,6 +106,21 @@ func _reticle(c: Vector2, R: float, k: float) -> void:
 	draw_string(font, Vector2(lx, ty), "↑↓ elevation  ←→ windage", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
 	draw_string(font, Vector2(lx, ty + 18), "0 zero (100 m)  wheel: power", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
 	draw_string(font, Vector2(lx, ty + 36), "Shift: hold breath  C: crouch", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
+	# the dope card taped to the stock: what to dial at each range, and the hold for a 5 m/s
+	# full crosswind
+	if dope.is_empty(): dope = Ballistics.table([150.0, 200.0, 250.0, 300.0, 350.0, 400.0, 450.0, 500.0])
+	var dy := ty + 74.0
+	draw_rect(Rect2(lx - 10, dy - 18, 210, 22 + 17 * dope.size() + 6), Color(0.92, 0.88, 0.76, k * 0.13))
+	draw_string(font, Vector2(lx, dy), "DOPE · 6.5×55 · zero 100 m", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hi)
+	draw_string(font, Vector2(lx, dy + 17), "  m     up      5 m/s wind", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, dim)
+	var row := 0
+	for r in dope:
+		var e: Array = dope[r]
+		var near: bool = gear.lased > 0.0 and absf(gear.lased - r) < 25.0
+		draw_string(font, Vector2(lx, dy + 34 + 17 * row), "%4d    %.1f mil   %.1f mil" % [r, e[1], e[3]], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hi if near else dim)
+		row += 1
+	if gear.lased > 0.0:
+		draw_string(font, Vector2(lx, dy + 40 + 17 * row), "last ranged: %d m" % int(gear.lased), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, hi)
 
 func _rangefinder(c: Vector2, R: float, k: float) -> void:
 	var red := Color(1.0, 0.18, 0.1, k)

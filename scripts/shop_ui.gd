@@ -7,6 +7,7 @@ extends Control
 ## Your money's at the top. I or Esc closes it.
 
 signal closed
+signal bought(id: String)
 
 ## id: [price, needs, one only]
 const STOCK := {
@@ -183,6 +184,7 @@ func _buy(id: String) -> void:
 	if id == "rifle":
 		inv.add("ammo", AMMO_BOX)          # a box comes with it
 	refresh()
+	bought.emit(id)
 
 func _sell_fish(sp: String) -> void:
 	var kr := 0

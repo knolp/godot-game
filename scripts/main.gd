@@ -177,6 +177,16 @@ func _ready() -> void:
 	shop_ui = ShopUI.new()
 	hud.add_child(shop_ui)
 	shop_ui.setup(inv, jobs)
+	shop_ui.bought.connect(func(id: String):
+		var tip: String = {
+			"licence": "Jaktkort, stamped. Now Ture will sell you a rifle.",
+			"rifle": "The rifle, and a box of 20. Press 2 to take it out. The range is out the back: zeroed at 100 m, plates out to 500. The dope card's taped to the stock.",
+			"rangefinder": "Press 3, right mouse to look through it, click to range. Then dial that range's elevation on the rifle (↑↓).",
+			"windmeter": "Press 4 to hold it up: the wind's speed and how much of it is across your line. Dial it (←→) or hold off.",
+			"rod": "Press 1 to take the rod out, then click at water to cast.",
+			"ammo": "Another box of 20.",
+		}.get(id, "")
+		if tip != "": hud.show_toast(tip))
 	inv.money_changed.connect(func(d: int): if absi(d) > 0: hud.show_toast(("+" if d > 0 else "−") + ShopUI._kr(absi(d)) + " kr   ·   " + ShopUI._kr(inv.money) + " kr"))
 	inv.level_up.connect(func(sk: String, lv: int): hud.show_toast("%s level %d! %s" % ["Hunting" if sk == "hunting" else "Angling", lv, "Steadier hands, longer breath, more meat." if sk == "hunting" else "Quicker bites, kinder lines, bigger fish."]))
 	gear.hunter_level = inv.level("hunting")
@@ -490,7 +500,7 @@ func _dev_args() -> void:
 			player.eye_h = 1.05
 			cam.position = Vector3(player.x, player.y + 1.05, player.z)
 			var pl: Dictionary = Jaktbod.plates[3]
-			aim_at.call(pl.c + Vector3(0, 1.1, 0), true)
+			aim_at.call(pl.c, true)
 			if args.has("--rfshot"):
 				inv.hold("rangefinder")
 				gear.set_mode("rangefinder")
@@ -499,6 +509,7 @@ func _dev_args() -> void:
 			else:
 				gear.zoom = 10.0
 				gear.aiming = true
+				gear.lased = 401.0
 		if args.has("--hunttest"):
 			for sp in ["moose", "roe", "boar", "hare"]:
 				var an: Dictionary = wildlife.nearest(sp, Vector3(-500, 0, 800))
