@@ -20,13 +20,20 @@ var pitch := -0.02
 var bob := 0.0
 var ground := true
 var fov := 70.0
+var crouch := false         # C: lower, slower, quieter, steadier with a rifle
+var eye_h := EYE
+var zoom := 1.0             # a scope or the rangefinder narrows the view (main sets it)
 var base_fov := 70.0
 var col: CityCollision
 
 func _init(collision: CityCollision) -> void:
 	col = collision
 
+## How fast you're moving over the ground (for the game's ears).
+func speed() -> float: return Vector2(vx, vz).length()
+
 func look(dx: float, dy: float, k: float) -> void:
+	k /= maxf(zoom, 1.0)
 	yaw -= dx * k
 	pitch = clampf(pitch - dy * k, -1.45, 1.45)
 
@@ -40,7 +47,7 @@ func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: 
 	var wx := -sy * fwd + cy * side
 	var wz := -cy * fwd - sy * side
 	if ground:
-		var sp := RUN if run else WALK
+		var sp := (WALK * 0.45) if crouch else (RUN if run else WALK)
 		var ax := wx * sp - vx
 		var az := wz * sp - vz
 		var m := Vector2(ax, az).length()
@@ -84,7 +91,11 @@ func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: 
 			y = fl2; vy = 0; ground = true
 	if mag > 0.05 and ground:
 		bob += dt * Vector2(vx, vz).length() * 1.9
-	cam.position = Vector3(x, y + EYE + (sin(bob) * 0.035 if ground else 0.0), z)
+	eye_h = lerpf(eye_h, 1.05 if crouch else EYE, minf(1.0, dt * 8.0))
+	cam.position = Vector3(x, y + eye_h + (sin(bob) * (0.02 if crouch else 0.035) if ground else 0.0), z)
 	cam.rotation = Vector3(pitch, yaw, 0)
 	var want := base_fov + minf(20, maxf(0, Vector3(vx, vy, vz).length() - 9) * 0.7)
+	if zoom > 1.01:
+		want = rad_to_deg(2.0 * atan(tan(deg_to_rad(base_fov) * 0.5) / zoom))
+		fov = want
 	fov += (want - fov) * minf(1, dt * 4)

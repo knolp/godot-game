@@ -154,6 +154,43 @@ func _ready() -> void:
 		add_child(rod_prop)
 		rod_prop.position = south.rod_spot
 		rod_prop.visible = not inv.has("rod")
+	# the hunting: game in the woods, the rifle and its friends, the shop's jobs and counter, the
+	# scope's view, the cabin
+	wildlife = Wildlife.new()
+	add_child(wildlife)
+	wildlife.setup(col)
+	wildlife.toast.connect(hud.show_toast)
+	wildlife.killed.connect(_on_kill)
+	gear = Gear.new()
+	add_child(gear)
+	gear.setup(cam, player, col, inv)
+	gear.hit_fn = Callable(self, "_bullet_hit")
+	gear.toast.connect(hud.show_toast)
+	gear.shot_fired.connect(func(at: Vector3): wildlife.heard_shot(at))
+	gear.hit.connect(_on_hit)
+	jobs = Jobs.new(inv)
+	jobs.done.connect(_on_job_done)
+	scope_ui = ScopeOverlay.new()
+	scope_ui.gear = gear
+	hud.add_child(scope_ui)
+	hud.move_child(scope_ui, 0)
+	shop_ui = ShopUI.new()
+	hud.add_child(shop_ui)
+	shop_ui.setup(inv, jobs)
+	inv.money_changed.connect(func(d: int): if absi(d) > 0: hud.show_toast(("+" if d > 0 else "−") + ShopUI._kr(absi(d)) + " kr   ·   " + ShopUI._kr(inv.money) + " kr"))
+	inv.level_up.connect(func(sk: String, lv: int): hud.show_toast("%s level %d! %s" % ["Hunting" if sk == "hunting" else "Angling", lv, "Steadier hands, longer breath, more meat." if sk == "hunting" else "Quicker bites, kinder lines, bigger fish."]))
+	gear.hunter_level = inv.level("hunting")
+	fishing.skill = inv.level("angling")
+	Stuga.refresh(inv)
+	if Stuga.sign_p != Vector3.INF:
+		stuga_sign = _sale_sign()
+		add_child(stuga_sign)
+		stuga_sign.position = Stuga.sign_p
+		stuga_sign.visible = not inv.cabin
+	if not inv.marks.has("welcome"):
+		inv.earn(8000)
+		inv.mark("welcome")
+		call_deferred("_letter")
 	# (the VX-1's flight instruments are on its instrument panel: JetCockpit)
 	speedboat = Boat.new()
 	add_child(speedboat)
@@ -380,6 +417,107 @@ func _dev_args() -> void:
 			{"sp": "abborre", "name": "Abborre (perch)", "kg": 0.88, "where": "Möckeln"}, {"sp": "roding", "name": "Röding (Arctic char)", "kg": 1.2, "where": "Kuusijärvi"}]
 		inv.delivered = {"sheep": 7, "cow": 2}
 		inv_ui.open()
+	if args.has("--rangetest") or args.has("--hunttest") or args.has("--scopeshot") or args.has("--rfshot"):
+		inv.save_enabled = false
+		for id in ["licence", "rifle", "rangefinder", "windmeter"]:
+			if not inv.has(id): inv.add(id)
+		inv.add("ammo", 40)
+		inv.hold("rifle")
+		gear.set_mode("rifle")
+		gear.mag = 5
+		var tb := Ballistics.table([100.0, 150.0, 200.0, 250.0, 300.0, 350.0, 400.0, 450.0, 500.0])
+		var aim_at := func(target: Vector3, dial: bool) -> void:
+			var e := cam.global_position
+			var d := e.distance_to(target)
+			var to := (target - e).normalized()
+			player.yaw = atan2(-to.x, -to.z)
+			player.pitch = asin(to.y)
+			cam.rotation = Vector3(player.pitch, player.yaw, 0)
+			if dial:
+				# dial the drop from the table (nearest 50 m row), hold the crosswind measured here
+				var row: Array = tb[clampf(snappedf(d, 50.0), 100.0, 500.0)]
+				gear.elev = int(round(row[1] * 10.0))
+				var w := Wind.at(e.x, e.z)
+				var right := (-cam.global_basis.z).cross(Vector3.UP).normalized()
+				var cross := w.dot(right)
+				gear.wind_c = -int(round(row[3] * cross / 5.0 * 10.0))
+			else:
+				gear.elev = 0
+				gear.wind_c = 0
+		var shoot := func() -> Dictionary:
+			var got := {}
+			var cb := func(r: Dictionary): got.merge(r)
+			gear.hit.connect(cb)
+			gear.cycle = 0.0
+			gear.reload_t = 0.0
+			if gear.mag == 0: gear.mag = 5
+			gear.aim = 1.0
+			gear._fire()
+			var t := 0.0
+			while t < 3.0 and got.is_empty():
+				gear._fly_bullets(1.0 / 60.0)
+				t += 1.0 / 60.0
+			gear.hit.disconnect(cb)
+			return got
+		if args.has("--rangetest"):
+			player.x = Jaktbod.F.x; player.z = Jaktbod.F.y + 0.5; player.y = City.ground_y(player.x, player.z); player.crouch = false
+			cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
+			var w0 := Wind.at(player.x, player.z)
+			print("rangetest: wind %.1f m/s %s" % [w0.length(), w0])
+			for pl in Jaktbod.plates:
+				var res := []
+				for dial in [false, true]:
+					aim_at.call(pl.c, dial)
+					var r: Dictionary = shoot.call()
+					var what := "nothing"
+					if r.get("kind", "") == "plate": what = "DING %dm off (%.2f, %.2f)" % [int(r.plate.d), r.off.x, r.off.y]
+					elif r.has("point"): what = "%s at %.0f m (%.2f m low)" % [r.kind, r.dist, (pl.c as Vector3).y - (r.point as Vector3).y]
+					res.append(("dialled %+.1f/%+.1f: " % [gear.elev * 0.1, gear.wind_c * 0.1] if dial else "no dial: ") + what)
+				print("rangetest %d m: %s" % [int(pl.d), " | ".join(res)])
+		if args.has("--hunttest"):
+			for sp in ["moose", "roe", "boar", "hare"]:
+				var an: Dictionary = wildlife.nearest(sp, Vector3(-500, 0, 800))
+				if an.is_empty():
+					print("hunttest %s: none found" % sp)
+					continue
+				# stand off broadside at 150 m (90 for a hare), on open-ish ground if we can
+				var ap: Vector3 = an.pos
+				var side := Vector2(cos(an.yaw), -sin(an.yaw))
+				var D := 90.0 if sp == "hare" else 150.0
+				var spot := Vector2(ap.x, ap.z) + side * D
+				var tgt: Vector3 = (an.node as Node3D).global_transform * Wildlife.ZONES[sp][2 if sp != "hare" else 1][1]
+				var found := false
+				for dd in [D, D * 0.7, D * 0.45, D * 0.3]:
+					for k in 24:
+						var q: Vector2 = Vector2(ap.x, ap.z) + side.rotated(k * 0.13 * (1 if k % 2 else -1) + (PI if k % 4 >= 2 else 0.0)) * dd
+						if not City.in_world(q.x, q.y, 1.0): continue
+						var e := Vector3(q.x, City.ground_y(q.x, q.y) + 1.05, q.y)
+						var clear := true
+						for m in range(1, 400):
+							var pp := e.lerp(tgt, m / 400.0)
+							if pp.y < City.ground_y(pp.x, pp.z) + 0.05 or col.solid_at(pp.x, pp.y, pp.z): clear = false; break
+						if clear:
+							spot = q
+							found = true
+							break
+					if found: break
+				player.x = spot.x; player.z = spot.y; player.y = City.ground_y(spot.x, spot.y); player.crouch = true
+				cam.position = Vector3(player.x, player.y + 1.05, player.z)
+				var xf: Transform3D = (an.node as Node3D).global_transform
+				var vit: Vector3 = xf * Wildlife.ZONES[sp][2 if sp != "hare" else 1][1]
+				aim_at.call(vit, true)
+				var r: Dictionary = shoot.call()
+				var what: String = r.get("kind", "nothing")
+				if what == "animal": what += " (%s) at %.0f m" % [r.zone, r.dist]
+				elif r.has("point"): what += " at %.0f m" % r.dist
+				# let it run its last run, then walk up to it
+				for f in 600: wildlife.update(1.0 / 60.0, Vector3(player.x, player.y, player.z), 0.0, 0.0, true)
+				var st: int = an.state
+				var dressed := ""
+				if st == Wildlife.DEAD:
+					var info := wildlife.dress(an)
+					dressed = "dressed %d kg%s" % [info.kg, (", trophy " + info.trophy.label) if not info.trophy.is_empty() else ""]
+				print("hunttest %s: shot %s; state %d after 10 s, ran %.0f m; %s" % [sp, what, st, Vector2(an.pos.x - ap.x, an.pos.z - ap.z).length(), dressed])
 	if args.has("--hyper") and fleet.hyper_car:
 		_enter_car(fleet.hyper_car)
 		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false; driving.cab.lights = 2
@@ -1013,22 +1151,35 @@ func _next_time() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not playing: return
 	var on_foot: bool = driving == null and not flying and not on_ferry
-	if inv_ui.visible:
-		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_I, KEY_ESCAPE]:
-			inv_ui.close()
-			get_viewport().set_input_as_handled()
-		return
+	for ui in [inv_ui, shop_ui]:
+		if ui.visible:
+			if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_I, KEY_ESCAPE]:
+				ui.close()
+				get_viewport().set_input_as_handled()
+			return
 	if on_foot and event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_I:
 			inv_ui.open()
 			return
-		if event.physical_keycode == KEY_1:
-			if inv.has("rod"): inv.hold("" if inv.held == "rod" else "rod")
-			else: hud.show_toast("You've no rod yet. There's one on the pier at Österby harbour.")
+		var slot := {KEY_1: "rod", KEY_2: "rifle", KEY_3: "rangefinder", KEY_4: "windmeter"}
+		if slot.has(event.physical_keycode):
+			var id: String = slot[event.physical_keycode]
+			if inv.has(id): inv.hold("" if inv.held == id else id)
+			else: hud.show_toast({"rod": "You've no rod yet. There's one on the pier at Österby harbour, or buy one at Jakt & Fiske in Ekeby.",
+				"rifle": "No rifle. Jakt & Fiske in Ekeby sells them (with a hunting licence).",
+				"rangefinder": "No rangefinder. Jakt & Fiske in Ekeby has them.", "windmeter": "No wind meter. Jakt & Fiske in Ekeby has them."}[id])
+			return
+		if event.physical_keycode == KEY_C:
+			player.crouch = not player.crouch
+			return
+		if gear.mode == "rifle" and gear.key(event.physical_keycode):
 			return
 	if on_foot and fishing.holding and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		fishing.press(event.pressed)
+		return
+	if on_foot and gear.mode != "" and event is InputEventMouseButton and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		gear.press(event.button_index, event.pressed)
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB:
 		menu.open("map")
@@ -1092,6 +1243,10 @@ func _toggle_car() -> void:
 		_ferry_use()
 		return
 	var me := Vector3(player.x, player.y, player.z)
+	var here := _interaction(me)
+	if here != "":
+		_interact(here, me)
+		return
 	if rod_prop and rod_prop.visible and me.distance_to(rod_prop.position) < 2.6:
 		rod_prop.visible = false
 		inv.add("rod")
@@ -1221,7 +1376,141 @@ func _drive(dt: float) -> void:
 
 # ---------- the backpack, fishing, the herds ----------
 func _inv_changed() -> void:
-	fishing.set_holding(inv.held == "rod" and driving == null and not flying and not on_ferry)
+	var on_foot: bool = driving == null and not flying and not on_ferry
+	fishing.set_holding(inv.held == "rod" and on_foot)
+	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and on_foot else "")
+	gear.hunter_level = inv.level("hunting")
+	fishing.skill = inv.level("angling")
+	Stuga.refresh(inv)
+
+# ---------- the hunting life ----------
+func _letter() -> void:
+	hud.show_toast("A letter from your great-aunt Signe's lawyer: 8 000 kr, and a note in her hand: \"Go and see Ture at Jakt & Fiske in Ekeby. And buy the cabin by Åsnen if you ever can.\"")
+
+## What's here to use with F, on foot: "carcass", "counter", "board", "sign", "bed" or "".
+func _interaction(me: Vector3) -> String:
+	_carcass = wildlife.carcass_near(me)
+	if not _carcass.is_empty(): return "carcass"
+	if Jaktbod.counter != Vector3.INF and me.distance_to(Jaktbod.counter) < 2.6: return "counter"
+	if Jaktbod.board != Vector3.INF and me.distance_to(Jaktbod.board) < 2.2: return "board"
+	if stuga_sign and stuga_sign.visible and me.distance_to(Stuga.sign_p) < 2.6: return "sign"
+	if inv.cabin and Stuga.bed != Vector3.INF and me.distance_to(Stuga.bed) < 1.6: return "bed"
+	return ""
+
+func _interact(what: String, me: Vector3) -> void:
+	match what:
+		"carcass":
+			var info := wildlife.dress(_carcass, 1.0 + 0.03 * (inv.level("hunting") - 1))
+			var meat: String = {"moose": "meat_moose", "roe": "meat_roe", "boar": "meat_boar", "hare": "meat_hare"}[info.sp]
+			inv.add(meat, info.kg)
+			var where := _where(me)
+			inv.game.append({"sp": info.sp, "name": info.name, "d": int(info.d), "where": where})
+			var msg := "Field-dressed: %d kg of %s." % [info.kg, Inventory.ITEMS[meat][0].split(" (")[0].to_lower()]
+			if not info.trophy.is_empty():
+				var t: Dictionary = info.trophy
+				t["where"] = where
+				inv.trophies.append(t)
+				msg += " And a trophy: %s%s." % [t.label, " (the best yet, it goes on the cabin wall)" if inv.best_trophy(t.sp) == t else ""]
+			inv.save()
+			Stuga.refresh(inv)
+			hud.show_toast(msg)
+		"counter": shop_ui.open(0)
+		"board": shop_ui.open(2)
+		"sign":
+			if inv.money < Stuga.PRICE:
+				hud.show_toast("TILL SALU: the cabin by Åsnen, %s kr. You have %s kr." % [ShopUI._kr(Stuga.PRICE), ShopUI._kr(inv.money)])
+			elif inv.pay(Stuga.PRICE):
+				inv.cabin = true
+				inv.save()
+				stuga_sign.visible = false
+				hud.show_toast("Signed! The cabin by Åsnen is yours. The key's under the mat. The bed's made, and there's a whole wall waiting for trophies.")
+		"bed":
+			while tod.current_name() != "Day": tod.next()
+			tod.step(0.0, true)
+			inv.save()
+			hud.show_toast("You sleep like a log. Morning: the lake's like glass. (Saved.)")
+
+func _where(p: Vector3) -> String:
+	var n: Array = []
+	for R in [south, norway, arch]:
+		if R and R.contains(p.x, p.z) and R.has_method("place_name"):
+			n = R.place_name(p.x, p.z)
+			break
+	if n.is_empty() and north.contains(p.x, p.z): n = ["Lappland"]
+	return n[0] if not n.is_empty() else "the wilds"
+
+## A sale sign by the cabin's path.
+func _sale_sign() -> Node3D:
+	var n := Node3D.new()
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.36, 0.24, 0.14)
+	for sx in [-0.6, 0.6]:
+		var post := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.08, 1.6, 0.08)
+		post.mesh = bm
+		post.material_override = wood
+		post.position = Vector3(sx, 0.8, 0)
+		n.add_child(post)
+	var board := MeshInstance3D.new()
+	var bb := BoxMesh.new()
+	bb.size = Vector3(1.5, 0.7, 0.04)
+	board.mesh = bb
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(0.95, 0.93, 0.88)
+	board.material_override = bmat
+	board.position = Vector3(0, 1.3, 0)
+	n.add_child(board)
+	var l := Label3D.new()
+	l.text = "TILL SALU\nStugan vid Åsnen\n%s kr" % ShopUI._kr(Stuga.PRICE)
+	l.font_size = 64
+	l.pixel_size = 0.0035
+	l.modulate = Color(0.7, 0.08, 0.06)
+	l.position = Vector3(0, 1.3, 0.03)
+	n.add_child(l)
+	return n
+
+## What a bullet's path a..b hits among living things and targets.
+func _bullet_hit(a: Vector3, b: Vector3) -> Dictionary:
+	var r := wildlife.hit(a, b)
+	var t := Jaktbod.hit(a, b)
+	if r.is_empty(): return t
+	if t.is_empty() or r.t <= t.t: return r
+	return t
+
+func _on_hit(r: Dictionary) -> void:
+	match r.get("kind", ""):
+		"animal":
+			wildlife.struck(r, gear.last_shot.get("from", cam.global_position))
+		"plate":
+			var pl: Dictionary = r.plate
+			Jaktbod.ring(pl, r.v)
+			var off: Vector2 = r.off
+			hud.show_toast("Ding! %d m. (%.0f cm %s, %.0f cm %s of centre; %.2f s)" % [int(pl.d), absf(off.y) * 100.0, "high" if off.y > 0 else "low", absf(off.x) * 100.0, "right" if off.x > 0 else "left", r.tof])
+			if pl.d >= 300.0: inv.gain("hunting", int(pl.d / 50.0))
+			if pl.d >= 500.0 and not inv.marks.has("plate500"):
+				inv.mark("plate500")
+				Stuga.refresh(inv)
+			jobs.event({"type": "plate", "d": pl.d})
+		"target":
+			hud.show_toast("Hit the moose target at 150 m: %s" % ("heart and lungs. A clean kill." if r.vitals else "outside the vitals. It would have run."))
+		"miss":
+			pass
+
+func _on_kill(info: Dictionary) -> void:
+	var name: String = Wildlife.SPECIES[info.sp].name
+	var how: String = {"head": "a head shot", "neck": "through the neck", "vitals": "through the heart and lungs"}.get(info.zone, "on the second shot")
+	hud.show_toast("%s down at %d m, %s. Walk up and press F to field-dress it." % [name, int(info.d), how])
+	var xp: int = Wildlife.SPECIES[info.sp].xp + int(info.d / 10.0)
+	if not info.clean: xp = xp / 2
+	inv.gain("hunting", xp)
+	var an := {}
+	for a in wildlife.animals:
+		if a.state in [Wildlife.FALLING, Wildlife.DEAD] and a.sp == info.sp and absf(a.shot_d - info.d) < 0.01: an = a
+	jobs.event({"type": "kill", "sp": info.sp, "d": info.d, "pts": an.get("pts", 0), "zone": info.zone})
+
+func _on_job_done(j: Dictionary, kr: int) -> void:
+	hud.show_toast("Job done: %s. %s kr paid. (A new note's gone up on the board.)" % [Jobs.title(j), ShopUI._kr(kr)])
 
 func _on_caught(f: Dictionary) -> void:
 	if f.sp in Fishing.JUNK:
@@ -1231,12 +1520,16 @@ func _on_caught(f: Dictionary) -> void:
 	for g in inv.fish:
 		if g.sp == f.sp: best = maxf(best, g.kg)
 	inv.add_fish(f)
+	inv.gain("angling", 8 + int(f.kg * 6.0))
+	jobs.event({"type": "fish", "sp": f.sp, "kg": f.kg})
 	if best > 0.0 and f.kg > best: hud.show_toast("%s · %.2f kg · your heaviest yet!" % [f.name, f.kg])
 
 func _on_delivered(c: Dictionary) -> void:
 	var n := 0
 	for k in c: n += c[k]
 	inv.add_delivered(c)
+	jobs.event({"type": "deliver", "n": n})
+	Stuga.refresh(inv)
 	var tot := 0
 	for k in inv.delivered: tot += inv.delivered[k]
 	hud.show_toast("Pale hands take the %d specimen%s away. %d delivered in all." % [n, "" if n == 1 else "s", tot])
@@ -1270,6 +1563,14 @@ var inv_ui: InventoryUI
 var fishing: Fishing
 var herds: Herds
 var moon: MoonLand
+var gear: Gear
+var wildlife: Wildlife
+var jobs: Jobs
+var shop_ui: ShopUI
+var scope_ui: ScopeOverlay
+var stuga_sign: Node3D
+var _moon_marked := false
+var _carcass := {}
 var rocket: Rocket
 var space: Space
 var rod_prop: Node3D
@@ -1283,6 +1584,10 @@ func _lap_timer(car: Vehicle, x0: float, z0: float, dt: float) -> void:
 			var fresh := lap_t < lap_best
 			lap_best = minf(lap_best, lap_t)
 			hud.show_toast("Lap %s%s" % [_laptime(lap_t), "  · best lap!" if fresh else "  · best %s" % _laptime(lap_best)])
+			jobs.event({"type": "lap", "t": lap_t})
+			if lap_t < 100.0 and (not inv.marks.has("lap") or fresh):
+				inv.mark("lap", _laptime(lap_best))
+				Stuga.refresh(inv)
 		lap_t = 0.0
 	interior.lap_text = _laptime(lap_t) if lap_t >= 0.0 else "--:--.-"
 
@@ -1470,7 +1775,36 @@ func _process(delta: float) -> void:
 					Input.is_action_pressed("run"), space and not _space_prev, cam)
 			_space_prev = space
 			fishing.update(dt)
+			# the rifle's wobble and kick move the view itself
+			gear.set_breath(Input.is_action_pressed("run"))
+			gear.update(dt, player.speed())
+			cam.rotation.x += gear.sway.y + gear.recoil * gear.recoil * 0.035
+			cam.rotation.y += gear.sway.x
+			# the cabin's door is locked till it's yours
+			if not inv.cabin and Stuga.inside(player.x, player.z, 0.3):
+				player.z = Stuga.C.y + Stuga.D * 0.5 + 0.6
+				player.vz = 0.0
+				if _frame % 60 == 0: hud.show_toast("Locked. The sign by the path says it's for sale.")
+			# the Moon: a walk by the base is worth a mark (and a job)
+			if not _moon_marked and City.on_moon(player.x, player.z) and Vector2(player.x - moon.base_at().x, player.z - moon.base_at().z).length() < 120.0:
+				_moon_marked = true
+				if not inv.marks.has("moon"):
+					inv.mark("moon")
+					Stuga.refresh(inv)
+					hud.show_toast("Footprints on the Moon. You pocket a small grey rock for the mantelpiece.")
+				jobs.event({"type": "moon"})
 		fishing.set_holding(inv.held == "rod" and driving == null and not flying and not on_ferry)
+		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and driving == null and not flying and not on_ferry else "")
+		if driving != null or flying or on_ferry:
+			player.zoom = 1.0
+		# the game hears you: running carries far, creeping crouched hardly at all; engines further
+		var noise := 0.0
+		if driving != null or flying: noise = 300.0
+		elif player.speed() > 6.0: noise = 140.0
+		elif player.speed() > 0.6: noise = 18.0 if player.crouch else 50.0
+		wildlife.update(dt, Vector3(player.x, player.y, player.z) if driving == null and not flying else cam.global_position, noise, player.speed(), player.crouch)
+		Wind.tick(dt)
+		Jaktbod.animate(dt)
 	else:
 		player.yaw -= dt * 0.035
 		cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
@@ -1480,7 +1814,7 @@ func _process(delta: float) -> void:
 	if flying and aircraft == alien: alien.look_dir = -cam.global_basis.z
 	for v in [alien, rocket]: space.carry(v)
 	space.update(dt, cam, free_cam.origin if free_cam != null else cam.global_position)
-	var zoom_held: bool = playing and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
+	var zoom_held: bool = playing and gear.mode == "" and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
 	var zf := player.fov * zoom_k
 	if absf(cam.fov - zf) > 0.04: cam.fov = zf
@@ -1514,6 +1848,20 @@ func _update_hint() -> void:
 		t = "M/S Tärnan is at the jetty: press F to board."
 	elif speedboat.near(Vector3(player.x, player.y, player.z), 3.5):
 		t = "Press F to take the speedboat."
+	elif _interaction(Vector3(player.x, player.y, player.z)) != "":
+		var w := _interaction(Vector3(player.x, player.y, player.z))
+		match w:
+			"carcass": t = "F: field-dress the %s" % Wildlife.SPECIES[_carcass.sp].name.split(" (")[0].to_lower()
+			"counter": t = "F: Jakt & Fiske, the counter (buy, sell)"
+			"board": t = "F: the noticeboard (jobs)"
+			"sign": t = "F: buy the cabin, %s kr (you have %s)" % [ShopUI._kr(Stuga.PRICE), ShopUI._kr(inv.money)]
+			"bed": t = "F: sleep till morning"
+	elif gear.mode == "rifle":
+		t = "Right mouse: scope (wheel: power) · left: fire · C crouch · Shift hold breath · ↑↓ elevation, ←→ windage (0 zero) · R reload · %d+%d" % [gear.mag, inv.count("ammo")]
+	elif gear.mode == "rangefinder":
+		t = "Right mouse: look through it · left: range"
+	elif gear.mode == "windmeter":
+		t = "The wind meter: speed, where from, and the crosswind part · C crouch"
 	elif rod_prop and rod_prop.visible and Vector3(player.x, player.y, player.z).distance_to(rod_prop.position) < 2.6:
 		t = "A fishing rod, left on a crate: press F to pick it up."
 	elif fishing.holding and fishing.busy():

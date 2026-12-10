@@ -71,6 +71,7 @@ var surge_in := 0.0
 var swim := Vector3.ZERO
 var rng := RandomNumberGenerator.new()
 var show_time := 3.2
+var skill := 1                  # the angling level: quicker bites, a kinder line, bigger fish
 
 func _ready() -> void:
 	rng.randomize()
@@ -302,7 +303,7 @@ func _cast() -> void:
 
 func _new_wait(extra := 0.0) -> void:
 	state = WAIT
-	bite_in = rng.randf_range(4.0, 13.0) + extra
+	bite_in = rng.randf_range(4.0, 13.0) * (1.0 - 0.05 * (skill - 1)) + extra
 	nibbles = rng.randi_range(0, 3)
 	nibble_t = 0.0
 
@@ -332,7 +333,7 @@ func _pick(kind: String) -> Dictionary:
 		r -= e[4]
 		if r <= 0.0:
 			if e[0] in JUNK: return {"sp": e[0], "name": JUNK[e[0]], "kg": 2.0 if e[0] == "bicycle" else 0.6, "fight": 0.15}
-			var kg: float = lerpf(e[2], e[3], pow(rng.randf(), 2.3))
+			var kg: float = lerpf(e[2], e[3], pow(rng.randf(), 2.3 - 0.1 * (skill - 1)))
 			return {"sp": e[0], "name": e[1], "kg": kg, "back": e[5], "belly": e[6], "bars": e[7], "fight": clampf(0.25 + kg / 5.0, 0.25, 1.4)}
 	return _pick(kind)
 
@@ -420,7 +421,7 @@ func _reel(dt: float) -> void:
 	if pulling: surge -= dt
 	# tension climbs while you wind, faster while it runs; falls when you ease off
 	# (easing off lets the drag pay out line, so a run can always be ridden out)
-	var d_t := (0.32 + fight * 0.25 if reel_held else -(0.6 + fight * 0.6)) + (fight * 0.6 if pulling else 0.0)
+	var d_t := ((0.32 + fight * 0.25 if reel_held else -(0.6 + fight * 0.6)) + (fight * 0.6 if pulling else 0.0)) * (1.0 - 0.03 * (skill - 1))
 	tension = clampf(tension + d_t * dt, 0.0, 1.2)
 	if reel_held and tension < 0.95: dist -= (2.4 - fight * 0.8) * dt
 	if pulling: dist += fight * 1.1 * dt

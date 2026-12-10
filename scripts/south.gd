@@ -67,6 +67,8 @@ func grip(x: float, z: float) -> float:
 ## Skåneringen's site is levelled before the roads are carved (so the road to it meets it flat).
 func _carve_roads() -> void:
 	Racetrack.level(self)
+	Jaktbod.level(self)
+	Stuga.level(self)
 	super()
 
 func on_gotland(x: float, z: float) -> bool:
@@ -412,6 +414,8 @@ func _settlement_pads() -> void:
 func _places() -> void:
 	A.height_fn = Callable(self, "terrain")
 	_build_smaland()
+	Jaktbod.build(self)
+	Stuga.build(self)
 	_build_skane()
 	Racetrack.build(self)
 	_build_gotland()

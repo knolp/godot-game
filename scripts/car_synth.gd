@@ -145,6 +145,14 @@ func _oneshot(kind: String, a: float, noise: float) -> float:
 		"click": return noise * exp(-a * 1500.0) * 0.6
 		"clunk": return sin(a * 560.0) * exp(-a * 30.0) * 0.6 + noise * exp(-a * 120.0) * 0.4
 		"thunk": return sin(a * 380.0) * exp(-a * 40.0) * 0.25
+		# the rifle: a hard crack and a low boom rolling off; steel ringing far off; a bullet striking
+		"shot":
+			var crack := noise * exp(-a * 60.0) * 1.6
+			var boom := sin(a * TAU * (70.0 - a * 30.0)) * exp(-a * 6.0) * 0.9
+			_lp[2] += (noise - _lp[2]) * 0.04
+			return crack + boom + _lp[2] * exp(-a * 2.5) * 2.2
+		"ding": return (sin(a * TAU * 1240.0) * 0.5 + sin(a * TAU * 1870.0) * 0.3 + sin(a * TAU * 2610.0) * 0.15) * exp(-a * 3.5) * 0.35
+		"thwack": return (noise * 0.6 + sin(a * TAU * 120.0)) * exp(-a * 45.0) * 0.55
 		"chime":
 			var c := sin(a * TAU * 880.0) * exp(-a * 5.0) * 0.25
 			if a > 0.3: c += sin((a - 0.3) * TAU * 659.0) * exp(-(a - 0.3) * 5.0) * 0.25

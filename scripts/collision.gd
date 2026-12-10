@@ -82,6 +82,27 @@ func hits(x: float, z: float, y: float, rad := 0.45, skip_car = null) -> bool:
 			return true
 	return false
 
+## Is the point (x, y, z) inside anything solid (a wall, a trunk, a car)? For bullets.
+func solid_at(x: float, y: float, z: float) -> bool:
+	for id in box_grid[_cj(z) * gnx + _ci(x)]:
+		var o: int = id * 6
+		if x > boxes[o] and x < boxes[o + 2] and z > boxes[o + 1] and z < boxes[o + 3] and y > boxes[o + 4] and y < boxes[o + 5]:
+			return true
+	var ci := _ci(x)
+	var cj := _cj(z)
+	for j in range(maxi(0, cj - 1), mini(gnz, cj + 2)):
+		for i in range(maxi(0, ci - 1), mini(gnx, ci + 2)):
+			for id in circ_grid[j * gnx + i]:
+				var o: int = id * 5
+				var dx := x - circles[o]
+				var dz := z - circles[o + 1]
+				if y > circles[o + 3] and y < circles[o + 4] and dx * dx + dz * dz < circles[o + 2] * circles[o + 2]:
+					return true
+	for car in cars_near(x, z):
+		if y < car.y + 1.4 and y > car.y and car.contains(x, z, 0.0):
+			return true
+	return false
+
 ## Highest walkable surface under (x,z) that is not above y + 0.3: ground, curb, bench or car roof.
 func floor_y(x: float, z: float, y: float) -> float:
 	var g := City.ground_y(x, z)
