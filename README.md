@@ -464,6 +464,38 @@ it, a switch panel, the co-driver's tripmaster and pace notes, and a fire exting
 Any car times its laps: cross the line to start the clock, and each lap after shows its time and
 your best.
 
+## Out in the air: parachutes, the ejection seat, and crashes
+
+**F in flight gets you out**, of the helicopter, the Cessna, Linnéa or the VX-1, and you've a
+parachute on (skydiver.gd). So you do if you walk off something high.
+
+- **Freefall**: belly to earth at about 190 km/h, the wind roaring and the speed streaking past.
+  W dives head-down (up to 290 km/h), S arches back and slows you, A/D turn, the mouse looks round,
+  V is the view from your helmet. A big altimeter counts down; the audible altimeter beeps from 1000 m,
+  faster from 600, frantically from 300 ("PULL!"). Still in freefall at 230 m and going fast, the
+  AAD fires your reserve for you.
+- **Space pulls**: the pilot chute, the canopy snivelling open, and the opening shock.
+- **Under the canopy** (a nine-cell ram-air wing): A/D are the toggles (hold one for a diving
+  spiral), W the front risers (faster, steeper), S the brakes. The canopy's airspeed lags behind
+  the brakes, so pulling them from full speed just above the ground is the flare: it turns your
+  speed into lift and you stand it up. Land fast and you roll; land at freefall speed and you'll
+  want to pull earlier next time. Water's a splashdown. The canopy stays where it fell for a while.
+- **The VX-1's ejection seat**: F in the air. The canopy glass blows off and tumbles away, the seat's
+  rocket fires you up out of the jet with a smoke trail, the seat falls away after a second, and
+  below 1500 m the chute opens by itself. The jet, flamed out, goes on without you.
+- **Out of a moving car**: F at speed and you jump; a tumble down the road, and the car rolls on
+  without you until it stops.
+- **Kaboom** (kaboom.gd): an aircraft into the ground (or anything) fast enough, or one left to
+  come down on its own after you jumped, explodes: a flash, a fireball boiling up into black smoke,
+  a shock ring across the ground, burning debris thrown out trailing smoke, the wreck burning on
+  under a smoke column and a scorched patch left behind. The boom reaches you at the speed of sound
+  and shakes the camera if you're close. Flying it in yourself, the camera stands off and circles
+  the wreck for a few seconds before it's towed back. Gentle crashes are still just towed back.
+
+`--skytest` jumps from 1500 m hands off (the AAD has to save it), bails out of the Cessna (which
+crashes), ejects from the VX-1 (which crashes) and jumps out of a car at 90 km/h. `--skyshots A|B|C`
+takes pictures of a jump, an ejection and an explosion.
+
 ## Backpack and fishing
 
 **I** (on foot) opens the backpack: your wallet, your hunting and angling levels, what you carry
@@ -1274,6 +1306,8 @@ scripts/aus_sights.gd   Australia's sights (meshes, names) and its wildlife
 scripts/aus_traffic.gd  Australia's traffic, boats, surfers, birds, planes, signs, Big Things
 scripts/shipping.gd     ships on the planet's sea lanes
 scripts/loading_screen.gd the loading screen
+scripts/skydiver.gd     freefall, the parachute, the ejection seat, tumbling out of a car
+scripts/kaboom.gd       explosions: fireball, smoke, debris, shock ring, the boom
 scripts/mesh_tiler.gd   cuts the huge merged meshes into tiles, so less is drawn
 scripts/airliners.gd    747s on the airways round the planet, and the jumbo model they share
 scripts/airport_traffic.gd the jumbos landing at and taking off from Småland Airport

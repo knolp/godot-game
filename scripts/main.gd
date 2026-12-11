@@ -38,6 +38,10 @@ var jumbo: Jumbo
 var air_traffic: AirportTraffic
 var aircraft = null          # the Helicopter or Cessna you are in (same interface), or null
 var flying := false
+var sky: Skydiver                   # you in the air (skydiver.gd): freefall, canopy, the tumble out of a car
+var skydiving := false
+var fx: Node3D                      # explosions (kaboom.gd)
+var _runaways: Array = []           # cars you bailed out of, rolling on without you
 var menu: PauseMenu
 var arch: Archipelago
 var speedboat: Boat
@@ -312,6 +316,14 @@ func _ready() -> void:
 	hud.move_child(rcv_ui, 1)
 	print("foxhunt: ", foxhunt.describe())
 	_setup_snow()
+	fx = Node3D.new()
+	fx.name = "fx"
+	add_child(fx)
+	sky = Skydiver.new()
+	add_child(sky)
+	sky.setup(col)
+	sky.toast.connect(hud.show_toast)
+	for v in [heli, plane, jumbo, jet]: v.exploded.connect(_on_exploded)
 	menu = PauseMenu.new()
 	add_child(menu)
 	menu.map_tex = hud.map.tex
@@ -1062,6 +1074,136 @@ func _dev_args() -> void:
 			_fast_travel(Vector2(City.ave_x(4) - 6, City.st_z(5)))
 			printerr("ausrally home: far %s, driving %s, car at (%.0f, %.1f, %.0f), out cars %d" % [Planet.far, driving == car, car.x, car.y, car.z, _out_cars.size()])
 			get_tree().quit()
+	var sk := args.find("--skyshots")
+	if sk >= 0:
+		# pictures: freefall, the canopy, the ejection, a crash (part A or B)
+		var dir := path.get_base_dir()
+		var snap := func(nm: String) -> void:
+			var im := get_viewport().get_texture().get_image()
+			if im:
+				im.save_png(dir.path_join(nm + ".png"))
+				printerr("saved ", nm)
+		var frames := func(n: int) -> void:
+			for f in n: await get_tree().process_frame
+		var part: String = args[sk + 1]
+		var base := Vector3(City.ave_x(1), 0.0, City.st_z(2) + 300.0)
+		if part == "A":
+			sky.start_freefall(base + Vector3(0, 900, 0), Vector3(0, -50, 8), 0.4)
+			skydiving = true
+			player.pitch = -0.25
+			await frames.call(30)
+			await snap.call("sky_freefall")
+			sky.toggle_view()
+			await frames.call(6)
+			await snap.call("sky_fpv")
+			sky.toggle_view()
+			sky.pull()
+			await frames.call(14)
+			await snap.call("sky_opening")
+			await frames.call(30)
+			player.pitch = 0.1
+			drive_look = 0.6
+			await frames.call(4)
+			await snap.call("sky_canopy")
+		elif part == "B":
+			# the VX-1 at 300 m over the airport, out
+			_enter_air(jet)
+			jet.global_transform = Transform3D(Basis(Vector3.UP, 1.4), Vector3(Airport.C.x - 300.0, 320.0, Airport.C.y + 200.0))
+			jet.on_ground = false; jet.engine = true; jet.spool = 1.0; jet.nozzle = 0.0; jet.nozzle_target = 0.0
+			jet.vel = jet.global_basis.z * 90.0
+			await frames.call(3)
+			_exit_air()
+			drive_look = 2.6
+			player.pitch = 0.25
+			await frames.call(5)
+			await snap.call("sky_eject")
+			await frames.call(12)
+			await snap.call("sky_eject2")
+			skydiving = false
+			sky._finish()
+		if part == "B" or part == "C":
+			# a Cessna into the ground, in front of us
+			var boom_at := Vector3(Airport.C.x + 200.0, 0.0, Airport.C.y + 60.0)
+			boom_at.y = City.ground_y(boom_at.x, boom_at.z)
+			var off := Vector3(-95, 14, -80) if part == "C" else Vector3(-160, 25, -140)
+			free_cam = Transform3D(Basis.looking_at(-off.normalized() + Vector3(0, 0.12, 0), Vector3.UP), boom_at + off)
+			await frames.call(3)
+			_on_exploded(boom_at, 1.0, Color(0.92, 0.92, 0.9))
+			Engine.time_scale = 1.0
+			await frames.call(3)
+			await snap.call("kaboom1")
+			printerr("kaboom age ", (fx.get_child(fx.get_child_count() - 1) as Kaboom).age)
+			await frames.call(9)
+			await snap.call("kaboom2")
+			printerr("kaboom age ", (fx.get_child(fx.get_child_count() - 1) as Kaboom).age)
+			Engine.time_scale = 3.0
+			await frames.call(14)
+			await snap.call("kaboom3")
+			printerr("kaboom age ", (fx.get_child(fx.get_child_count() - 1) as Kaboom).age)
+		get_tree().quit()
+		return
+	if args.has("--skytest"):
+		# 1: a jump from 1500 m with hands off (the AAD has to save it); 2: out of the Cessna in
+		# flight, which flies on and crashes; 3: the VX-1's seat; 4: out of a car at 90 km/h
+		var booms := []
+		for v in [heli, plane, jumbo, jet]: v.exploded.connect(func(p, sz, _tn): booms.append([p, sz]))
+		var run := func(label: String, secs: float) -> void:
+			var last := -1
+			var tt := 0.0
+			while tt < secs and skydiving:
+				await get_tree().process_frame
+				tt += get_process_delta_time()
+				if sky.state != last:
+					printerr("skytest %s %5.1fs: state %d at alt %.0f agl %.0f, v %.1f (down %.1f)" % [label, tt, sky.state, sky.pos.y, sky.agl(), sky.vel.length(), -sky.vel.y])
+					last = sky.state
+			printerr("skytest %s: %s after %.1f s, at %s" % [label, "down and up" if not skydiving else "STILL GOING", tt, Vector3(player.x, player.y, player.z).round()])
+		Engine.time_scale = 4.0
+		var p0 := Vector3(City.ave_x(2) + 60.0, 1500.0, City.st_z(3) + 400.0)
+		sky.start_freefall(p0, Vector3(0, 0, 0), 0.0)
+		skydiving = true
+		await run.call("jump", 120.0)
+		# the Cessna, in the air
+		_enter_air(plane)
+		plane.cockpit.instant_run(); plane.throttle = 0.75; plane.park_brake = false
+		plane.global_position += Vector3(0, 300, 0); plane.on_ground = false
+		plane.vel = plane.global_basis.z * 50.0
+		for f in 10: await get_tree().process_frame
+		_exit_air()
+		printerr("skytest bail: skydiving %s, plane occupied %s" % [skydiving, plane.occupied])
+		await run.call("bail", 120.0)
+		var tw := 0.0
+		while tw < 60.0 and booms.is_empty():
+			await get_tree().process_frame
+			tw += get_process_delta_time()
+		printerr("skytest cessna: %s" % ("KABOOM at %s" % str(booms[0][0].round()) if not booms.is_empty() else "no crash yet, at %s v %.0f" % [plane.global_position.round(), plane.vel.length()]))
+		# the VX-1's seat
+		booms.clear()
+		_enter_air(jet)
+		jet.global_transform = Transform3D(Basis(), jet.global_position + Vector3(0, 400, 0))
+		jet.on_ground = false; jet.engine = true; jet.spool = 1.0; jet.nozzle = 0.0; jet.nozzle_target = 0.0
+		jet.vel = jet.global_basis.z * 120.0
+		for f in 5: await get_tree().process_frame
+		_exit_air()
+		await run.call("eject", 120.0)
+		tw = 0.0
+		while tw < 60.0 and booms.is_empty():
+			await get_tree().process_frame
+			tw += get_process_delta_time()
+		printerr("skytest vx-1: %s" % ("KABOOM at %s" % str(booms[0][0].round()) if not booms.is_empty() else "no crash yet, at %s" % jet.global_position.round()))
+		# out of a car at 90
+		var car := fleet.cars[0] as Vehicle
+		_enter_car(car)
+		car.v = 25.0
+		_exit_car()
+		await run.call("car", 30.0)
+		tw = 0.0
+		while tw < 20.0 and not _runaways.is_empty():
+			await get_tree().process_frame
+			tw += get_process_delta_time()
+		printerr("skytest runaway car: %s, v %.1f" % ["stopped" if _runaways.is_empty() else "still rolling", car.v])
+		Engine.time_scale = 1.0
+		get_tree().quit()
+		return
 	if args.has("--airtest"):
 		var A := air_traffic
 		printerr("airtest: loop %.0f s, %d points, second jumbo %.0f s behind" % [A.period, A.pts.size(), A.planes[1].off])
@@ -1999,7 +2141,14 @@ func _next_time() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _loaded: return
 	if not playing: return
-	var on_foot: bool = driving == null and not flying and not on_ferry
+	var on_foot: bool = driving == null and not flying and not on_ferry and not skydiving
+	if skydiving and event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_SPACE:
+			sky.pull()
+			return
+		if event.physical_keycode == KEY_V:
+			sky.toggle_view()
+			return
 	if note_ui.visible:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_F, KEY_ENTER, KEY_SPACE, KEY_ESCAPE, KEY_KP_ENTER]:
 			note_ui.close()
@@ -2085,7 +2234,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _look(dx: float, dy: float, k: float) -> void:
 	k *= zoom_k
-	if driving or flying:
+	if skydiving:
+		drive_look -= dx * k
+		player.pitch = clampf(player.pitch - dy * k, -1.2, 1.2)
+	elif driving or flying:
 		drive_look = drive_look - dx * k if chase else clampf(drive_look - dx * k, -2.6, 2.6)
 		player.pitch = clampf(player.pitch - dy * k, -1.45, 1.45)
 	else:
@@ -2093,6 +2245,7 @@ func _look(dx: float, dy: float, k: float) -> void:
 
 # ---------- cars ----------
 func _toggle_car() -> void:
+	if skydiving: return
 	if driving:
 		_exit_car()
 		return
@@ -2160,7 +2313,11 @@ func _enter_air(a) -> void:
 	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Boeing 747 SE-LNA \"Linnéa\" · I quick start, V flight deck" if a == jumbo else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat"))))))))
 
 func _exit_air() -> void:
-	if aircraft == null or not aircraft.leave(): return
+	if aircraft == null: return
+	if aircraft in [heli, plane, jumbo, jet] and _airborne(aircraft):
+		_bail_out()
+		return
+	if not aircraft.leave(): return
 	aircraft.set_cockpit(false, cam)
 	var p: Vector3 = aircraft.exit_point()
 	player.x = p.x; player.z = p.z
@@ -2171,6 +2328,87 @@ func _exit_air() -> void:
 	chase = false
 	flying = false
 	aircraft = null
+
+## In the air (or moving fast on the runway's not enough: in the air).
+func _airborne(a) -> bool:
+	if a == heli: return not heli.landed
+	return not a.on_ground
+
+## F in flight: out you go. From the VX-1 that's the ejection seat; from anything else you jump,
+## and it flies on without you (not for long).
+func _bail_out() -> void:
+	var a = aircraft
+	var b: Basis = a.global_basis
+	var v: Vector3 = a.vel
+	var facing := atan2(b.z.x, b.z.z)
+	a.set_cockpit(false, cam)
+	a.occupied = false
+	a.synth.active = false
+	if a == jet:
+		jet.engine = false
+		jet.ejected = true
+		var glass := jet.canopy_mi
+		var seat_p: Vector3 = jet.cockpit.global_transform * Vector3(0, JetCockpit.EYE.y - 0.9, JetCockpit.EYE.z)
+		sky.start_eject(seat_p, v, facing, b.y, glass)
+		if glass: glass.visible = false
+		hud.show_toast("EJECT! EJECT! EJECT!")
+	else:
+		if a == heli:
+			heli.engine = false
+			heli.collective = 0.0
+		elif a == plane:
+			plane.throttle = 0.0
+		elif a == jumbo:
+			jumbo.ap = false
+			jumbo.at = false
+			jumbo.stab = false
+			for k in 4: jumbo.thr[k] = 0.15
+		var off := 6.5 if a == jumbo else 3.0
+		var p: Vector3 = a.global_position + b.y * 0.5 - b.x * off
+		sky.start_freefall(p, v - b.x * 2.5, facing)
+		hud.show_toast("You jumped! Space opens your parachute.")
+	cam.near = 0.1
+	flying = false
+	aircraft = null
+	chase = false
+	skydiving = true
+	drive_look = 0.0
+	player.pitch = 0.0
+
+## You, in the air: the skydiver flies, and when you're down and up again you're back on your feet.
+func _skydive(dt: float) -> void:
+	sky.update(dt, cam, drive_look, player.pitch, player.base_fov)
+	player.x = sky.pos.x; player.y = sky.pos.y; player.z = sky.pos.z
+	if sky.done:
+		skydiving = false
+		sky.done = false
+		player.y = col.floor_y(player.x, player.z, sky.pos.y + 0.5)
+		player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
+		player.yaw = sky.yaw + PI
+		player.pitch = 0.0
+		player.fov = player.base_fov
+		cam.near = 0.15
+		drive_look = 0.0
+		cam.fov = player.base_fov
+
+## The cars you jumped out of roll on, slowing, till they stop.
+func _roll_runaways(dt: float) -> void:
+	var k := 0
+	while k < _runaways.size():
+		var car: Vehicle = _runaways[k]
+		if car == driving:
+			_runaways.remove_at(k)
+			continue
+		fleet.drive(car, dt, 0.0, 0.08, 0.0, false, "N", false)
+		if absf(car.v) < 0.25:
+			car.v = 0.0
+			fleet.place(car)
+			_runaways.remove_at(k)
+			continue
+		k += 1
+
+func _on_exploded(p: Vector3, size: float, tint: Color) -> void:
+	Kaboom.spawn(fx, p, size, tint, cam.global_position)
 
 func _enter_car(car: Vehicle) -> void:
 	driving = car
@@ -2187,7 +2425,18 @@ func _enter_car(car: Vehicle) -> void:
 func _exit_car() -> void:
 	var car := driving
 	if absf(car.v) > 3:
-		hud.show_toast("Slow down first")
+		# out of a moving car: the door, the road, a lot of rolling; the car rolls on without you
+		var p := Vector3(car.x, car.y + 0.7, car.z) - car.right() * 1.4
+		var v := car.forward() * car.v - car.right() * 2.5 + Vector3(0, 2.0, 0)
+		car.cab.lock = false
+		interior.detach()
+		_runaways.append(car)
+		driving = null
+		cam.near = 0.15
+		drive_look = 0.0
+		player.pitch = 0.0
+		sky.start_tumble(p, v, car.yaw)
+		skydiving = true
 		return
 	# step out on the driver's side, or the other side if that is blocked
 	for side in [1.0, -1.0]:
@@ -2290,7 +2539,7 @@ func _planet_keep() -> Array:
 		if c.model: cars.append(c.model)
 		if c.solo: cars.append(c.solo)
 		cars.append_array(c.trailers)
-	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu] + _out + cars
+	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu, sky, fx] + _out + cars
 
 ## The parked road trains, set down on their spots in the chart (until someone drives one away).
 func _seat_trucks() -> void:
@@ -2341,6 +2590,9 @@ func _on_recentered(D: Transform3D) -> void:
 			if "vel" in v: v.vel = D.basis * v.vel
 	cam.global_transform = D * cam.global_transform
 	if free_cam != null: free_cam = D * free_cam
+	if sky: sky.planet_move(D)
+	if fx:
+		for k in fx.get_children(): (k as Node3D).global_transform = D * (k as Node3D).global_transform
 	if Planet.far and not _far_seen:
 		call_deferred("_seat_trucks")      # (once the chart has finished moving)
 	_far_seen = Planet.far
@@ -2779,8 +3031,13 @@ func _process(delta: float) -> void:
 	if playing:
 		if on_ferry:
 			_ride_ferry(dt)
+		elif skydiving:
+			_skydive(dt)
 		elif flying:
-			cam.global_transform = aircraft.camera_transform(chase, drive_look, player.pitch)
+			# burning wreck: the camera stands off and circles it
+			var wrecked: bool = aircraft.get("_wreck_t") != null and aircraft._wreck_t > 0.0
+			if wrecked: drive_look += dt * 0.3
+			cam.global_transform = aircraft.camera_transform(chase or wrecked, drive_look, player.pitch)
 			var hp: Vector3 = aircraft.global_position
 			player.x = hp.x; player.z = hp.z; player.y = hp.y
 			player.yaw = cam.rotation.y if chase else aircraft.heading_yaw() + PI + drive_look
@@ -2793,6 +3050,13 @@ func _process(delta: float) -> void:
 			player.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"),
 					Input.is_action_pressed("run"), space and not _space_prev, cam)
 			_space_prev = space
+			# off something high: that's a freefall now (and you've a parachute)
+			if not player.ground and player.vy < -20.0:
+				sky.start_freefall(Vector3(player.x, player.y, player.z), Vector3(player.vx, player.vy, player.vz), player.yaw + PI)
+				skydiving = true
+				drive_look = 0.0
+				player.pitch = 0.0
+				hud.show_toast("Falling! Space opens your parachute.")
 			fishing.update(dt)
 			# the rifle's wobble and kick move the view itself
 			gear.set_breath(Input.is_action_pressed("run"))
@@ -2804,9 +3068,10 @@ func _process(delta: float) -> void:
 				player.z = Stuga.C.y + Stuga.D * 0.5 + 0.6
 				player.vz = 0.0
 				if _frame % 60 == 0: hud.show_toast("Locked. The sign by the path says it's for sale.")
-		fishing.set_holding(inv.held == "rod" and driving == null and not flying and not on_ferry)
-		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and driving == null and not flying and not on_ferry else "")
-		receiver.set_on(inv.held == "receiver" and driving == null and not flying and not on_ferry)
+		var free_hands := driving == null and not flying and not on_ferry and not skydiving
+		fishing.set_holding(inv.held == "rod" and free_hands)
+		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and free_hands else "")
+		receiver.set_on(inv.held == "receiver" and free_hands)
 		foxhunt.night = {"Night": 1.0, "Dusk": 0.5}.get(tod.current_name(), 0.0)
 		_tk("player")
 		foxhunt.update(dt)
@@ -2837,10 +3102,16 @@ func _process(delta: float) -> void:
 	_tk("time of day")
 	planet.update(dt, Vector3(player.x, player.y, player.z) if free_cam == null else free_cam.origin, cam)
 	_tk("planet")
+	_roll_runaways(dt)
+	# explosions near by shake the view
+	var shk := Kaboom.shake(cam.global_position) if Kaboom.live.size() > 0 else 0.0
+	if shk > 0.01:
+		cam.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shk * 0.35
+		cam.rotate_object_local(Vector3.BACK, randf_range(-1, 1) * shk * 0.02)
 	var zoom_held: bool = playing and gear.mode == "" and not receiver.on and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
 	var zf := player.fov * zoom_k
-	if absf(cam.fov - zf) > 0.04: cam.fov = zf
+	if absf(cam.fov - zf) > 0.04 and not skydiving: cam.fov = zf
 	_update_snow()
 	if _frame % 3 == 0:
 		# speed and height are read off the vehicle's own instruments (speedometer, airspeed,
@@ -2884,10 +3155,14 @@ func _process(delta: float) -> void:
 
 func _update_hint() -> void:
 	var t: String
-	if on_ferry:
+	if skydiving:
+		t = sky.hint()
+	elif on_ferry:
 		t = _ferry_hint()
 	elif flying:
 		t = aircraft.hint()
+		if aircraft in [heli, plane, jumbo, jet] and _airborne(aircraft):
+			t += "  ·  F: " + ("EJECT" if aircraft == jet else "jump (you've a parachute)")
 	elif driving:
 		t = interior.hint()
 	elif heli.near(Vector3(player.x, player.y, player.z)):

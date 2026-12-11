@@ -13,6 +13,8 @@ extends Node3D
 
 signal toast(text: String)
 signal exit_requested
+## A crash at speed: main sets off the explosion here (pos, how big, the paint).
+signal exploded(pos: Vector3, size: float, tint: Color)
 
 const MASS := 14000.0
 const G := 9.8
@@ -25,6 +27,9 @@ var synth: CarSynth
 var cockpit: JetCockpit
 var spawn: Transform3D
 var vel := Vector3.ZERO
+var _wreck_t := 0.0
+var canopy_mi: MeshInstance3D       # the canopy glass (it goes first when you eject)
+var ejected := false                 # burning: back (reset) when it runs out
 var omega := Vector3.ZERO       # body rates: x pitch (negative = nose up), y yaw (positive = left), z roll (positive = right)
 var throttle := 0.0
 var thrust := 0.0
@@ -146,6 +151,8 @@ func setup(collision: CityCollision, at: Transform3D) -> void:
 	reset()
 
 func reset() -> void:
+	if canopy_mi: canopy_mi.visible = true
+	ejected = false
 	global_transform = Planet.to_chart(spawn)
 	vel = Vector3.ZERO
 	omega = Vector3.ZERO
@@ -177,6 +184,7 @@ func _build() -> void:
 	glass.metallic = 0.5
 	var can := _hull(model, [[5.4, y0 + 0.75, 0.05, 0.05], [4.8, y0 + 0.85, 0.42, 0.32], [3.8, y0 + 1.0, 0.55, 0.42], [2.6, y0 + 1.0, 0.52, 0.4], [1.6, y0 + 0.85, 0.35, 0.25], [1.0, y0 + 0.75, 0.05, 0.05]], glass)
 	hide_inside.append(can)
+	canopy_mi = can
 	# intakes either side of the cockpit
 	for sx in [-1.0, 1.0]:
 		_box(model, Vector3(0.7, 1.0, 3.0), Vector3(sx * 1.3, y0 - 0.05, 1.4), skin)
@@ -279,7 +287,7 @@ func leave() -> bool:
 func exit_point() -> Vector3: return _exit
 
 func set_cockpit(on: bool, cam: Camera3D = null) -> void:
-	for e in hide_inside: e.visible = not on
+	for e in hide_inside: e.visible = not on and not (ejected and e == canopy_mi)
 	cockpit.visible = on
 	cockpit.active_view = on
 	if cam: cockpit.cam = cam
@@ -336,6 +344,12 @@ func altitude() -> float: return global_position.y - maxf(City.land_y(global_pos
 
 # ---------- flight ----------
 func fly(dt: float) -> void:
+	if _wreck_t > 0.0:
+		_wreck_t -= dt
+		if _wreck_t <= 0.0:
+			visible = true
+			reset()
+		return
 	_crash_t -= dt
 	_warn_t -= dt
 	var ein := 0.0
@@ -505,6 +519,9 @@ func _animate(dt: float) -> void:
 func _crash(msg: String) -> void:
 	if _crash_t > 0: return
 	_crash_t = 2.0
+	if vel.length() > 30.0 or vel.y < -12.0:
+		_kaboom(msg)
+		return
 	toast.emit(msg + " The VX-1 is back on its pad.")
 	print("  jet crash: ", msg, " at ", global_position, " v ", vel)
 	synth.play("clunk")
@@ -530,3 +547,13 @@ func hint() -> String:
 	if nozzle_target > 0.5:
 		return "HOVER  ·  Space/Shift climb/sink (let go = hold height) · W/S/A/D tilt · Q/E turn · N: nozzle aft for flight"
 	return "FLIGHT  ·  W/S pitch · A/D roll · Q/E rudder · Space/Shift throttle · G gear · N: nozzle down to hover"
+
+## Into the ground (or anything) at speed: no towing this one away in one piece.
+func _kaboom(msg: String) -> void:
+	toast.emit(msg + " KABOOM. " + ("It'll be back on its pad." if occupied else "The VX-1 came down without you."))
+	exploded.emit(global_position, 1.3, Color(0.49, 0.52, 0.55))
+	visible = false
+	_wreck_t = 6.0
+	vel = Vector3.ZERO
+	synth.play("clunk")
+

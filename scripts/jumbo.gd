@@ -18,6 +18,8 @@ extends Node3D
 
 signal toast(text: String)
 signal exit_requested
+## A crash at speed: main sets off the explosion here (pos, how big, the paint).
+signal exploded(pos: Vector3, size: float, tint: Color)
 
 const MASS := 230000.0
 const WING_S := 511.0
@@ -35,6 +37,7 @@ var spawn: Transform3D
 var cockpit: JumboCockpit
 
 var vel := Vector3.ZERO
+var _wreck_t := 0.0                 # burning: back (reset) when it runs out
 var on_ground := true
 var occupied := false
 var thr: Array[float] = [0.0, 0.0, 0.0, 0.0]     # thrust lever positions
@@ -471,6 +474,12 @@ var bot := {}
 var dbg := ""
 
 func fly(dt: float) -> void:
+	if _wreck_t > 0.0:
+		_wreck_t -= dt
+		if _wreck_t <= 0.0:
+			visible = true
+			reset()
+		return
 	var ein := 0.0
 	var ain := 0.0
 	var rin := 0.0
@@ -763,6 +772,9 @@ func _blocked(p: Vector3, b: Basis) -> bool:
 func _crash(msg: String) -> void:
 	if _crash_t > 0: return
 	_crash_t = 2.0
+	if vel.length() > 35.0 or vel.y < -12.0:
+		_kaboom(msg)
+		return
 	toast.emit(msg + " Linnéa has been towed back to her stand.")
 	synth.play("clunk")
 	reset()
@@ -792,3 +804,13 @@ func hint() -> String:
 	if synth.stall: return "STALL! Nose down and add thrust."
 	var ap_s := "A/P %s · %s %03d° · %s %d ft" % ["ON" if ap else "off", lat_mode, int(sel_hdg), vert_mode, int(sel_alt)] if ap else "Z autopilot, H hold heading, J hold altitude, T autothrottle"
 	return ap_s + "  ·  -/= heading, PgUp/PgDn altitude, Home/End speed, Y stab " + ("on" if stab else "off")
+
+## Into the ground (or anything) at speed: no towing this one away in one piece.
+func _kaboom(msg: String) -> void:
+	toast.emit(msg + " KABOOM. " + ("She'll be back on her stand (don't ask how)." if occupied else "Linnéa came down without you."))
+	exploded.emit(global_position, 3.0, Color(0.95, 0.95, 0.93))
+	visible = false
+	_wreck_t = 6.0
+	vel = Vector3.ZERO
+	synth.play("clunk")
+

@@ -7,6 +7,8 @@ extends Node3D
 
 signal toast(text: String)
 signal exit_requested
+## A crash at speed: main sets off the explosion here (pos, how big, the paint).
+signal exploded(pos: Vector3, size: float, tint: Color)
 
 
 var col: CityCollision
@@ -14,6 +16,7 @@ var synth: CarSynth
 var spawn: Transform3D
 
 var vel := Vector3.ZERO
+var _wreck_t := 0.0                 # burning: back (reset) when it runs out
 var yaw := 0.0
 var pitch := 0.0
 var roll := 0.0
@@ -233,6 +236,12 @@ func planet_move(D: Transform3D) -> void:
 	yaw += atan2(-D.basis.x.z, D.basis.x.x)
 
 func fly(dt: float) -> void:
+	if _wreck_t > 0.0:
+		_wreck_t -= dt
+		if _wreck_t <= 0.0:
+			visible = true
+			reset()
+		return
 	var cf := Input.get_axis("back", "forward") if occupied else 0.0
 	var cr := Input.get_axis("left", "right") if occupied else 0.0
 	var ped := 0.0
@@ -291,6 +300,10 @@ func fly(dt: float) -> void:
 	# skids on the ground, roofs included
 	var fl := col.floor_y(np.x, np.z, maxf(pos.y, np.y) + 0.3)
 	if np.y <= fl:
+		if vel.y < -13.0 or (not landed and Vector2(vel.x, vel.z).length() > 30.0):
+			global_position = Vector3(np.x, fl, np.z)
+			_kaboom("The helicopter hit the ground!")
+			return
 		if vel.y < -7.0:
 			toast.emit("Hard landing!")
 			synth.play("clunk")
@@ -346,3 +359,13 @@ func hint() -> String:
 	var vs := vel.y
 	return "Collective %d%% (hover ≈ %d%%)  ·  climb %+.1f m/s  ·  height hold %s (H)  ·  Space/Shift collective, WASD cyclic, Q/E pedals" % [
 		int(collective * 100), int(50.0 / maxf(0.5, global_basis.y.y)), vs, "ON" if hover_hold else "off"]
+
+## Into the ground (or anything) at speed: no towing this one away in one piece.
+func _kaboom(msg: String) -> void:
+	toast.emit(msg + " KABOOM. " + ("It'll be back at the airfield." if occupied else "The helicopter came down without you."))
+	exploded.emit(global_position, 1.0, Color(0.85, 0.2, 0.15))
+	visible = false
+	_wreck_t = 6.0
+	vel = Vector3.ZERO
+	synth.play("clunk")
+

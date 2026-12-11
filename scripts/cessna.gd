@@ -11,6 +11,8 @@ extends Node3D
 
 signal toast(text: String)
 signal exit_requested
+## A crash at speed: main sets off the explosion here (pos, how big, the paint).
+signal exploded(pos: Vector3, size: float, tint: Color)
 
 const MASS := 1000.0
 const WING_S := 16.2
@@ -24,6 +26,7 @@ var spawn: Transform3D
 var cockpit: CessnaCockpit
 
 var vel := Vector3.ZERO
+var _wreck_t := 0.0                 # burning: back (reset) when it runs out
 var on_ground := true
 var occupied := false
 var throttle := 0.0
@@ -291,6 +294,12 @@ func _nose() -> float:
 	return asin(clampf(global_basis.z.y, -1, 1))
 
 func fly(dt: float) -> void:
+	if _wreck_t > 0.0:
+		_wreck_t -= dt
+		if _wreck_t <= 0.0:
+			visible = true
+			reset()
+		return
 	var ein := Input.get_axis("back", "forward") if occupied else 0.0
 	var ain := Input.get_axis("left", "right") if occupied else 0.0
 	var rin := 0.0
@@ -452,6 +461,9 @@ func _blocked(p: Vector3, b: Basis) -> bool:
 func _crash(msg: String) -> void:
 	if _crash_t > 0: return
 	_crash_t = 2.0
+	if vel.length() > 28.0 or vel.y < -12.0:
+		_kaboom(msg)
+		return
 	toast.emit(msg + " The Cessna has been towed back to its spot.")
 	synth.play("clunk")
 	reset()
@@ -480,3 +492,13 @@ func hint() -> String:
 	if on_ground: return "Full throttle (Space), keep it straight (Q/E), pull back (S) gently at 55 kt. ] flaps down, [ up."
 	if synth.stall: return "STALL! Nose down (W) and add power."
 	return "W/S pitch, A/D roll, Q/E rudder, Space/Shift throttle, , . trim, [ ] flaps. Land gently at ~60 kt."
+
+## Into the ground (or anything) at speed: no towing this one away in one piece.
+func _kaboom(msg: String) -> void:
+	toast.emit(msg + " KABOOM. " + ("It'll be towed back to its spot." if occupied else "The Cessna came down without you."))
+	exploded.emit(global_position, 1.0, Color(0.92, 0.92, 0.9))
+	visible = false
+	_wreck_t = 6.0
+	vel = Vector3.ZERO
+	synth.play("clunk")
+
