@@ -129,9 +129,11 @@ static func shape(x: float, z: float, h: float, d: float, n: FastNoiseLite) -> f
 	var sq := p - SISTERS
 	if absf(sq.x) < 1500.0 and sq.y > -900.0 and sq.y < 1300.0:
 		var edge := 40.0 * sin(sq.x / 150.0) + 25.0 * sin(sq.x / 47.0)
-		var valley := smoothstep(edge - 8.0, edge + 8.0, sq.y) * smoothstep(1500.0, 1100.0, absf(sq.x)) * smoothstep(1300.0, 900.0, sq.y)
-		h = maxf(h, 230.0 * smoothstep(-900.0, -500.0, sq.y) * smoothstep(1500.0, 1100.0, absf(sq.x)) + h * 0.3)
-		h -= valley * 170.0
+		var xf := smoothstep(1500.0, 1100.0, absf(sq.x))
+		var below := smoothstep(edge - 8.0, edge + 8.0, sq.y)          # 0 up on the plateau, 1 down in the valley
+		var top := 230.0 * smoothstep(-900.0, -500.0, sq.y) * (1.0 - 0.74 * below)
+		# (the valley opens out into the land beyond, rather than ending in a wall)
+		h = lerpf(h, maxf(h, top + h * 0.3), xf * smoothstep(1300.0, 750.0, sq.y))
 	# the Twelve Apostles: the coast stands up in cliffs
 	var ad := p.distance_to(APOSTLES)
 	if ad < 2600.0 and d > 0.0:

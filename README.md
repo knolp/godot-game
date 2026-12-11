@@ -819,6 +819,17 @@ desert it's about 20% more triangles and no more draw calls. Height, colour and 
 from an outline polygon, with noise, harbours cut in, and towns and airstrips levelled), which the
 ground under your feet also uses.
 
+The highways are a smooth curve through their towns (a spline through the old waypoints, sampled
+every 25 m and kept off the beaches) with long straights and gentle bends, graded like real roads:
+their height is the land along them averaged out over a few hundred metres, kept within 28 m of it
+and smoothed again, so they take the country in long easy grades (10% at the very steepest) and cut
+through the dunes instead of riding over each one. The ground is levelled across the road's bed
+and eases out into cuttings and embankments either side, so the road and the land under it are
+the same surface and nothing pokes through. Where a highway crosses the Great Dividing Range,
+the MacDonnells or the Flinders, the range dips into a pass. Roadhouses stand off to the side of
+their junctions, and no house, shed, mullock heap or resort building is built on a highway.
+`--roadstats` prints each highway's steepest grade, deepest cutting and highest bank, and where.
+
 The Moon and the old space globe are parked for now (moon_land.gd and space.gd are still in the
 tree); the rävjakt story stops at Fyrskär until the Moon comes back.
 
@@ -1300,7 +1311,7 @@ lets a robot driver go from Midtown along the E16 and over Trollvegen into Finla
 `--abducttest` beams up a flock on Gotland and delivers it; `--fishtest` catches a fish at sea, in a lake and through the ice.
 `--rocket [--fly]` puts you in Nordstjärnan; `--rockettest` flies it from the pad to space, across to the Moon and lands it there; `--spacetest` takes the alien craft up, to the Moon, off it and home; `--space` / `--moon` put it there.
 `--rangetest` shoots every plate on Skjutbanan with and without the dial; `--hunttest` stalks and shoots one of each species and field-dresses it; `--scopeshot`, `--rfshot`, `--cabinshot`, `--cabinout`, `--shopshot`, `--boardshot`, `--invshot`, `--zoo`, `--towershot N` and `--towerview N` set up pictures of the hunting life. `--radiotest` sweeps the aerial round every transmitter from rings of points out to 2.6 km and reports what's heard and how far the loudest bearing is from the truth (day and night); `--foxtest` walks the whole rävjakt story in order; `--radioshot`, `--radiomap` and `--foxshot ID` set up pictures.
-`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`, or `ship K SIDE UP name`, `boat K SOUTH UP PITCH name`, `hwcar K SOUTH UP PITCH name` to find a ship, a harbour boat or a highway car, `liner K BACK SIDE UP name` beside an airliner, `auslook K SIDE name` from the ground looking up at one, `stats name` for the triangles, draw calls and frame time of the view before it); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
+`--ausshot LON LAT ALT YAW PITCH` puts a camera over Australia (by real longitude and latitude; yaw 0 looks north) and waits for the land to finish building; `--ausshots FILE` renders a list of them in one run (lines of `lon lat alt yaw pitch name`, or `ship K SIDE UP name`, `boat K SOUTH UP PITCH name`, `hwcar K SOUTH UP PITCH name` to find a ship, a harbour boat or a highway car, `liner K BACK SIDE UP name` beside an airliner, `auslook K SIDE name` from the ground looking up at one, `road RI S UP PITCH name` on highway RI, S metres along, looking down the road, `stats name` for the triangles, draw calls and frame time of the view before it); `--austruck` brings a road train to the camera; `--austravel NAME [--auswalk] [--ausprobe]` fast-travels there; `--ausrally [--keep]` takes the rally car there, drives it into the desert by script and brings it home (`--keep` stays for a picture); `--groundbench` times a ground lookup at home, at sea and on the continent.
 `--jumbo [--fly] [--cockpit]` puts you in the 747 (in the air on autopilot with --fly); `--jumbotest` takes off from 09, flies the autopilot to a heading, a height and a speed, lets go with the stabiliser, flies an approach to 27 and lands. `--airtest` checks the airport traffic's loop and that its two jumbos never meet on the ground, and lists the airliners. `--sighttest` checks the islands rise from the sea, the bays are water and the sights stand where they should. `--austrucktest` drives the road train out of Alice Springs and round a corner, and checks the buildings are solid.
 `--planettest` flies the alien craft all the way round the world and home; `--jetout` takes the VX-1 flat out across the map's edge; `--planetshot RHO_KM PHI ALT YAW PITCH` puts a camera anywhere on the planet; `--islandwalk NAME` lands on an island and walks; `--rocketkeys` checks the rocket lifts off from the real key presses.
 `--rally` puts you in the Ulv R4; `--rallytest` checks the armco keeps clear of the track and laps Skåneringen by robot.

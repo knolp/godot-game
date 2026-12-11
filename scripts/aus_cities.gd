@@ -139,7 +139,9 @@ func grow(spacing: float, cbd_c: Vector2, cbd: float, style: String, keep_out: A
 	var blocked := func(p: Vector2) -> bool:
 		for k in keep_out:
 			if p.distance_to(k[0]) < k[1]: return true
-		return false
+		# off the highway coming through
+		var q := to_cont(p.x, p.y)
+		return ct.road_d(q.x, q.y) < 24.0
 	var segs := []      # [a, b, arterial]
 	for i in range(-m, m + 1):
 		for j in range(-m, m):

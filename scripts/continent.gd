@@ -75,7 +75,27 @@ var towns: Array = []                    # [name, pos (Vector2), radius, kind, g
 var flats: Array = []                    # [centre, half size, rotation, height]: airstrips
 var roads: Array = []                    # [name, PackedVector2Array]
 var harbours: Array = []
-var road_cells := {}                     # Vector2i (1 km) -> [[a, b], ...]
+var road_cells := {}                     # Vector2i (RC m) -> [[road, i], ...] (segment i..i+1)
+var road_h: Array = []                   # per road: the graded height of the road at each point
+const RC := 250.0
+const ROAD_FLAT := 18.0                  # the road's bed is level this far either side of the centre
+const ROAD_REACH := 120.0                # cuttings and embankments reach at most this far
+const ROAD_CUT := 28.0                   # and the road stays within this of the land
+const PASS_W := 2600.0                   # the ranges dip into passes this far either side of a highway
+var pass_cells := {}                     # Vector2i (1 km) -> PackedVector2Array of segment ends (250 m ones)
+
+## 0 on a highway, rising to 1 by PASS_W from it: where the ranges are lowered into passes.
+func _pass(x: float, z: float) -> float:
+	var k := Vector2i(int(floor(x / 1000.0)), int(floor(z / 1000.0)))
+	if not pass_cells.has(k): return 1.0
+	var ends: PackedVector2Array = pass_cells[k]
+	var p := Vector2(x, z)
+	var best := INF
+	var i := 0
+	while i < ends.size():
+		best = minf(best, _seg_d(p, ends[i], ends[i + 1]))
+		i += 2
+	return smoothstep(200.0, PASS_W, best)
 var reefs: Array = []                    # true centre, radius: the Great Barrier Reef's shallows
 var pois: Array = []                     # [name, Vector2 (this frame)]: sights for the radar
 var sights: AusSights
@@ -128,30 +148,57 @@ func setup(p: Transform3D) -> void:
 	for c in TASMANIA: tas_v.append(ll(c[0], c[1]))
 	for h in HARBOURS: harbours.append([ll(h[0][0], h[0][1]), ll(h[1][0], h[1][1]), h[2]])
 	_build_sdf()
+	# the highways: a smooth curve through their towns, sampled every 25 m, kept off the beach; the
+	# ranges they cross are lowered into passes (pass_cells); _grade_roads, once the towns and
+	# airstrips are in, gives them their heights
+	for r in ROADS:
+		var ctrl := []
+		for q in r[1]: ctrl.append(ll(q[0], q[1]))
+		var pts := NorthLand._spline(ctrl, 25.0)
+		for _k in 4:
+			for i in range(1, pts.size() - 1):
+				var d0 := inland(pts[i].x, pts[i].y)
+				if d0 > 160.0: continue
+				var gr := Vector2(inland(pts[i].x + 40.0, pts[i].y) - inland(pts[i].x - 40.0, pts[i].y), inland(pts[i].x, pts[i].y + 40.0) - inland(pts[i].x, pts[i].y - 40.0))
+				if gr.length() > 0.001: pts[i] += gr.normalized() * (160.0 - d0) * 0.8
+			var p2 := pts.duplicate()
+			for i in range(1, pts.size() - 1): p2[i] = (pts[i - 1] + pts[i] * 2.0 + pts[i + 1]) * 0.25
+			pts = p2
+		roads.append([r[0], pts])
+		for i in range(0, pts.size() - 1, 10):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[mini(i + 10, pts.size() - 1)]
+			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE * PASS_W
+			var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE * PASS_W
+			for cx in range(int(floor(lo.x / 1000.0)), int(floor(hi.x / 1000.0)) + 1):
+				for cz in range(int(floor(lo.y / 1000.0)), int(floor(hi.y / 1000.0)) + 1):
+					var k := Vector2i(cx, cz)
+					if not pass_cells.has(k): pass_cells[k] = PackedVector2Array()
+					pass_cells[k].append(a)
+					pass_cells[k].append(b)
 	for t in TOWNS:
 		var p2 := ll(t[1], t[2])
 		towns.append([t[0], p2, t[3], t[4], 0.0])
 	# each town's ground: the land there before it was levelled
 	for t in towns:
 		t[4] = maxf(3.0, _natural(t[1].x, t[1].y) * 0.6 + 2.0)
-	for r in ROADS:
-		var pts := PackedVector2Array()
-		for q in r[1]: pts.append(ll(q[0], q[1]))
-		roads.append([r[0], pts])
-		for i in pts.size() - 1:
-			var a: Vector2 = pts[i]
-			var b: Vector2 = pts[i + 1]
-			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(60, 60)
-			var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(60, 60)
-			for cx in range(int(floor(lo.x / 1000.0)), int(floor(hi.x / 1000.0)) + 1):
-				for cz in range(int(floor(lo.y / 1000.0)), int(floor(hi.y / 1000.0)) + 1):
-					var k := Vector2i(cx, cz)
-					if not road_cells.has(k): road_cells[k] = []
-					road_cells[k].append([a, b])
 	# airstrips (and Ayers Rock's), level
 	for f in [[133.93, 24.45, 0.1], [130.5, 24.75, 0.3], [150.61, 34.33, 0.25], [116.25, 31.95, 1.1], [131.1, 12.55, 0.4]]:
 		var c := ll(f[0], f[1])
 		flats.append([c, Vector2(650.0, 22.0), f[2], maxf(3.0, _natural(c.x, c.y) * 0.6 + 2.0)])
+	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri][1]
+		for i in pts.size() - 1:
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE * (ROAD_REACH + 20.0)
+			var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE * (ROAD_REACH + 20.0)
+			for cx in range(int(floor(lo.x / RC)), int(floor(hi.x / RC)) + 1):
+				for cz in range(int(floor(lo.y / RC)), int(floor(hi.y / RC)) + 1):
+					var k := Vector2i(cx, cz)
+					if not road_cells.has(k): road_cells[k] = []
+					road_cells[k].append([ri, i])
+	_grade_roads()
 	for r in [[144.3, 13.4, 1300.0], [145.9, 15.4, 1500.0], [146.9, 17.3, 1500.0], [148.2, 18.9, 1600.0], [149.8, 20.5, 1600.0], [151.4, 22.1, 1500.0], [152.6, 23.4, 1200.0]]:
 		var q := ll(r[0], r[1])
 		var s := Planet.surface(pose * Vector3(q.x, 0, q.y))
@@ -291,6 +338,7 @@ func _natural(x: float, z: float) -> float:
 	if x > 8000.0 and z < 16500.0:
 		var gd := smoothstep(500.0, 2400.0, d) * (1.0 - smoothstep(5000.0, 9500.0, d)) * smoothstep(8000.0, 11000.0, x)
 		if gd > 0.0:
+			gd *= lerpf(0.12, 1.0, _pass(x, z))
 			var r := 1.0 - absf(n_ridge.get_noise_2d(x, z))
 			h += 420.0 * gd * r * r * (0.55 + 0.45 * hills)
 	# Tasmania's hills
@@ -299,12 +347,14 @@ func _natural(x: float, z: float) -> float:
 	var mz := (23.65 - LAT0) * KM_DEG
 	var mb := smoothstep(1500.0, 700.0, absf(z - mz)) * smoothstep(-3200.0, -1600.0, x) * smoothstep(4200.0, 2600.0, x)
 	if mb > 0.0:
+		mb *= lerpf(0.1, 1.0, _pass(x, z))
 		var s := absf(sin((z - mz + 90.0 * n_det.get_noise_2d(x * 0.5, z * 0.5)) / 520.0 * PI))
 		h += 170.0 * mb * pow(1.0 - s, 2.5) * (0.75 + 0.25 * n_hill.get_noise_2d(x * 6.0, 0.0))
 	# the Flinders Ranges, north of Adelaide
 	var fx := (138.6 - LON0) * KM_DEG
 	var fb := smoothstep(1300.0, 500.0, absf(x - fx)) * smoothstep(5600.0, 6800.0, z) * smoothstep(10300.0, 9000.0, z)
 	if fb > 0.0:
+		fb *= lerpf(0.1, 1.0, _pass(x, z))
 		var s2 := absf(sin((x - fx + 60.0 * n_det.get_noise_2d(x, z)) / 260.0 * PI))
 		h += 210.0 * fb * pow(1.0 - s2, 4.0)
 	# the Kimberley: a high, broken plateau in the north-west
@@ -362,7 +412,115 @@ func _rock(x: float, z: float, h: float) -> float:
 	return h
 
 ## The ground: nature, with the towns and airstrips levelled.
+## The ground: the land, the towns and airstrips levelled, and the highways' cuttings and
+## embankments: level across the road's bed, easing out to the land either side.
 func height(x: float, z: float) -> float:
+	var h := _ground(x, z)
+	var rn := _road_at(x, z)
+	if rn.x > ROAD_REACH: return h
+	var diff := absf(h - rn.y)
+	var w := clampf(12.0 + diff * 2.5, 12.0, ROAD_REACH - ROAD_FLAT)
+	return lerpf(rn.y, h, smoothstep(ROAD_FLAT, ROAD_FLAT + w, rn.x))
+
+## How far from the nearest highway, and the road's height there: Vector2(distance, height).
+func _road_at(x: float, z: float) -> Vector2:
+	var k := Vector2i(int(floor(x / RC)), int(floor(z / RC)))
+	if not road_cells.has(k): return Vector2(INF, 0.0)
+	var cell: Array = road_cells[k]
+	if cell.size() != 3 or not (cell[0] is PackedVector2Array): return Vector2(INF, 0.0)   # (still being built)
+	var ends: PackedVector2Array = cell[0]
+	var hs: PackedFloat32Array = cell[1]
+	var best := INF
+	var bt := 0.0
+	var bi := 0
+	var p := Vector2(x, z)
+	var i := 0
+	var n := ends.size()
+	while i < n:
+		var a := ends[i]
+		var ab := ends[i + 1] - a
+		var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.001), 0.0, 1.0)
+		var d := p.distance_squared_to(a + ab * t)
+		if d < best:
+			best = d
+			bt = t
+			bi = i
+		i += 2
+	return Vector2(sqrt(best), lerpf(hs[bi], hs[bi + 1], bt))
+
+## The highways' heights: the ground along each, smoothed out (two passes of a 600 m running
+## average), so they take hills in long gentle grades and cut through dunes instead of riding over
+## every one.
+func _grade_roads() -> void:
+	road_h.clear()
+	for r in roads:
+		var pts: PackedVector2Array = r[1]
+		var n := pts.size()
+		var h := PackedFloat32Array()
+		h.resize(n)
+		for i in n: h[i] = maxf(_ground(pts[i].x, pts[i].y), 1.2)
+		for _k in 2:
+			var acc := PackedFloat32Array()
+			acc.resize(n + 1)
+			acc[0] = 0.0
+			for i in n: acc[i + 1] = acc[i] + h[i]
+			var h2 := PackedFloat32Array()
+			h2.resize(n)
+			var W := 12
+			for i in n:
+				var lo := maxi(0, i - W)
+				var hi := mini(n - 1, i + W)
+				h2[i] = (acc[hi + 1] - acc[lo]) / (hi - lo + 1)
+			h = h2
+		# no deeper than ROAD_CUT into the land or higher above it (over the ranges it climbs), then
+		# smoothed a little again
+		for i in n:
+			var gd := maxf(_ground(pts[i].x, pts[i].y), 1.2)
+			h[i] = clampf(h[i], gd - ROAD_CUT, gd + ROAD_CUT)
+		for _k in 3:
+			var h3 := h.duplicate()
+			for i in range(2, n - 2): h3[i] = (h[i - 2] + h[i - 1] * 2.0 + h[i] * 2.0 + h[i + 1] * 2.0 + h[i + 2]) / 8.0
+			h = h3
+		# towns: the road comes in level with the town
+		for i in n:
+			for t in towns:
+				var td: float = (t[1] as Vector2).distance_to(pts[i])
+				if td < t[2]: h[i] = lerpf(t[4], h[i], smoothstep(t[2] * 0.5, t[2], td))
+		road_h.append(h)
+	# the cells: each segment's ends and heights, packed, for _road_at
+	for k in road_cells:
+		var ends := PackedVector2Array()
+		var hs := PackedFloat32Array()
+		for e in road_cells[k]:
+			var pts: PackedVector2Array = roads[e[0]][1]
+			var hh: PackedFloat32Array = road_h[e[0]]
+			ends.append(pts[e[1]]); ends.append(pts[e[1] + 1])
+			hs.append(hh[e[1]]); hs.append(hh[e[1] + 1])
+		road_cells[k] = [ends, hs, road_cells[k]]
+	if OS.get_cmdline_user_args().has("--roadstats"):
+		for ri in roads.size():
+			var pts: PackedVector2Array = roads[ri][1]
+			var hh: PackedFloat32Array = road_h[ri]
+			var g := 0.0
+			var cut := 0.0
+			var fill := 0.0
+			var gi := 0
+			var ci := 0
+			var fi := 0
+			for i in pts.size() - 1:
+				var gg := absf(hh[i + 1] - hh[i]) / maxf(pts[i].distance_to(pts[i + 1]), 1.0)
+				if gg > g: g = gg; gi = i
+				var gd := _ground(pts[i].x, pts[i].y)
+				if gd - hh[i] > cut: cut = gd - hh[i]; ci = i
+				if hh[i] - gd > fill: fill = hh[i] - gd; fi = i
+			var lo := func(i: int) -> String: return "%.2f,%.2f" % [pts[i].x / KM_DEG + LON0, pts[i].y / KM_DEG + LAT0]
+			if g > 0.3:
+				for j in range(maxi(gi - 4, 0), mini(gi + 5, pts.size())):
+					printerr("   %d %s ground %.1f natural %.1f road %.1f inland %.0f pass %.2f" % [j, pts[j], _ground(pts[j].x, pts[j].y), _natural(pts[j].x, pts[j].y), hh[j], inland(pts[j].x, pts[j].y), _pass(pts[j].x, pts[j].y)])
+			printerr("roadstats %s: %d points, steepest %.1f%% at %s, deepest cutting %.0f m at %s, highest bank %.0f m at %s" % [roads[ri][0], pts.size(), g * 100.0, lo.call(gi), cut, lo.call(ci), fill, lo.call(fi)])
+
+## The land with the towns and airstrips levelled (everything but the highways).
+func _ground(x: float, z: float) -> float:
 	var h := _natural(x, z)
 	if h < 0.5: return h
 	for t in towns:
@@ -377,11 +535,7 @@ func height(x: float, z: float) -> float:
 
 ## How far (m) from the nearest highway's centre line.
 func road_d(x: float, z: float) -> float:
-	var k := Vector2i(int(floor(x / 1000.0)), int(floor(z / 1000.0)))
-	if not road_cells.has(k): return INF
-	var d := INF
-	for s in road_cells[k]: d = minf(d, _seg_d(Vector2(x, z), s[0], s[1]))
-	return d
+	return _road_at(x, z).x
 
 ## Colour of the ground (sRGB).
 func colour(x: float, z: float, h: float, slope: float) -> Color:
@@ -636,12 +790,11 @@ func place(x: float, z: float) -> Array:
 	var le := ll(137.3, 28.4)
 	if Vector2((x - le.x) / 2700.0, (z - le.y) / 1500.0).length() < 1.3: return ["Kati Thanda–Lake Eyre", state]
 	if p.distance_to(ll(136.6, 25.6)) < 3200.0: return ["The Simpson Desert", state]
-	var rd := road_d(x, z)
-	if rd < 30.0:
-		for r in roads:
-			var pts: PackedVector2Array = r[1]
-			for i in pts.size() - 1:
-				if _seg_d(p, pts[i], pts[i + 1]) < 31.0: return [r[0], state]
+	var ck := Vector2i(int(floor(x / RC)), int(floor(z / RC)))
+	if road_cells.has(ck):
+		for e in road_cells[ck][2]:
+			var pts: PackedVector2Array = roads[e[0]][1]
+			if _seg_d(p, pts[e[1]], pts[e[1] + 1]) < 31.0: return [roads[e[0]][0], state]
 	var d := inland(x, z)
 	if d < 0.0: return ["The Coral Sea" if x > 9000.0 and z < 6000.0 else ("The Great Australian Bight" if z > 6000.0 and x < 6000.0 else "Open ocean"), "off Australia"]
 	if absf(z - (23.65 - LAT0) * KM_DEG) < 1500.0 and x > -3200.0 and x < 4200.0: return ["The MacDonnell Ranges", state]
@@ -1126,8 +1279,15 @@ func _mesh(parent: Node3D, g: GeoBuilder, vis := 0.0) -> void:
 	if vis > 0.0: mi.visibility_range_end = vis
 	parent.add_child(mi)
 
+var _town_c := Vector2.ZERO       # the town being built's centre
+
+## Whether (x, z) of the town being built is clear of the highways by r metres.
+func _clear(x: float, z: float, r: float) -> bool:
+	return road_d(_town_c.x + x, _town_c.y + z) > r
+
 func _build_places() -> void:
 	for t in towns:
+		_town_c = t[1]
 		var n := _site(t[0], t[1])
 		var g := GeoBuilder.new()
 		var gf := func(x: float, z: float) -> float: return site_ground(n.transform, x, z)
@@ -1175,46 +1335,58 @@ func _build_places() -> void:
 ## The highways: an asphalt ribbon with red dirt shoulders and a broken white line, laid on the
 ## ground every 15 m.
 func _build_roads() -> void:
-	for r in roads:
-		var pts: PackedVector2Array = r[1]
-		var g := GeoBuilder.new()
-		var asphalt := _c(0x34312e)
-		var shoulder := _c(0x8a5a3a)
-		var white := _c(0xe8e6dc)
-		for i in pts.size() - 1:
-			var a: Vector2 = pts[i]
-			var b: Vector2 = pts[i + 1]
-			var len := a.distance_to(b)
-			var dir := (b - a) / len
-			var side := Vector2(-dir.y, dir.x)
-			var steps := int(len / 15.0) + 1
-			for s in steps:
-				var p0 := a + dir * (len * s / steps)
-				var p1 := a + dir * (len * (s + 1) / steps)
-				for band in [[-6.0, -3.6, shoulder, 0.18], [-3.6, 3.6, asphalt, 0.25], [3.6, 6.0, shoulder, 0.18]]:
+	var asphalt := _c(0x34312e)
+	var shoulder := _c(0x8a5a3a)
+	var white := _c(0xe8e6dc)
+	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri][1]
+		var hh: PackedFloat32Array = road_h[ri]
+		var n := pts.size()
+		# the road in pieces of about 2 km, each its own mesh (so each is culled on its own)
+		var i0 := 0
+		while i0 < n - 1:
+			var i1 := mini(i0 + 80, n - 1)
+			var g := GeoBuilder.new()
+			var sides := []
+			for i in range(i0, i1 + 1):
+				var d := (pts[mini(i + 1, n - 1)] - pts[maxi(i - 1, 0)]).normalized()
+				sides.append(Vector2(-d.y, d.x))
+			for i in range(i0, i1):
+				var a: Vector2 = pts[i]
+				var b: Vector2 = pts[i + 1]
+				var sa: Vector2 = sides[i - i0]
+				var sb: Vector2 = sides[i + 1 - i0]
+				for band in [[-6.5, -3.6, shoulder, 0.26], [-3.6, 3.6, asphalt, 0.32], [3.6, 6.5, shoulder, 0.26]]:
 					var w0: float = band[0]
 					var w1: float = band[1]
 					var lift: float = band[3]
-					var v := [p0 + side * w0, p1 + side * w0, p1 + side * w1, p0 + side * w1]
-					var v3 := []
-					for q in v: v3.append(_lay(q.x, q.y, height(q.x, q.y) + lift))
-					g.quad(v3[0], v3[1], v3[2], v3[3], Vector3.UP, 0, 0, 1, 1, band[2])
-				if s % 2 == 0:
-					var m0 := p0 + dir * 2.0
-					var m1 := p0 + dir * 9.0
-					var w := [m0 - side * 0.12, m1 - side * 0.12, m1 + side * 0.12, m0 + side * 0.12]
-					var w3 := []
-					for q in w: w3.append(_lay(q.x, q.y, height(q.x, q.y) + 0.3))
-					g.quad(w3[0], w3[1], w3[2], w3[3], Vector3.UP, 0, 0, 1, 1, white)
-		var mi := MeshInstance3D.new()
-		mi.mesh = g.to_mesh()
-		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
-		m.roughness = 0.9
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mi.material_override = m
-		mi.visibility_range_end = 12000.0
-		add_child(mi)
+					var p00 := a + sa * w0
+					var p01 := b + sb * w0
+					var p11 := b + sb * w1
+					var p10 := a + sa * w1
+					g.quad(_lay(p00.x, p00.y, hh[i] + lift), _lay(p01.x, p01.y, hh[i + 1] + lift), _lay(p11.x, p11.y, hh[i + 1] + lift), _lay(p10.x, p10.y, hh[i] + lift), Vector3.UP, 0, 0, 1, 1, band[2])
+				# the broken centre line: 9 m dashes every 25 m
+				var m0 := a.lerp(b, 0.1)
+				var m1 := a.lerp(b, 0.46)
+				var mh0 := lerpf(hh[i], hh[i + 1], 0.1) + 0.36
+				var mh1 := lerpf(hh[i], hh[i + 1], 0.46) + 0.36
+				g.quad(_lay(m0.x - sa.x * 0.12, m0.y - sa.y * 0.12, mh0), _lay(m1.x - sa.x * 0.12, m1.y - sa.y * 0.12, mh1), _lay(m1.x + sa.x * 0.12, m1.y + sa.y * 0.12, mh1), _lay(m0.x + sa.x * 0.12, m0.y + sa.y * 0.12, mh0), Vector3.UP, 0, 0, 1, 1, white)
+			var mi := MeshInstance3D.new()
+			mi.mesh = g.to_mesh()
+			mi.material_override = _road_mat()
+			mi.visibility_range_end = 12000.0
+			add_child(mi)
+			i0 = i1
+
+var _rmat: StandardMaterial3D
+
+func _road_mat() -> StandardMaterial3D:
+	if _rmat: return _rmat
+	_rmat = StandardMaterial3D.new()
+	_rmat.vertex_color_use_as_albedo = true
+	_rmat.roughness = 0.9
+	_rmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _rmat
 
 # ---------- Sydney ----------
 func _sydney(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
@@ -1499,6 +1671,7 @@ func _alice(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 		var x := -420.0 + (i % 10) * 85.0 + R.next() * 20.0
 		var z := -260.0 + (i / 10) * 95.0 + R.next() * 20.0
 		if absf(x - 40.0 * sin((z + 700.0) / 35.0 * 0.3)) < 60.0: continue
+		if not _clear(x, z, 34.0): continue
 		var gy: float = gf.call(x, z)
 		_veranda(g, x, z, gy, 7.0 + R.next() * 8.0, 6.0 + R.next() * 5.0, [_c(0xe8dcc0), _c(0xd0b890), _c(0xc8a078)][i % 3], [_c(0x9aa0a4), _c(0x7a8a6a), _c(0xa84a30)][int(R.next() * 3)])
 	# Anzac Hill's flag, the roadhouse, the sign
@@ -1533,15 +1706,20 @@ func _coober(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 		var gy: float = gf.call(x, z)
 		var hh := 3.0 + R.next() * 5.0
 		var w := hh * 1.3
-		g.pyramid(x, z, w, gy - 0.5, hh, _c(0xd8c8b0) if R.next() < 0.6 else _c(0xc89a70))
+		var col := _c(0xd8c8b0) if R.next() < 0.6 else _c(0xc89a70)
+		if not _clear(x, z, w + 14.0): continue
+		g.pyramid(x, z, w, gy - 0.5, hh, col)
 	# a few buildings above ground, the rest dug in: doors in the low hill
 	for i in 14:
 		var x := -150.0 + R.next() * 300.0
 		var z := -100.0 + R.next() * 200.0
-		_veranda(g, x, z, gf.call(x, z), 6.0 + R.next() * 4.0, 5.0, _c(0xd8b890), _c(0x9aa0a4))
+		var hw := 6.0 + R.next() * 4.0
+		if not _clear(x, z, hw + 18.0): continue
+		_veranda(g, x, z, gf.call(x, z), hw, 5.0, _c(0xd8b890), _c(0x9aa0a4))
 	for i in 10:
 		var x := -300.0 + i * 60.0
 		var z := 260.0
+		if not _clear(x, z, 16.0): continue
 		var gy: float = gf.call(x, z)
 		g.box(x - 1.0, gy, z - 0.2, x + 1.0, gy + 2.2, z + 0.2, _c(0x5a4030))
 		g.box(x - 4.0, gy - 1.0, z - 6.0, x + 4.0, gy + 3.0, z + 0.0, _c(0xc89a70))
@@ -1553,6 +1731,7 @@ func _yulara(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 		var a := i * TAU / 12.0
 		var x := cos(a) * 120.0
 		var z := sin(a) * 80.0
+		if not _clear(x, z, 26.0): continue
 		var gy: float = gf.call(x, z)
 		g.box(x - 16, gy - 1, z - 8, x + 16, gy + 5, z + 8, _c(0xc8a07a))
 		_reg(x - 16, z - 8, x + 16, z + 8, 7.0)
@@ -1560,27 +1739,46 @@ func _yulara(n: Node3D, g: GeoBuilder, gf: Callable) -> void:
 	_roadsign(g, gf, Vector3(0.0, 0, 220.0), "ULURU-KATA TJUTA", n)
 
 func _roadhouse(n: Node3D, g: GeoBuilder, gf: Callable, name: String) -> void:
-	var gy: float = gf.call(0, 0)
-	_veranda(g, 0.0, 0.0, gy, 12.0, 8.0, _c(0xe0d0b0), _c(0xa84a30))
+	# the town's spot is where the highways meet, so the roadhouse stands off to the side: of a ring
+	# of places round the junction, the one furthest from any road
+	var c := Vector2.ZERO
+	for t in towns:
+		if t[0] == name: c = t[1]
+	var foot := [Vector2(0, 0), Vector2(-14, -10), Vector2(14, 10), Vector2(0, 30), Vector2(0, -70), Vector2(42, 14), Vector2(-20, 40)]
+	var o := Vector2.ZERO
+	var best := -1.0
+	for k in 24:
+		var cand := Vector2(cos(k * TAU / 24.0), sin(k * TAU / 24.0)) * (70.0 + 20.0 * (k % 2))
+		var clear := INF
+		for f in foot: clear = minf(clear, road_d(c.x + cand.x + f.x, c.y + cand.y + f.y))
+		if clear > best:
+			best = clear
+			o = cand
+	var gy: float = gf.call(o.x, o.y)
+	_veranda(g, o.x, o.y, gy, 12.0, 8.0, _c(0xe0d0b0), _c(0xa84a30))
 	# the fuel canopy and its pumps, a road train parked out the back
-	g.box(-10.0, gy + 4.6, 18.0, 10.0, gy + 5.2, 30.0, _c(0xf0e8d8))
+	g.box(o.x - 10.0, gy + 4.6, o.y + 18.0, o.x + 10.0, gy + 5.2, o.y + 30.0, _c(0xf0e8d8))
+	_reg(o.x - 10.0, o.y + 18.0, o.x + 10.0, o.y + 30.0, 5.2)
 	for sx in [-8.0, 8.0]:
-		g.box(sx - 0.2, gy, 23.8, sx + 0.2, gy + 4.6, 24.2, _c(0x8a8a8a))
-		g.box(sx - 0.5, gy, 25.5, sx + 0.5, gy + 1.6, 26.5, _c(0xd02020))
+		g.box(o.x + sx - 0.2, gy, o.y + 23.8, o.x + sx + 0.2, gy + 4.6, o.y + 24.2, _c(0x8a8a8a))
+		g.box(o.x + sx - 0.5, gy, o.y + 25.5, o.x + sx + 0.5, gy + 1.6, o.y + 26.5, _c(0xd02020))
 	for k in 3:
-		var z := -40.0 - k * 15.0
-		var gy2: float = gf.call(0, z)
-		g.box(-1.3, gy2 + 1.0, z - 6.5, 1.3, gy2 + 4.0, z + 6.5, _c(0xd8d0c0) if k > 0 else _c(0xb02a20))
+		var z := o.y - 40.0 - k * 15.0
+		var gy2: float = gf.call(o.x, z)
+		g.box(o.x - 1.3, gy2 + 1.0, z - 6.5, o.x + 1.3, gy2 + 4.0, z + 6.5, _c(0xd8d0c0) if k > 0 else _c(0xb02a20))
 		for w in [-4.5, 0.0, 4.5]:
-			g.box(-1.4, gy2, z + w - 0.5, 1.4, gy2 + 1.0, z + w + 0.5, _c(0x202020))
+			g.box(o.x - 1.4, gy2, z + w - 0.5, o.x + 1.4, gy2 + 1.0, z + w + 0.5, _c(0x202020))
+	_reg(o.x - 1.5, o.y - 77.0, o.x + 1.5, o.y - 33.0, 4.0)
 	# a windmill: the outback's water pump
-	var wy: float = gf.call(40.0, 10.0)
-	g.box(39.8, wy, 9.8, 40.2, wy + 10.0, 10.2, _c(0x9a9a9a))
+	var wx := o.x + 40.0
+	var wz := o.y + 10.0
+	var wy: float = gf.call(wx, wz)
+	g.box(wx - 0.2, wy, wz - 0.2, wx + 0.2, wy + 10.0, wz + 0.2, _c(0x9a9a9a))
 	for k in 8:
 		var a := k * TAU / 8.0
-		g.box(40.0 + cos(a) * 1.6 - 0.15, wy + 10.0 + sin(a) * 1.6 - 0.15, 9.6, 40.0 + cos(a) * 1.6 + 0.15, wy + 10.0 + sin(a) * 1.6 + 0.15, 9.7, _c(0xbcbcbc))
-	g.box(38.0, wy, 14.0, 42.0, wy + 2.0, 18.0, _c(0x6a6a6a))
-	_roadsign(g, gf, Vector3(-20.0, 0, 40.0), name.to_upper() + " ROADHOUSE", n)
+		g.box(wx + cos(a) * 1.6 - 0.15, wy + 10.0 + sin(a) * 1.6 - 0.15, wz - 0.4, wx + cos(a) * 1.6 + 0.15, wy + 10.0 + sin(a) * 1.6 + 0.15, wz - 0.3, _c(0xbcbcbc))
+	g.box(wx - 2.0, wy, wz + 4.0, wx + 2.0, wy + 2.0, wz + 8.0, _c(0x6a6a6a))
+	_roadsign(g, gf, Vector3(o.x - 20.0, 0, o.y + 40.0), name.to_upper() + " ROADHOUSE", n)
 
 # ---------- life: road trains on the highways, mobs of kangaroos ----------
 var trucks: Array = []        # {node, road, s, dir, v}
@@ -1593,7 +1791,11 @@ func _along(r: int, s: float) -> Array:
 	var cum: PackedFloat32Array = road_len[r]
 	s = clampf(s, 0.0, cum[cum.size() - 1])
 	var i := 0
-	while i < cum.size() - 2 and cum[i + 1] < s: i += 1
+	var hi := cum.size() - 1
+	while hi - i > 1:
+		var mid := (i + hi) / 2
+		if cum[mid] <= s: i = mid
+		else: hi = mid
 	var a := pts[i]
 	var b := pts[i + 1]
 	var t := (s - cum[i]) / maxf(cum[i + 1] - cum[i], 0.001)

@@ -1633,7 +1633,7 @@ func _dev_args() -> void:
 		hud.visible = false
 		for line in FileAccess.get_file_as_string(args[ak + 1]).split("\n", false):
 			var w := line.split(" ", false)
-			if (w.size() < 5 and not (line.begins_with("stats") or line.begins_with("auslook"))) or line.begins_with("#"): continue
+			if (w.size() < 5 and not (line.begins_with("stats") or line.begins_with("auslook") or line.begins_with("road"))) or line.begins_with("#"): continue
 			var ctn: Continent = planet.islands.continent
 			if w[0] == "stats":
 				var vp := get_viewport().get_viewport_rid()
@@ -1645,6 +1645,19 @@ func _dev_args() -> void:
 					RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
 					RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME),
 					(Time.get_ticks_usec() - t0) / 10000.0])
+				continue
+			if w[0] == "road":
+				# on highway ri, s metres along, UP above it, looking along it
+				var ra: Array = ctn._along(int(w[1]), float(w[2]))
+				var rp: Vector2 = ra[0]
+				var rd: Vector2 = ra[1]
+				_aus_cam(rp.x / Continent.KM_DEG + Continent.LON0, rp.y / Continent.KM_DEG + Continent.LAT0, float(w[3]), atan2(-rd.x, -rd.y), float(w[4]))
+				await _aus_settle()
+				for f in 3: await get_tree().process_frame
+				var im5 := get_viewport().get_texture().get_image()
+				if im5:
+					im5.save_png(path.get_base_dir().path_join(w[w.size() - 1] + ".png"))
+					printerr("saved ", w[w.size() - 1])
 				continue
 			if w[0] == "auslook":
 				# from the ground in Australia, off to the side of an airliner's track, looking up at it
