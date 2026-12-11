@@ -209,6 +209,7 @@ func _build_meshes(root: Node3D) -> void:
 			# the plain boxes stand in for every car of the block beyond the model range
 			if mi < 0 and model_mesh[0] != null:
 				City.vis_begin(node, MODEL_R)
+				City.vis(node, 1400.0)       # (and gone where a car's a speck)
 			elif part == "model":
 				City.vis(node, MODEL_R)
 			for j in idx.size():

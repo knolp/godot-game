@@ -1165,6 +1165,21 @@ How it works:
 
 The world is big now, so the far away is cheaper than the near:
 
+- **A loading screen** shows what's being built while the world goes up (about 20 s), with the
+  3D view switched off behind it so none of that time is spent drawing.
+- **Big meshes in tiles**: a few things are built as one huge merged mesh (Midtown's facades, all
+  of Fyrisstad's houses, Småland, the roads, Australia's cities). Once the world's up they're cut
+  into 200 m tiles, a few milliseconds a frame (mesh_tiler.gd), so what's behind you or past the
+  sun's shadow range isn't drawn. In Ekeby that took the shadow pass from about 2 million
+  triangles to 0.6 million.
+- **Tree shadows**: the detailed trees near you cast no shadows themselves; the few-card versions
+  cast them for them (a fifth of the triangles, Flora.shadow). The detailed trees come in 125 m
+  tiles, so they drop out right where each tree switches to its distant version.
+- Cockpit knobs, switches, needles and labels cast no shadows (hundreds of tiny draws, each repeated
+  in every shadow cascade); the car's live mirror is redrawn every third frame; parked cars and
+  Midtown's street furniture vanish where they'd be specks; car engine sounds that aren't playing
+  don't compute silence.
+
 - Land comes in 500 m tiles with a coarse version beyond about 950 m.
 - Trees are the full card tree within 170 m and a few cards out to 1.3 km (cars: model within
   320 m, then a box); grass only within about 60 m; flowers, fruit and reeds
@@ -1176,7 +1191,9 @@ The world is big now, so the far away is cheaper than the near:
 - On integrated graphics the lighter renderers help a lot: run with
   `godot --path . --rendering-method mobile` or `--rendering-method gl_compatibility`.
 - `--stats` (with `--shot`) prints triangles and draw calls for a view; `--tricount` lists where
-  the triangles in the world are.
+  the triangles in the world are; `--perfmap` lists what this view draws and what casts shadows,
+  by where it comes from; `--cpuprof` times main's frame by part and every other node's
+  `_process`; `--loadshot FILE` takes a picture of the loading screen.
 - **Settings → Show FPS counter** puts frames a second, the average frame time and the worst frame
   of the last half second under the minimap.
 
@@ -1256,6 +1273,8 @@ scripts/aus_land.gd     Australia's landforms: islands, bays, the sights' shapes
 scripts/aus_sights.gd   Australia's sights (meshes, names) and its wildlife
 scripts/aus_traffic.gd  Australia's traffic, boats, surfers, birds, planes, signs, Big Things
 scripts/shipping.gd     ships on the planet's sea lanes
+scripts/loading_screen.gd the loading screen
+scripts/mesh_tiler.gd   cuts the huge merged meshes into tiles, so less is drawn
 scripts/airliners.gd    747s on the airways round the planet, and the jumbo model they share
 scripts/airport_traffic.gd the jumbos landing at and taking off from Småland Airport
 scripts/road_train.gd   the drivable road train's models (its trailers follow in car_fleet.gd)

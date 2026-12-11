@@ -9,6 +9,8 @@ config/name="Midtown on Foot"
 config/description="Walk and drive a procedurally generated Midtown street grid."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Forward Plus")
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.0706, 0.0824, 0.106, 1)
 
 [display]
 

@@ -55,6 +55,7 @@ var head_spots: Array = []
 var ext_lamps := {}
 var mirror_vp: SubViewport
 var mirror_cam: Camera3D
+var _mirror_n := 0
 var mirror_face: MeshInstance3D
 var mirror_live_mat: StandardMaterial3D
 var mirror_dull_mat: StandardMaterial3D
@@ -794,7 +795,7 @@ func _build_mirror() -> void:
 	mirror_cam = Camera3D.new()
 	mirror_cam.fov = 26
 	mirror_cam.near = 0.3
-	mirror_cam.far = 900
+	mirror_cam.far = 500
 	mirror_vp.add_child(mirror_cam)
 	var mp := _node(cab, Vector3(0, 1.28, -0.47), Vector3(0.08, -0.18, 0))
 	_box(mp, Vector3(0.012, 0.06, 0.012), Vector3(0, 0.05, -0.01), M.pad)
@@ -1157,7 +1158,7 @@ func set_cockpit(on: bool, cam: Camera3D) -> void:
 	cockpit = on
 	cab.visible = on
 	car.hidden = on
-	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on and mirror_on else SubViewport.UPDATE_DISABLED
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED     # (drawn every third frame, in update)
 	if not on: _set_hover({})
 	cam.near = 0.03 if on else 0.15
 
@@ -1166,7 +1167,7 @@ func set_cockpit(on: bool, cam: Camera3D) -> void:
 func set_mirror(on: bool) -> void:
 	mirror_on = on
 	if mirror_face: mirror_face.material_override = mirror_live_mat if on else mirror_dull_mat
-	if mirror_vp: mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on and cockpit and visible else SubViewport.UPDATE_DISABLED
+	if mirror_vp: mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func eye_transform(pitch: float, look: float) -> Transform3D:
 	var xf := car.cab_xform()
@@ -1373,6 +1374,10 @@ func update(dt: float, cam: Camera3D) -> void:
 		if c != hover: _set_hover(c)
 		var mxf := global_transform * Transform3D(cab.basis, Vector3.ZERO)
 		mirror_cam.global_transform = Transform3D(mxf.basis * Basis(Vector3.UP, PI), mxf * Vector3(0, 1.28, -0.4))
+		# the mirror's view: drawing the world again costs a whole second frame (shadows and all),
+		# so it's redrawn every third frame (20 a second at 60), which the eye doesn't notice
+		_mirror_n += 1
+		if mirror_on and visible and _mirror_n % 3 == 0: mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	# sound
 	synth.running = run
 	synth.cranking = s.crank > 0

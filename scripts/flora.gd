@@ -26,6 +26,7 @@ const VARIANTS := 3
 
 static var leaf_mat: ShaderMaterial
 static var leaf_far_mat: ShaderMaterial
+static var leaf_shadow_mat: ShaderMaterial
 static var bark_mat: ShaderMaterial
 ## Where the detailed trees give way to the few-card ones (metres from the camera, per tree).
 const LOD_DIST := 170.0
@@ -63,6 +64,9 @@ static func materials() -> void:
 		bark_mat.set_shader_parameter("bark", load(BARK))
 	leaf_far_mat = leaf_mat.duplicate()
 	leaf_far_mat.set_shader_parameter("lod", 1)
+	leaf_shadow_mat = leaf_mat.duplicate()
+	leaf_shadow_mat.set_shader_parameter("lod", 2)
+	leaf_shadow_mat.set_shader_parameter("wind", 0.0)
 	for m in [leaf_mat, leaf_far_mat, bark_mat]: m.set_shader_parameter("lod_dist", LOD_DIST)
 
 ## The detailed tree, variant 0..VARIANTS-1.
@@ -76,6 +80,21 @@ static func far(kind: String) -> ArrayMesh:
 	var key := kind + "#far"
 	if not _cache.has(key): _cache[key] = _build(kind, 0, true)
 	return _cache[key]
+
+## The shadow stand-in: the distant tree's leaf cards alone, never switched off by distance. The
+## trees near you cast their shadows with this (a fifth of the triangles of the detailed tree, and
+## drawn once into the shadow map instead of the detailed tree being drawn there).
+static func shadow(kind: String) -> ArrayMesh:
+	var key := kind + "#shadow"
+	if _cache.has(key): return _cache[key]
+	var f := far(kind)
+	var m := ArrayMesh.new()
+	for si in f.get_surface_count():
+		if f.surface_get_material(si) != leaf_far_mat: continue
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, f.surface_get_arrays(si))
+		m.surface_set_material(m.get_surface_count() - 1, leaf_shadow_mat)
+	_cache[key] = m
+	return m
 
 ## A tuft of grass: three crossed cards of atlas cell `cell`, w wide and h tall, normals up.
 static func tuft(cell: int, w: float, h: float) -> ArrayMesh:

@@ -1010,6 +1010,8 @@ func _up(x: float, z: float) -> Vector3:
 	var s := Planet.surface(pose * Vector3(x, 0.0, z))
 	return (pose_i.basis * (s[1] as Vector3)).normalized()
 
+var _far_dt := 0.0
+
 func _process(dt: float) -> void:
 	_t += dt
 	if Planet.me == null: return
@@ -1031,6 +1033,12 @@ func _process(dt: float) -> void:
 		_mutex.lock()
 		_done = done.slice(k) + _done
 		_mutex.unlock()
+	# from far off (at home, say) the continent's below the horizon: look after it now and then
+	var far_off := Vector2(lc.x, lc.z).length() > 45000.0
+	_far_dt += dt
+	if far_off and Engine.get_process_frames() % 30 != 0: return
+	dt = _far_dt
+	_far_dt = 0.0
 	_choose(Vector2(lc.x, lc.z), maxf(0.0, lc.y))
 	_animate(dt, Vector2(lc.x, lc.z))
 	if sights: sights.animate(dt, Vector2(lc.x, lc.z))

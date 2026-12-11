@@ -78,10 +78,11 @@ func _process(_dt: float) -> void:
 	var n := pb.get_frames_available()
 	if n <= 0: return
 	var buf := PackedVector2Array()
-	buf.resize(n)
-	for i in n:
-		var v := _sample() if active else 0.0
-		buf[i] = Vector2(v, v)
+	buf.resize(n)          # (silence, unless it's this one making the noise)
+	if active:
+		for i in n:
+			var v := _sample()
+			buf[i] = Vector2(v, v)
 	pb.push_buffer(buf)
 
 func _sample() -> float:

@@ -476,6 +476,7 @@ func _multi(mesh: Mesh, mat: Material, count: int, colors := false) -> MultiMesh
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = mat
+	City.vis(mi, 900.0)      # water tanks, signals: street detail, not skyline
 	root.add_child(mi)
 	return mm
 

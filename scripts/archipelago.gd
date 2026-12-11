@@ -59,7 +59,7 @@ var foliage_far: ArrayMesh
 var rock_mat: ShaderMaterial
 var tree_mat: StandardMaterial3D
 const TREE_NEAR := 300.0     # full crowns this close, single blobs beyond
-const TREE_FAR := 1300.0
+const TREE_FAR := 1000.0
 const MODEL_NEAR := 240.0    # the detailed (Quaternius) trees this close, the old blobs beyond
 const FLORA_ON := true       # the painted card trees (Flora) instead of the Quaternius models
 var flora_near := {}         # "kind#variant" -> [[xform, tint]] for the chunk being planted
@@ -998,11 +998,22 @@ func _plant() -> void:
 	_mm(foliage, crown_list)
 	# (each tree picks near or far itself in the shader; the ranges here only drop whole chunks,
 	# so they reach a chunk's half-diagonal past the switch)
+	# The detailed trees go in quarter tiles (so they drop out sooner past the switch), and cast no
+	# shadows: the few-card trees cast them for them (Flora.shadow), out to past the shadows' reach.
 	for key in flora_near:
 		var kv: PackedStringArray = key.split("#")
-		_mm_one(Flora.mesh(kv[0], int(kv[1])), flora_near[key], 0.0, Flora.LOD_DIST + 200.0, false)
+		var cells := {}
+		for e in flora_near[key]:
+			var o: Vector3 = (e[0] as Transform3D).origin
+			var ck := Vector2i(int(floor(o.x / NEAR_CELL)), int(floor(o.z / NEAR_CELL)))
+			if not cells.has(ck): cells[ck] = []
+			cells[ck].append(e)
+		for ck in cells:
+			_mm_one(Flora.mesh(kv[0], int(kv[1])), cells[ck], 0.0, Flora.LOD_DIST + NEAR_CELL * 0.75, false, true)
 	for kind in flora_far:
 		_mm_one(Flora.far(kind), flora_far[kind], 0.0, TREE_FAR + 200.0, false, true)
+		if Flora.shadow(kind).get_surface_count() > 0:
+			_mm_one(Flora.shadow(kind), flora_far[kind], 0.0, SHADOW_REACH, false, false, true)
 	for path in model_lists:
 		var near := 420.0 if path.contains("Rock") or path.contains("Bush") else MODEL_NEAR
 		_mm_one(ModelLib.flat(path), model_lists[path], 0.0, near)
@@ -1094,7 +1105,10 @@ func _flora_add(kind: String, p: Vector3, h: float, yaw: float, tint: Color, sin
 	if not flora_far.has(kind): flora_far[kind] = []
 	flora_far[kind].append([xf, tint])
 
-func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true, no_shadow := false) -> void:
+const NEAR_CELL := 125.0      # the detailed trees' tiles
+const SHADOW_REACH := 450.0   # the trees' shadow stand-ins (the sun's shadows reach 260 m; a tile's half-diagonal more)
+
+func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true, no_shadow := false, shadow_only := false) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -1107,6 +1121,7 @@ func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true, no
 	mi.multimesh = mm
 	if override: mi.material_override = tree_mat
 	if no_shadow: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if shadow_only: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	City.vis(mi, r1)
 	if r0 > 0.0:
 		City.vis_begin(mi, r0)

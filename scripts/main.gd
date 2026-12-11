@@ -56,8 +56,44 @@ var _space_prev := false
 var _frame := 0
 var _dev_auto := false
 
+var _loaded := false               # (the world's built: until then _process and input wait)
+var _loading: LoadingScreen
+var tiler: MeshTiler
+
+## Small things under n (smaller than size m across) stop casting shadows.
+func _thin_shadows(n: Node, size: float) -> void:
+	var stack: Array = [n]
+	var k := 0
+	while not stack.is_empty():
+		var q: Node = stack.pop_back()
+		stack.append_array(q.get_children())
+		if q is GeometryInstance3D and not (q is Label3D):
+			var g := q as GeometryInstance3D
+			if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and g.get_aabb().size.length() < size:
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				k += 1
+		elif q is Label3D:
+			(q as Label3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## A frame of the loading screen between the steps of building the world.
+func _load_step(text: String, frac: float) -> void:
+	if _loading == null: return
+	_loading.step(text, frac)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var la := OS.get_cmdline_user_args().find("--loadshot")
+	if la >= 0 and frac > 0.5 and not has_meta("loadshot"):
+		# (dev: a picture of the loading screen)
+		set_meta("loadshot", true)
+		var im := get_viewport().get_texture().get_image()
+		if im: im.save_png(OS.get_cmdline_user_args()[la + 1])
+
 func _ready() -> void:
 	_register_input()
+	_loading = LoadingScreen.new()
+	add_child(_loading)
+	get_viewport().disable_3d = true      # (nothing to see behind the loading screen yet)
+	await _load_step("Laying out Midtown's streets", 0.01)
 	var t0 := Time.get_ticks_msec()
 	city = CityBuilder.new(self, col)
 	city.build()
@@ -74,9 +110,11 @@ func _ready() -> void:
 		return World.height(x, z))
 	City.rail = rail
 	north.water_mat = city.water_mat
+	await _load_step("Raising the north: Pohjola, its fells and lakes", 0.06)
 	north.build()
 	City.north = north
 	city.parked.append_array(north.parked)
+	await _load_step("Scattering the archipelago", 0.22)
 	arch = Archipelago.new(self, col)
 	arch.build()
 	City.arch = arch
@@ -84,16 +122,19 @@ func _ready() -> void:
 	city.parked.append_array(arch.parked)
 	norway.A = arch
 	norway.water_mat = city.water_mat
+	await _load_step("Carving Norway's fjords", 0.29)
 	norway.build()
 	City.norway = norway
 	city.parked.append_array(norway.parked)
 	north.pumps.append_array(norway.pumps)
 	south.A = arch
 	south.water_mat = city.water_mat
+	await _load_step("Planting Småland's forests and Skåne's fields", 0.55)
 	south.build()
 	City.south = south
 	city.parked.append_array(south.parked)
 	north.pumps.append_array(south.pumps)
+	await _load_step("Laying the railway, parking the cars", 0.8)
 	rail.build(self, col)
 	landmarks = Landmarks.new()
 	landmarks.build(self, col)
@@ -236,6 +277,7 @@ func _ready() -> void:
 	people = People.new()
 	add_child(people)
 	people.setup()
+	await _load_step("Drawing the map", 0.84)
 	var t1 := Time.get_ticks_msec()
 	var map_img := _world_map_image()
 	hud.map.tex = ImageTexture.create_from_image(map_img)
@@ -280,6 +322,7 @@ func _ready() -> void:
 	menu.resumed.connect(func(): hud.visible = true)
 	# the planet: the ocean all the way round, the islands, the sky as you climb; the map is
 	# collected as one piece the first time you leave it
+	await _load_step("Rounding off the planet: the ocean, Australia, the airways", 0.87)
 	planet = Planet.new()
 	add_child(planet)
 	planet.setup(env, env.sky.sky_material, tod, city.water_mat)
@@ -296,6 +339,20 @@ func _ready() -> void:
 			tk.set_meta("spot", spot)
 			_out_cars.append(tk)
 	_apply_settings(menu.settings)
+	# the cockpits' knobs, switches, labels and needles cast no shadows: hundreds of little things,
+	# each drawn again into every shadow cascade, for shadows nobody would see
+	for v in [heli, plane, jumbo, jet, alien, rocket]:
+		if v.get("cockpit") is Node: _thin_shadows(v.cockpit, 0.35)
+	_thin_shadows(interior, 0.35)
+	# the few huge merged meshes, cut into tiles in the background so less is drawn (mesh_tiler.gd)
+	tiler = MeshTiler.new()
+	add_child(tiler)
+	if OS.get_cmdline_user_args().has("--shot"): tiler.budget = 100000000
+	tiler.start(self)
+	_loaded = true
+	get_viewport().disable_3d = false
+	_loading.finish()
+	_loading = null
 	print("Midtown built in %d ms: %d boxes, %d trees, %d cars" % [Time.get_ticks_msec() - t0, col.boxes.size() / 6, city.trees.size(), fleet.cars.size()])
 	_dev_args()
 
@@ -1727,6 +1784,107 @@ func _dev_args() -> void:
 				printerr("saved ", w[w.size() - 1])
 		get_tree().quit()
 		return
+	if args.has("--cpuprof"):
+		# the CPU's share of a frame here (scripts, physics), averaged over 200 frames
+		for cf in 60: await get_tree().process_frame
+		var cp_p := 0.0
+		var cp_ph := 0.0
+		var cp_worst := 0.0
+		_prof_on = true
+		_pt = {}
+		for cf in 200:
+			await get_tree().process_frame
+			var a1 := Performance.get_monitor(Performance.TIME_PROCESS)
+			cp_p += a1
+			cp_ph += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
+			cp_worst = maxf(cp_worst, a1)
+		# every other node's _process, timed by calling it 20 times, by script
+		var by := {}
+		var stk: Array = [get_tree().root]
+		while not stk.is_empty():
+			var nd: Node = stk.pop_back()
+			stk.append_array(nd.get_children())
+			if nd == self or not nd.is_processing() or not nd.has_method("_process") or nd.get_script() == null: continue
+			var t1 := Time.get_ticks_usec()
+			for rr in 20: nd._process(0.016)
+			var sp: String = (nd.get_script() as Script).resource_path.get_file()
+			if not by.has(sp): by[sp] = [0, 0]
+			by[sp][0] += Time.get_ticks_usec() - t1
+			by[sp][1] += 1
+		var bk := by.keys()
+		bk.sort_custom(func(a, b): return by[a][0] > by[b][0])
+		for k in bk.slice(0, 15): printerr("cpuprof   node %-22s %.2f ms (%d nodes)" % [k, by[k][0] / 20000.0, by[k][1]])
+		var pk := _pt.keys()
+		pk.sort_custom(func(a, b): return _pt[a] > _pt[b])
+		for k in pk: printerr("cpuprof   main %-18s %.2f ms" % [k, _pt[k] / 200000.0])
+		printerr("cpuprof: process %.2f ms (worst %.2f), physics %.2f ms per frame, %d nodes, %d objects" % [cp_p / 200.0 * 1000.0, cp_worst * 1000.0, cp_ph / 200.0 * 1000.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT)])
+	if args.has("--perfmap"):
+		# what this view draws, by where it comes from: everything visible, in range and in the
+		# frustum, its triangles and draw calls (a surface each), and what casts shadows near by
+		for pm_f in 6: await get_tree().process_frame
+		var pm_cp := cam.global_position
+		var shadow_d := 0.0
+		var sun_l := $Sun as DirectionalLight3D
+		if sun_l and sun_l.shadow_enabled: shadow_d = sun_l.directional_shadow_max_distance
+		var tri_cache := {}
+		var pm_tally := {}
+		var pm_stack: Array = [get_tree().root]
+		var pm_tot := [0, 0, 0, 0]
+		while not pm_stack.is_empty():
+			var pm_n: Node = pm_stack.pop_back()
+			if pm_n is Node3D and not (pm_n as Node3D).visible: continue
+			if pm_n is CanvasItem or pm_n is SubViewport: continue
+			pm_stack.append_array(pm_n.get_children())
+			if not (pm_n is GeometryInstance3D): continue
+			var gq := pm_n as GeometryInstance3D
+			var pm_mesh: Mesh = null
+			var pm_count := 1
+			if gq is MeshInstance3D: pm_mesh = (gq as MeshInstance3D).mesh
+			elif gq is MultiMeshInstance3D and (gq as MultiMeshInstance3D).multimesh:
+				pm_mesh = (gq as MultiMeshInstance3D).multimesh.mesh
+				pm_count = (gq as MultiMeshInstance3D).multimesh.visible_instance_count
+				if pm_count < 0: pm_count = (gq as MultiMeshInstance3D).multimesh.instance_count
+			if pm_mesh == null: continue
+			var pm_ab := gq.global_transform * gq.get_aabb()
+			var pm_d := pm_ab.get_center().distance_to(pm_cp)
+			if gq.visibility_range_end > 0.0 and pm_d > gq.visibility_range_end + gq.visibility_range_end_margin: continue
+			if pm_d < gq.visibility_range_begin: continue
+			if pm_d - pm_ab.size.length() * 0.5 > cam.far: continue
+			var pm_seen := false
+			if pm_ab.has_point(pm_cp): pm_seen = true
+			else:
+				for pm_ci in 8:
+					if cam.is_position_in_frustum(pm_ab.get_endpoint(pm_ci)): pm_seen = true; break
+				if not pm_seen and cam.is_position_in_frustum(pm_ab.get_center()): pm_seen = true
+			var pm_shad := gq.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and pm_d - pm_ab.size.length() * 0.5 < shadow_d
+			if not pm_seen and not pm_shad: continue
+			if not tri_cache.has(pm_mesh):
+				var pm_t := 0
+				for pm_si in pm_mesh.get_surface_count():
+					if pm_mesh is ArrayMesh:
+						var il: int = (pm_mesh as ArrayMesh).surface_get_array_index_len(pm_si)
+						pm_t += (il if il > 0 else (pm_mesh as ArrayMesh).surface_get_array_len(pm_si)) / 3
+					else:
+						var pm_arr: Array = pm_mesh.surface_get_arrays(pm_si)
+						pm_t += (pm_arr[Mesh.ARRAY_INDEX].size() if pm_arr[Mesh.ARRAY_INDEX] else pm_arr[Mesh.ARRAY_VERTEX].size()) / 3
+				tri_cache[pm_mesh] = [pm_t, pm_mesh.get_surface_count()]
+			var pm_tc: Array = tri_cache[pm_mesh]
+			var pm_top: Node = pm_n
+			while pm_top.get_parent() != null and pm_top.get_parent() != self and pm_top.get_parent() != get_tree().root and pm_top.get_parent() != planet: pm_top = pm_top.get_parent()
+			var pm_key := "%s %s" % [pm_top.name, pm_n.get_class()]
+			if args.has("--perfdetail") and pm_tc[0] * pm_count > 20000:
+				printerr("perfbig %s %s: %d x %d tris, vis %.0f, shadow %s, d %.0f, aabb %s, mesh %s" % [pm_top.name, pm_n.name, pm_count, pm_tc[0], gq.visibility_range_end, pm_shad, pm_d, pm_ab.size.round(), pm_mesh.resource_name if pm_mesh.resource_name != "" else str(pm_tc)])
+			if not pm_tally.has(pm_key): pm_tally[pm_key] = [0, 0, 0, 0]
+			var pm_e: Array = pm_tally[pm_key]
+			if pm_seen:
+				pm_e[0] += pm_tc[0] * pm_count; pm_e[1] += pm_tc[1]; pm_tot[0] += pm_tc[0] * pm_count; pm_tot[1] += pm_tc[1]
+			if pm_shad:
+				pm_e[2] += pm_tc[0] * pm_count; pm_e[3] += pm_tc[1]; pm_tot[2] += pm_tc[0] * pm_count; pm_tot[3] += pm_tc[1]
+		var pm_keys := pm_tally.keys()
+		pm_keys.sort_custom(func(a, b): return pm_tally[a][0] + pm_tally[a][2] > pm_tally[b][0] + pm_tally[b][2])
+		printerr("perfmap: in view %d triangles, %d draws; shadow casters %d triangles, %d draws (x cascades)" % pm_tot)
+		for pm_k in pm_keys.slice(0, 30):
+			printerr("perfmap %-46s view %8d tris %5d draws | shadow %8d tris %5d draws" % [pm_k, pm_tally[pm_k][0], pm_tally[pm_k][1], pm_tally[pm_k][2], pm_tally[pm_k][3]])
 	if args.has("--stats"):
 		var vp := get_viewport().get_viewport_rid()
 		var t0 := Time.get_ticks_usec()
@@ -1839,6 +1997,7 @@ func _next_time() -> void:
 
 # ---------- input ----------
 func _unhandled_input(event: InputEvent) -> void:
+	if not _loaded: return
 	if not playing: return
 	var on_foot: bool = driving == null and not flying and not on_ferry
 	if note_ui.visible:
@@ -2568,28 +2727,47 @@ func _world_map_image() -> Image:
 	print("  map key ", key)
 	return img
 
+## A rough profile of main's frame (--cpuprof): microseconds spent since the last mark, by name.
+var _prof_on := false
+var _pt := {}
+var _pt0 := 0
+
+func _tk(nm: String) -> void:
+	if not _prof_on: return
+	var t := Time.get_ticks_usec()
+	_pt[nm] = _pt.get(nm, 0) + t - _pt0
+	_pt0 = t
+
 func _process(delta: float) -> void:
+	if not _loaded: return
+	if _prof_on: _pt0 = Time.get_ticks_usec()
 	if free_cam != null: call_deferred("_apply_free_cam")
 	var home := not Planet.far          # out at sea the map sleeps (planet.gd)
 	if home and grass and settings.get("effects", true): grass.update(cam.global_position)
+	_tk("grass")
 	if home: Flora.set_view(cam.global_position)
 	if home and people: people.update(delta, cam.global_position)
+	_tk("people")
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1
 	for v in [heli, plane, jumbo, jet, alien, rocket]:
 		if _runs(v): v.fly(dt)
+	_tk("aircraft")
 	if home:
 		speedboat.fly(dt)
 		ferry.fly(dt)
 		for sled in sleds: sled.fly(dt)
 		train.fly(dt)
+		_tk("boats, train")
 		landmarks.animate(dt, tod.night)
 		rail.animate(dt, train.points())
 		arch.animate(dt)
 		norway.animate(dt, clock)
 		south.animate(dt, clock)
+		_tk("regions animate")
 		herds.update(dt, alien, cam.global_position)
+		_tk("herds")
 	# the mountain air is clearer: thin the haze while the camera is over Norway
 	var cp := cam.global_position
 	var fog_t := 0.3 if norway.contains(cp.x, cp.z) else (0.55 if south.contains(cp.x, cp.z) else 1.0)
@@ -2609,6 +2787,7 @@ func _process(delta: float) -> void:
 			player.fov = player.base_fov + 2
 		elif driving:
 			_drive(dt)
+			_tk("drive")
 		else:
 			var space := Input.is_action_pressed("jump")
 			player.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"),
@@ -2629,6 +2808,7 @@ func _process(delta: float) -> void:
 		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and driving == null and not flying and not on_ferry else "")
 		receiver.set_on(inv.held == "receiver" and driving == null and not flying and not on_ferry)
 		foxhunt.night = {"Night": 1.0, "Dusk": 0.5}.get(tod.current_name(), 0.0)
+		_tk("player")
 		foxhunt.update(dt)
 		receiver.update(dt)
 		if not inv.marks.has("radio_intro"):
@@ -2645,14 +2825,18 @@ func _process(delta: float) -> void:
 			wildlife.elevated = driving == null and not flying and Jakttorn.up(Vector3(player.x, player.y, player.z))
 			wildlife.update(dt, Vector3(player.x, player.y, player.z) if driving == null and not flying else cam.global_position, noise, player.speed(), player.crouch)
 			Jaktbod.animate(dt)
+		_tk("wildlife")
 		Wind.tick(dt)
 	else:
 		player.yaw -= dt * 0.035
 		cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
 		cam.rotation = Vector3(player.pitch, player.yaw, 0)
 	if home: _update_signals(clock)
+	_tk("signals")
 	tod.step(dt)
+	_tk("time of day")
 	planet.update(dt, Vector3(player.x, player.y, player.z) if free_cam == null else free_cam.origin, cam)
+	_tk("planet")
 	var zoom_held: bool = playing and gear.mode == "" and not receiver.on and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
 	var zf := player.fov * zoom_k
@@ -2696,6 +2880,7 @@ func _process(delta: float) -> void:
 			hud.map.radar = rd
 		hud.update_signs(player.x, player.z, player.yaw, extra)
 		_update_hint()
+	_tk("hud")
 
 func _update_hint() -> void:
 	var t: String
