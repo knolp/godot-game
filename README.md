@@ -31,8 +31,9 @@ The city is generated at startup from a fixed seed, so it is the same every run.
 | Mouse | Look (click to capture, Esc to release) |
 | Shift | Run |
 | Space | Jump, or handbrake in a car |
-| F | Get in or out of the nearest car |
-| V | Chase or cockpit camera |
+| F | Get in or out of the nearest car (or out of anything, anywhere: see below) |
+| V | Chase or cockpit camera; on foot, third person (you can see yourself; mouse wheel for nearer/further) |
+| Q (on foot) | Web-swing: hold to swing, let go to fly, Q again in the air for the next line |
 | Right mouse / Ctrl | Zoom |
 | T (or the button) | Dusk → Night → Day |
 | Tab | World map |
@@ -466,8 +467,13 @@ your best.
 
 ## Out in the air: parachutes, the ejection seat, and crashes
 
-**F in flight gets you out**, of the helicopter, the Cessna, Linnéa or the VX-1, and you've a
-parachute on (skydiver.gd). So you do if you walk off something high.
+**F gets you out of anything, anywhere.** In flight, out of the helicopter, the Cessna, Linnéa, the
+VX-1, the Area FemtioEtt craft or the rocket, and you've a parachute on (skydiver.gd); so you do if
+you walk off something high. Out of the rocket up in space, the escape capsule brings you home and
+drops you 2.6 km over Midtown. Out of a boat away from a jetty, you go over the side and swim
+(Shift to swim faster; climb out at the shore); out of a moving train, snowmobile or boat near land,
+you jump and tumble. The craft at Area FemtioEtt comes down far faster now with Shift: the higher
+you are the faster it sinks (from 8 km to the ground in about 20 s), easing off near the ground.
 
 - **Freefall**: belly to earth at about 190 km/h, the wind roaring and the speed streaking past.
   W dives head-down (up to 290 km/h), S arches back and slows you, A/D turn, the mouse looks round,
@@ -491,6 +497,35 @@ parachute on (skydiver.gd). So you do if you walk off something high.
   under a smoke column and a scorched patch left behind. The boom reaches you at the speed of sound
   and shakes the camera if you're close. Flying it in yourself, the camera stands off and circles
   the wreck for a few seconds before it's towed back. Gentle crashes are still just towed back.
+
+## Third person and web-swinging
+
+**V on foot** stands the camera back over your shoulder and you can see yourself (avatar.gd): a
+figure in a hoodie, jeans and white trainers who walks, runs (arms pumping, knees up), crouches,
+jumps, swims and hangs off a web line, all animated from how you're moving. The camera pulls in
+in front of walls; the mouse wheel sets how far back it sits. Taking out the rifle, the rod or the
+receiver, or zooming, puts you back behind your own eyes.
+
+**Q on foot: web-swinging** (web.gd), in the spirit of the old PS2 Spider-Man. Hold Q and a line
+shoots up and ahead to the highest building face it can reach (ahead, or up to the side walls of
+the street); out in the open it hooks the sky, as it always did in those games. You swing on it as
+a pendulum, reeled in to at most 30 m: W pumps the swing, A/D steer. Let go at the bottom of the arc
+and you're flung on (Space lets go with a jump), Q again in the air for the next line. Chain them
+and you're doing 150 km/h between the towers; walls bounce you off, roofs and streets catch you, no
+falling damage for a web-slinger. The camera goes to third person while you swing.
+
+`--webtest [shots]` swings down 9th Avenue and lands; `--alientest` holds Shift in the craft at
+8 km, bails out of it, and goes over the side of a moving speedboat.
+
+## Traffic on the Nordic roads
+
+The roads out of town (Pohjola and Åbo, Norway, Småland and Skåne, Fyrisstad's streets) have traffic
+now (nordic_traffic.gd): estates with roof rails, hatchbacks, SUVs, vans with a firm's stripe, the
+odd camper, timber lorries with their logs, red regional buses. They keep right, follow the road's
+rises and falls, hold their distance from the car ahead, and have their lights on in broad daylight
+(as the law says up here). Stand (or park) in their lane and they stop for you. Only the cars near
+you are posed each frame. `--nordictest N` checks their height against the ground and takes a look
+at one.
 
 `--skytest` jumps from 1500 m hands off (the AAD has to save it), bails out of the Cessna (which
 crashes), ejects from the VX-1 (which crashes) and jumps out of a car at 90 km/h. `--skyshots A|B|C`

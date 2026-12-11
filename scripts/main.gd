@@ -26,6 +26,7 @@ var interior: CarInterior
 var north: NorthLand
 var norway: NorwayLand
 var south: SouthLand
+var nordic: NordicTraffic           # cars on the roads out of town (nordic_traffic.gd)
 var sleds: Array = []
 var rail: Railway
 var train: Train
@@ -40,6 +41,12 @@ var aircraft = null          # the Helicopter or Cessna you are in (same interfa
 var flying := false
 var sky: Skydiver                   # you in the air (skydiver.gd): freefall, canopy, the tumble out of a car
 var skydiving := false
+var avatar: Avatar                  # you, seen from outside (V on foot)
+var third := false                  # third-person on foot
+var web: WebSlinger                 # Q on foot: web-swinging
+var _q_prev := false
+var _dev_q := -1                    # (tests: hold Q down without a keyboard)
+var _orbit := 3.8                   # how far back the third-person camera sits (the wheel sets it)
 var fx: Node3D                      # explosions (kaboom.gd)
 var _runaways: Array = []           # cars you bailed out of, rolling on without you
 var menu: PauseMenu
@@ -140,6 +147,10 @@ func _ready() -> void:
 	north.pumps.append_array(south.pumps)
 	await _load_step("Laying the railway, parking the cars", 0.8)
 	rail.build(self, col)
+	nordic = NordicTraffic.new()
+	add_child(nordic)
+	for rr in [north.roads, norway.roads, south.roads]: nordic.add_roads(rr)
+	nordic.build()
 	landmarks = Landmarks.new()
 	landmarks.build(self, col)
 	fleet = CarFleet.new(self, col, city.parked, city.R)
@@ -323,7 +334,13 @@ func _ready() -> void:
 	add_child(sky)
 	sky.setup(col)
 	sky.toast.connect(hud.show_toast)
-	for v in [heli, plane, jumbo, jet]: v.exploded.connect(_on_exploded)
+	avatar = Avatar.new()
+	avatar.visible = false
+	add_child(avatar)
+	web = WebSlinger.new()
+	add_child(web)
+	web.setup(col)
+	for v in [heli, plane, jumbo, jet, rocket]: v.exploded.connect(_on_exploded)
 	menu = PauseMenu.new()
 	add_child(menu)
 	menu.map_tex = hud.map.tex
@@ -1140,6 +1157,140 @@ func _dev_args() -> void:
 			await frames.call(14)
 			await snap.call("kaboom3")
 			printerr("kaboom age ", (fx.get_child(fx.get_child_count() - 1) as Kaboom).age)
+		get_tree().quit()
+		return
+	if args.has("--alientest"):
+		_enter_air(alien)
+		alien.powered = true; alien.charge = 1.0; alien.landing = false; alien.on_ground = false
+		alien.global_position += Vector3(0, 8000, 0)
+		alien.bot = {"u": -1.0}
+		for f in 6:
+			var y0: float = alien.global_position.y
+			var ts := 0.0
+			while ts < 3.0:
+				await get_tree().process_frame
+				ts += get_process_delta_time()
+			printerr("alientest: y %.0f -> %.0f in %.1f s, vel.y %.1f, far %s" % [y0, alien.global_position.y, ts, alien.vel.y, Planet.far])
+		alien.bot = {}
+		_exit_air()
+		printerr("alientest bail: skydiving %s, alien occupied %s, flying %s" % [skydiving, alien.occupied, flying])
+		await get_tree().process_frame
+		sky.state = Skydiver.OFF
+		skydiving = false
+		# the speedboat, out on open water at speed: F gets you over the side
+		_enter_air(speedboat)
+		speedboat.global_position = Vector3(City.ave_x(1), City.WATER_Y, City.st_z(2) + 900.0)
+		var cnt := 0
+		while City.land_y(speedboat.global_position.x, speedboat.global_position.z) > City.WATER_Y - 3.0 and cnt < 60:
+			speedboat.global_position.z += 50.0; cnt += 1
+		speedboat.v = 14.0
+		speedboat.throttle = 0.7
+		await get_tree().process_frame
+		printerr("boattest before: v %.1f land_y %.1f at %s" % [speedboat.v, City.land_y(speedboat.global_position.x, speedboat.global_position.z), speedboat.global_position.round()])
+		_exit_air()
+		for f in 10: await get_tree().process_frame
+		printerr("boattest: flying %s, skydiving %s, swimming %s, player y %.1f" % [flying, skydiving, player.swimming, player.y])
+		get_tree().quit()
+		return
+	var nt := args.find("--nordictest")
+	if nt >= 0:
+		# where the Nordic cars ride compared with the ground under them; then a look along a road
+		var n_errs := []
+		var n_worst := 0.0
+		for k in range(0, nordic.cars.size(), 3):
+			var n_c: Dictionary = nordic.cars[k]
+			var n_r: Dictionary = nordic.roads[n_c.road]
+			var n_i := nordic._seek(n_r.cum, n_c.s, 0)
+			var n_at := nordic._at(n_r, n_c.s, n_i)
+			var n_p2: Vector2 = n_at[0]
+			var n_gy := col.floor_y(n_p2.x, n_p2.y, float(n_at[2]) + 2.0)
+			var n_e: float = float(n_at[2]) - n_gy
+			n_errs.append(n_e)
+			n_worst = maxf(n_worst, absf(n_e))
+		n_errs.sort()
+		printerr("nordictest: %d cars, %d roads; height above floor: median %.2f, 5%% %.2f, 95%% %.2f, n_worst %.1f" % [nordic.cars.size(), nordic.roads.size(), n_errs[n_errs.size() / 2], n_errs[n_errs.size() / 20], n_errs[n_errs.size() * 19 / 20], n_worst])
+		var n_pick: int = int(args[nt + 1]) if nt + 1 < args.size() and args[nt + 1].is_valid_int() else 0
+		var n_c0: Dictionary = nordic.cars[n_pick]
+		var n_r0: Dictionary = nordic.roads[n_c0.road]
+		var n_at0 := nordic._at(n_r0, n_c0.s, nordic._seek(n_r0.cum, n_c0.s, 0))
+		var n_q0: Vector2 = n_at0[0]
+		var n_d0: Vector2 = n_at0[1]
+		var n_side := Vector2(-n_d0.y, n_d0.x)
+		var n_stand: Vector2 = n_q0 - n_d0 * 30.0 * n_c0.dir + n_side * 9.0
+		player.x = n_stand.x; player.z = n_stand.y; player.y = col.floor_y(n_stand.x, n_stand.y, float(n_at0[2]) + 3.0)
+		player.yaw = atan2(-n_d0.x * float(n_c0.dir), -n_d0.y * float(n_c0.dir)) + 0.35
+		player.pitch = -0.08
+		for f in 40: await get_tree().process_frame
+		# look at the nearest car that's a good distance off
+		var n_best: Node3D = null
+		var n_bd := 1e9
+		for n_cc in nordic.cars:
+			var n_nd: Node3D = n_cc.node
+			if not n_nd.visible: continue
+			var n_dd := n_nd.global_position.distance_to(Vector3(player.x, player.y, player.z))
+			if n_dd > 14.0 and n_dd < n_bd: n_bd = n_dd; n_best = n_nd
+		if n_best:
+			# stand at the verge ahead of it, and look back at it coming
+			var n_fw := n_best.global_basis.z
+			var n_rt := n_best.global_basis.x
+			var n_sp := n_best.global_position + n_fw * 16.0 - n_rt * 6.5
+			player.x = n_sp.x; player.z = n_sp.z; player.y = col.floor_y(n_sp.x, n_sp.z, n_best.global_position.y + 3.0)
+			var n_rel := n_best.global_position - Vector3(player.x, player.y + 1.7, player.z)
+			player.yaw = atan2(-n_rel.x, -n_rel.z)
+			player.pitch = atan2(n_rel.y, Vector2(n_rel.x, n_rel.z).length())
+			printerr("nordictest: looking at a car %.0f m off" % n_bd)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		printerr("nordictest: %d near you, at %s" % [nordic.near_count, Vector3(player.x, player.y, player.z).round()])
+		var n_im := get_viewport().get_texture().get_image()
+		if n_im: n_im.save_png(path)
+		get_tree().quit()
+		return
+	var wt := args.find("--webtest")
+	if wt >= 0:
+		# Q held in Midtown: lines, swings, flying, landing; and pictures in third person
+		var dir2 := path.get_base_dir()
+		var wsnap := func(nm: String) -> void:
+			if not (wt + 1 < args.size() and args[wt + 1] == "shots"): return
+			var im := get_viewport().get_texture().get_image()
+			if wt + 1 < args.size() and args[wt + 1] == "shots" and im:
+				im.save_png(dir2.path_join(nm + ".png"))
+				printerr("saved ", nm)
+		var wwait := func(sec: float) -> void:
+			var t0 := 0.0
+			while t0 < sec:
+				await get_tree().process_frame
+				t0 += get_process_delta_time()
+		player.x = City.ave_x(2) + 6.0; player.z = City.st_z(3) + 1.0; player.y = City.CURB
+		player.yaw = PI * 0.5; player.pitch = 0.05
+		third = true
+		await wwait.call(2.5)
+		await wsnap.call("third_idle")
+		Input.action_press("forward")
+		Input.action_press("run")
+		await wwait.call(0.9)
+		await wsnap.call("third_run")
+		Input.action_release("run")
+		player.pitch = 0.25
+		_dev_q = 1
+		var hi := 0.0
+		for k in 8:
+			await wwait.call(0.5)
+			hi = maxf(hi, player.y)
+			printerr("webtest %.1fs: state %d y %.1f v %.1f anchor %s lines %d" % [k * 0.5 + 0.5, web.state, player.y, web.vel.length(), web.anchor.round(), web.lines_shot])
+			if k == 3: await wsnap.call("web_swing")
+		_dev_q = 0
+		await wwait.call(0.3)
+		await wsnap.call("web_fly")
+		_dev_q = 1
+		await wwait.call(1.2)
+		_dev_q = 0
+		var tt := 0.0
+		while web.active() and tt < 15.0:
+			await get_tree().process_frame
+			tt += get_process_delta_time()
+		Input.action_release("forward")
+		printerr("webtest: top %.1f m/s, highest %.0f m, landed %s at %s after %.1f s, freefall %s" % [web.top_speed, hi, not web.active(), Vector3(player.x, player.y, player.z).round(), tt, skydiving])
 		get_tree().quit()
 		return
 	if args.has("--skytest"):
@@ -2229,8 +2380,68 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.pitch = 0.0 if chase else -0.15
 		aircraft.set_cockpit(not chase, cam)
 		cam.near = 0.15 if chase else 0.03
+	elif event.is_action_pressed("camera") and on_foot:
+		third = not third
+		hud.show_toast("Third person: you can see yourself now. V again for your own eyes. Mouse wheel: nearer / further." if third else "First person.")
+	elif third and on_foot and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_orbit = clampf(_orbit * (0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.14), 1.8, 12.0)
 	elif event.is_action_pressed("time"):
 		_next_time()
+
+## Where you're looking, on foot.
+func _look_dir() -> Vector3:
+	var cp := cos(player.pitch)
+	return Vector3(-sin(player.yaw) * cp, sin(player.pitch), -cos(player.yaw) * cp)
+
+## Swinging (web.gd does the physics; you're carried along).
+func _web_swing(dt: float, q: bool, jump_tap: bool) -> void:
+	if web.state == WebSlinger.SWING and (jump_tap or not q):
+		web.release(jump_tap)
+	elif web.state == WebSlinger.AIR and q and not _q_prev:
+		web.fire(web.pos, web.vel, _look_dir())
+	var landed := web.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"), _look_dir())
+	player.x = web.pos.x; player.y = web.pos.y; player.z = web.pos.z
+	player.vx = web.vel.x; player.vy = web.vel.y; player.vz = web.vel.z
+	player.ground = landed
+	if landed:
+		player.vy = 0.0
+	cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
+	cam.rotation = Vector3(player.pitch, player.yaw, 0)
+	player.fov = lerpf(player.fov, player.base_fov + clampf((web.vel.length() - 10.0) * 0.6, 0.0, 22.0), minf(1.0, dt * 3.0))
+
+## Third person on foot (V), and always while swinging: the camera stands back over your shoulder,
+## pulled in when there's a wall in the way. The rifle, the rod, the receiver and a zoom take you
+## back to your own eyes.
+func _third_cam(dt: float) -> void:
+	var swinging := web.active()
+	var on := (third or swinging) and gear.mode == "" and not fishing.holding and not receiver.on and player.zoom <= 1.01
+	if on and not avatar.visible: avatar.facing = player.yaw + PI
+	avatar.visible = on
+	if not on: return
+	var feet := Vector3(player.x, player.y + (1.3 if player.swimming else 0.0), player.z)
+	var rope := Vector3.ZERO
+	if web.state == WebSlinger.SWING: rope = web.anchor - (feet + Vector3(0, 1.6, 0))
+	avatar.animate(dt, feet, Vector3(player.vx, player.vy, player.vz), player.ground or player.swimming, player.crouch, player.swimming, rope)
+	if web.state == WebSlinger.SWING: web.draw_line(avatar.hand())
+	var look := _look_dir()
+	var right := Vector3(cos(player.yaw), 0, -sin(player.yaw))
+	var dist := _orbit * (1.6 if swinging else 1.0)
+	var head := Vector3(player.x, player.y + (1.25 if player.crouch else 1.65), player.z)
+	var want := head - look * dist + right * 0.55 + Vector3(0, 0.3, 0)
+	# pull in in front of walls (and keep out of the ground)
+	var steps := 14
+	var best := want
+	for i in steps + 1:
+		var t := float(i) / steps
+		var q := head.lerp(want, t)
+		if col.hits(q.x, q.z, q.y, 0.25):
+			best = head.lerp(want, maxf(0.0, t - 1.0 / steps))
+			break
+	var fl := col.floor_y(best.x, best.z, best.y) + 0.3
+	if best.y < fl: best.y = fl
+	if not Planet.far: best.y = maxf(best.y, City.WATER_Y + 0.25)
+	cam.position = best
+	cam.look_at(head + look * 4.0 + right * 0.3, Vector3.UP)
 
 func _look(dx: float, dy: float, k: float) -> void:
 	k *= zoom_k
@@ -2314,10 +2525,13 @@ func _enter_air(a) -> void:
 
 func _exit_air() -> void:
 	if aircraft == null: return
-	if aircraft in [heli, plane, jumbo, jet] and _airborne(aircraft):
+	if aircraft in [heli, plane, jumbo, jet, alien, rocket] and _airborne(aircraft):
 		_bail_out()
 		return
-	if not aircraft.leave(): return
+	if not aircraft.leave():
+		# it won't let you out tidily (moving, nowhere to step): out you go anyway
+		_force_exit()
+		return
 	aircraft.set_cockpit(false, cam)
 	var p: Vector3 = aircraft.exit_point()
 	player.x = p.x; player.z = p.z
@@ -2328,6 +2542,44 @@ func _exit_air() -> void:
 	chase = false
 	flying = false
 	aircraft = null
+
+## Out of a boat, a train or a snowmobile that won't let you out tidily: over the side into the
+## water (you swim), or off a moving one with a tumble, or just out beside it.
+func _force_exit() -> void:
+	var a = aircraft
+	var yaw: float = a.heading_yaw() if a.has_method("heading_yaw") else (a.get("yaw") if a.get("yaw") != null else atan2(a.global_basis.z.x, a.global_basis.z.z))
+	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	var side := Vector3(cos(yaw), 0, -sin(yaw))
+	var v: Vector3 = a.vel if a.get("vel") is Vector3 else fwd * float(a.get("v") if a.get("v") != null else 0.0)
+	var half: float = a.get("beam") * 0.5 + 1.2 if a.get("beam") != null else 2.5
+	var base: Vector3 = a.global_position
+	if a == train: base = (train.bodies[0] if train.cab_end == 0 else train.bodies[train.bodies.size() - 1]).global_position
+	var p: Vector3 = base + side * (3.0 if a == train else half)
+	a.set_cockpit(false, cam)
+	a.occupied = false
+	if a.get("synth") != null: a.synth.active = false
+	if a.get("throttle") != null: a.throttle = 0.0
+	if a == train: train.lever = -0.6
+	cam.near = 0.15
+	chase = false
+	flying = false
+	aircraft = null
+	if not Planet.far and City.land_y(p.x, p.z) < City.WATER_Y - 1.3:
+		player.x = p.x; player.z = p.z; player.y = City.WATER_Y - 2.0
+		player.vx = 0; player.vy = 0; player.vz = 0; player.ground = false
+		player.yaw = yaw + PI + PI / 2
+		hud.show_toast("Over the side! You're swimming (Shift to swim faster).")
+		return
+	if v.length() > 3.0:
+		sky.start_tumble(p + Vector3(0, 1.0, 0), v + side * 2.5 + Vector3(0, 2.0, 0), yaw)
+		skydiving = true
+		drive_look = 0.0
+		player.pitch = 0.0
+		return
+	player.x = p.x; player.z = p.z
+	player.y = col.floor_y(p.x, p.z, a.global_position.y + 2.0)
+	player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
+	player.yaw = yaw + PI
 
 ## In the air (or moving fast on the runway's not enough: in the air).
 func _airborne(a) -> bool:
@@ -2353,9 +2605,30 @@ func _bail_out() -> void:
 		if glass: glass.visible = false
 		hud.show_toast("EJECT! EJECT! EJECT!")
 	else:
+		if a == rocket and (rocket.zone == 1 or rocket.global_position.y > 15000.0):
+			# out in space: the escape capsule brings you home, and drops you over the city
+			rocket.occupied = false
+			rocket.reset()
+			cam.near = 0.1
+			flying = false
+			aircraft = null
+			chase = false
+			var home := Vector3(City.ave_x(3), 2600.0, City.st_z(4))
+			if Planet.far: planet.go_home()
+			sky.start_freefall(home, Vector3(0, -30, 0), 0.0)
+			skydiving = true
+			drive_look = 0.0
+			player.pitch = 0.0
+			hud.show_toast("The escape capsule brings you home, 2.6 km over Midtown. Space opens your parachute.")
+			return
 		if a == heli:
 			heli.engine = false
 			heli.collective = 0.0
+		elif a == alien:
+			pass        # (it hovers where you left it)
+		elif a == rocket:
+			rocket.throttle = 0.0
+			rocket.engine = false
 		elif a == plane:
 			plane.throttle = 0.0
 		elif a == jumbo:
@@ -2539,7 +2812,7 @@ func _planet_keep() -> Array:
 		if c.model: cars.append(c.model)
 		if c.solo: cars.append(c.solo)
 		cars.append_array(c.trailers)
-	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu, sky, fx] + _out + cars
+	return [cam, $Sun, planet, gear, receiver, fishing, hud, menu, sky, fx, avatar, web] + _out + cars
 
 ## The parked road trains, set down on their spots in the chart (until someone drives one away).
 func _seat_trucks() -> void:
@@ -2591,6 +2864,7 @@ func _on_recentered(D: Transform3D) -> void:
 	cam.global_transform = D * cam.global_transform
 	if free_cam != null: free_cam = D * free_cam
 	if sky: sky.planet_move(D)
+	if web: web.planet_move(D)
 	if fx:
 		for k in fx.get_children(): (k as Node3D).global_transform = D * (k as Node3D).global_transform
 	if Planet.far and not _far_seen:
@@ -3020,6 +3294,10 @@ func _process(delta: float) -> void:
 		_tk("regions animate")
 		herds.update(dt, alien, cam.global_position)
 		_tk("herds")
+		var me3 := Vector3(player.x, player.y, player.z)
+		if driving != null: me3 = Vector3(driving.x, driving.y, driving.z)
+		nordic.animate(dt, me3, cam.global_position)
+		_tk("nordic traffic")
 	# the mountain air is clearer: thin the haze while the camera is over Norway
 	var cp := cam.global_position
 	var fog_t := 0.3 if norway.contains(cp.x, cp.z) else (0.55 if south.contains(cp.x, cp.z) else 1.0)
@@ -3045,13 +3323,28 @@ func _process(delta: float) -> void:
 		elif driving:
 			_drive(dt)
 			_tk("drive")
+		if driving != null or flying or on_ferry or skydiving:
+			avatar.visible = false
+			if web.active(): web.stop()
 		else:
 			var space := Input.is_action_pressed("jump")
-			player.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"),
-					Input.is_action_pressed("run"), space and not _space_prev, cam)
+			var q := Input.is_physical_key_pressed(KEY_Q) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+			if _dev_q >= 0: q = _dev_q == 1
+			var hands_free := gear.mode == "" and not fishing.holding and not receiver.on
+			if not web.active() and q and not _q_prev and hands_free and not player.swimming:
+				if web.fire(Vector3(player.x, player.y, player.z), Vector3(player.vx, maxf(player.vy, 0.0), player.vz), _look_dir()):
+					player.ground = false
+					if web.lines_shot == 1: hud.show_toast("Thwip! Hold Q to swing, W to pump, let go at the bottom to fly. Space: let go with a jump. Q again in the air for the next line.")
+			if web.active():
+				_web_swing(dt, q, space and not _space_prev)
+			else:
+				player.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"),
+						Input.is_action_pressed("run"), space and not _space_prev, cam)
 			_space_prev = space
+			_q_prev = q
+			_third_cam(dt)
 			# off something high: that's a freefall now (and you've a parachute)
-			if not player.ground and player.vy < -20.0:
+			if not web.active() and not player.ground and player.vy < -20.0:
 				sky.start_freefall(Vector3(player.x, player.y, player.z), Vector3(player.vx, player.vy, player.vz), player.yaw + PI)
 				skydiving = true
 				drive_look = 0.0
@@ -3161,8 +3454,8 @@ func _update_hint() -> void:
 		t = _ferry_hint()
 	elif flying:
 		t = aircraft.hint()
-		if aircraft in [heli, plane, jumbo, jet] and _airborne(aircraft):
-			t += "  ·  F: " + ("EJECT" if aircraft == jet else "jump (you've a parachute)")
+		if aircraft in [heli, plane, jumbo, jet, alien, rocket] and _airborne(aircraft):
+			t += "  ·  F: " + ("EJECT" if aircraft == jet else ("escape capsule" if aircraft == rocket and (rocket.zone == 1 or rocket.global_position.y > 15000.0) else "jump (you've a parachute)"))
 	elif driving:
 		t = interior.hint()
 	elif heli.near(Vector3(player.x, player.y, player.z)):

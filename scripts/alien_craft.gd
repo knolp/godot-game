@@ -344,14 +344,17 @@ func fly(dt: float) -> void:
 		var fwd := Vector3(sin(yaw), 0, cos(yaw))
 		var right := Vector3(cos(yaw), 0, -sin(yaw))
 		var want := (fwd * fwd_in - right * side) * top * lerpf(1.0, 1.0, warp_k)
-		var want_y := up * CLIMB * (1.0 + 3.0 * warp_k)
+		# up and down go faster the higher it is (the thin air again): from 20 km to the ground in
+		# about half a minute, gently over the last few hundred metres
+		var agl_k := clampf((pos.y - ground) / 300.0, 1.0, 60.0)
+		var want_y := up * CLIMB * (1.0 + 3.0 * warp_k) * (agl_k if up < 0.0 else sqrt(agl_k))
 		if landing:
-			want_y = clampf((ground - pos.y) * 1.2, -6.0, 6.0)
+			want_y = clampf((ground - pos.y) * 1.2, -maxf(6.0, (pos.y - ground) * 0.5), 6.0)
 			want *= 0.3
 		# inertial dampers: it goes where it's told, briskly, and stops dead when let go
 		var acc := 30.0 + 160.0 * warp_k
 		var vh := Vector3(vel.x, 0, vel.z).move_toward(want, acc * dt)
-		vel = Vector3(vh.x, move_toward(vel.y, want_y, 40.0 * dt), vh.z)
+		vel = Vector3(vh.x, move_toward(vel.y, want_y, 40.0 * dt * maxf(1.0, agl_k * 0.5)), vh.z)
 		yaw_rate = move_toward(yaw_rate, turn * (1.4 - 0.9 * warp_k), dt * 4.0)
 		yaw = wrapf(yaw + yaw_rate * dt, -PI, PI)
 		# its field keeps it off things: a cushion over the ground and the sea, and a push away from

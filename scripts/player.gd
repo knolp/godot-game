@@ -25,6 +25,7 @@ var eye_h := EYE
 var zoom := 1.0             # a scope or the rangefinder narrows the view (main sets it)
 var base_fov := 70.0
 var col: CityCollision
+var swimming := false       # in water too deep to stand in: you swim, head above it
 
 func _init(collision: CityCollision) -> void:
 	col = collision
@@ -56,6 +57,7 @@ func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: 
 	var wz := -cy * fwd - sy * side
 	if ground:
 		var sp := (WALK * 0.45) if crouch else (RUN if run else WALK)
+		if swimming: sp = 2.6 if run else 1.6
 		var ax := wx * sp - vx
 		var az := wz * sp - vz
 		var m := Vector2(ax, az).length()
@@ -97,8 +99,15 @@ func update(dt: float, fwd: float, side: float, run: bool, jump_tap: bool, cam: 
 		var fl2 := col.floor_y(x, z, maxf(y_prev, y))
 		if y <= fl2 and vy <= 0:
 			y = fl2; vy = 0; ground = true
+	# water too deep to stand in: you float, head above the surface, and swim
+	var surf := City.WATER_Y - EYE + 0.25
+	swimming = y < City.WATER_Y + 0.4 and City.land_y(x, z) < City.WATER_Y - 1.3 and not Planet.far
+	if swimming:
+		y = surf
+		if vy < 0.0: vy = 0.0
+		ground = true
 	if mag > 0.05 and ground:
-		bob += dt * Vector2(vx, vz).length() * 1.9
+		bob += dt * Vector2(vx, vz).length() * (1.2 if swimming else 1.9)
 	eye_h = lerpf(eye_h, 1.05 if crouch else EYE, minf(1.0, dt * 8.0))
 	cam.position = Vector3(x, y + eye_h + (sin(bob) * (0.02 if crouch else 0.035) if ground else 0.0), z)
 	cam.rotation = Vector3(pitch, yaw, 0)

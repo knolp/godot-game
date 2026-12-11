@@ -12,6 +12,7 @@ extends Node3D
 
 signal toast(text: String)
 signal exit_requested
+signal exploded(pos: Vector3, size: float, tint: Color)
 
 const MASS := 30000.0
 const T_MAX := 760000.0            # about 2.6 g of thrust over the Earth's gravity
@@ -24,6 +25,7 @@ var synth: CarSynth
 var cockpit: RocketCockpit
 var spawn: Transform3D
 var vel := Vector3.ZERO
+var _wreck_t := 0.0
 var omega := Vector3.ZERO           # body rates (rad/s) about its own x (pitch), y (roll), z (yaw)
 var throttle := 0.0
 var engine := false
@@ -263,6 +265,14 @@ func gravity() -> float:
 	return 9.8 * City.gravity_k(global_position.x, global_position.z)
 
 func fly(dt: float) -> void:
+	if _wreck_t > 0.0:
+		_wreck_t -= dt
+		if _wreck_t <= 0.0:
+			visible = true
+			var was := occupied
+			reset()
+			occupied = was
+		return
 	_t += dt
 	_crash_t -= dt
 	var pitch := 0.0
@@ -313,6 +323,15 @@ func fly(dt: float) -> void:
 		if p.y <= gy + 0.02:
 			var tilt := rad_to_deg(acos(clampf(B.y.dot(Vector3.UP), -1.0, 1.0)))
 			var hard := vel.length() > (6.0 if legs_pos > 0.9 else 2.0) or tilt > 20.0
+			if not on_ground and vel.length() > 25.0 and _crash_t <= 0.0:
+				_crash_t = 3.0
+				global_position = Vector3(p.x, gy, p.z)
+				toast.emit("Nordstjärnan hit the ground at %d m/s. KABOOM. " % int(vel.length()) + ("A new one stands on the pad at Kiruna." if occupied else "It came down without you."))
+				exploded.emit(global_position, 2.5, Color(0.92, 0.92, 0.94))
+				visible = false
+				_wreck_t = 6.0
+				vel = Vector3.ZERO
+				return
 			if not on_ground and hard and _crash_t <= 0.0:
 				toast.emit("Too hard! (%.0f m/s, %.0f° off upright). Nordstjärnan is a write-off; a new one stands on the pad at Kiruna." % [vel.length(), tilt])
 				_crash_t = 3.0
