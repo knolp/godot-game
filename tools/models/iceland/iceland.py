@@ -440,26 +440,27 @@ def turf_house(name, seed, gables=3):
     return ob
 
 # ============================================================== build it all
-bpy.ops.wm.read_factory_settings(use_empty=True)
-made = []
-def place(ob, x, y):
-    made.append((ob, x, y))
-print('Iceland assets:')
-place(export(horse('horse_chestnut', 0x8a4a24, 0xe0c48a, 1), 'horse_chestnut'), 0, 0)
-place(export(horse('horse_black', 0x26221f, 0x1c1a18, 3), 'horse_black'), 2.0, 0)
-place(export(horse('horse_grey', 0xc8c4bc, 0xe8e4dc, 5), 'horse_grey'), 4.0, 0)
-place(export(sheep('sheep_white', 0xe8e2d4, 0x3a3430, 2), 'sheep_white'), 6.0, 0.5)
-place(export(sheep('sheep_black', 0x3a3430, 0x24201c, 4), 'sheep_black'), 7.2, 0.5)
-for i, (s, f) in enumerate([(0.8, 1.0), (1.4, 0.8), (2.4, 0.6)]):
-    place(export(boulder('lava_moss_%d' % i, s, 20 + i, True, f), 'lava_moss_%d' % i), -3 - i * 3.5, 4)
-place(export(boulder('lava_bare', 1.1, 40, False), 'lava_bare'), -13, 4)
-for i, s in enumerate([1.5, 3.5]):
-    place(export(iceberg('iceberg_%d' % i, s, 60 + i), 'iceberg_%d' % i), 8 + i * 6, 6)
-place(export(basalt('basalt_columns', 7), 'basalt_columns'), -6, 11)
-place(export(geyser_rim('geyser_rim', 9), 'geyser_rim'), 4, 14)
-place(export(cairn('cairn', 11), 'cairn'), 9.5, 1.5)
-place(export(fish_rack('fish_rack', 13), 'fish_rack'), -4, -4)
-place(export(turf_house('turf_house', 15), 'turf_house'), 12, -6)
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'iceland.blend'))
-import json
-json.dump([[o.name, x, y] for o, x, y in made], open('/tmp/iceland_layout.json', 'w'))
+if __name__ == '__main__':
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    made = []
+    def place(ob, x, y):
+        made.append((ob, x, y))
+    print('Iceland assets:')
+    place(export(horse('horse_chestnut', 0x8a4a24, 0xe0c48a, 1), 'horse_chestnut'), 0, 0)
+    place(export(horse('horse_black', 0x26221f, 0x1c1a18, 3), 'horse_black'), 2.0, 0)
+    place(export(horse('horse_grey', 0xc8c4bc, 0xe8e4dc, 5), 'horse_grey'), 4.0, 0)
+    place(export(sheep('sheep_white', 0xe8e2d4, 0x3a3430, 2), 'sheep_white'), 6.0, 0.5)
+    place(export(sheep('sheep_black', 0x3a3430, 0x24201c, 4), 'sheep_black'), 7.2, 0.5)
+    for i, (s, f) in enumerate([(0.8, 1.0), (1.4, 0.8), (2.4, 0.6)]):
+        place(export(boulder('lava_moss_%d' % i, s, 20 + i, True, f), 'lava_moss_%d' % i), -3 - i * 3.5, 4)
+    place(export(boulder('lava_bare', 1.1, 40, False), 'lava_bare'), -13, 4)
+    for i, s in enumerate([1.5, 3.5]):
+        place(export(iceberg('iceberg_%d' % i, s, 60 + i), 'iceberg_%d' % i), 8 + i * 6, 6)
+    place(export(basalt('basalt_columns', 7), 'basalt_columns'), -6, 11)
+    place(export(geyser_rim('geyser_rim', 9), 'geyser_rim'), 4, 14)
+    place(export(cairn('cairn', 11), 'cairn'), 9.5, 1.5)
+    place(export(fish_rack('fish_rack', 13), 'fish_rack'), -4, -4)
+    place(export(turf_house('turf_house', 15), 'turf_house'), 12, -6)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'iceland.blend'))
+    import json
+    json.dump([[o.name, x, y] for o, x, y in made], open('/tmp/iceland_layout.json', 'w'))

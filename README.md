@@ -1217,6 +1217,12 @@ cod, and a row of turf-house gables. Flat colours per part times a painted per-v
 textures; ModelLib.asset() bakes one into a mesh for the vertex-colour material. render.py makes
 the previews (preview*.png); `--assetview` lines them all up in a Danish field in the game.
 
+Part two, tools/models/iceland/iceland2.py (render2.py for its previews): Reykjavík houses clad in
+corrugated iron (four colourings: the ripples are real geometry), Hallgrímskirkja (the tower, its
+stepped column shoulders, the nave and apse), the Sun Voyager on its granite circle, an inshore
+fishing boat in two liveries, a puffin, a humpback whale, the DC-3 wreck from Sólheimasandur and
+a clump of Nootka lupines. Iceland is to be the first region built from models of our own.
+
 ## Fyrisstad
 
 A town in Småland modelled on Uppsala, between the railway and the E4. It was planned before it

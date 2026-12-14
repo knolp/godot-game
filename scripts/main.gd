@@ -2068,7 +2068,8 @@ func _dev_args() -> void:
 	if args.has("--assetview"):
 		# every model in assets/models/iceland in a row on a Danish field, for a look at them
 		var av_x := -3112.0
-		var av_names := ["turf_house", "fish_rack", "horse_chestnut", "horse_black", "horse_grey", "sheep_white", "sheep_black", "cairn", "lava_moss_0", "lava_moss_1", "lava_moss_2", "lava_bare", "basalt_columns", "geyser_rim", "iceberg_0", "iceberg_1"]
+		var av_names := ["turf_house", "fish_rack", "horse_chestnut", "horse_black", "horse_grey", "sheep_white", "sheep_black", "cairn", "lava_moss_0", "lava_moss_1", "lava_moss_2", "lava_bare", "basalt_columns", "geyser_rim", "iceberg_0", "iceberg_1",
+			"puffin", "lupines", "fishing_boat", "fishing_boat_red", "sun_voyager", "iron_house_0", "iron_house_1", "iron_house_2", "iron_house_3", "dc3_wreck", "humpback"]
 		for av_n in av_names:
 			var av_mesh := ModelLib.asset("res://assets/models/iceland/%s.glb" % av_n)
 			if av_mesh == null: continue
