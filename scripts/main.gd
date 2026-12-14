@@ -1227,6 +1227,35 @@ func _dev_args() -> void:
 		printerr("boattest: flying %s, skydiving %s, swimming %s, player y %.1f" % [flying, skydiving, player.swimming, player.y])
 		get_tree().quit()
 		return
+	if args.has("--transect"):
+		var tl := []
+		for tx in range(1300, 1640, 20): tl.append("%d:%.1f/%.1f" % [tx, City.land_y(tx, -900.0), City.ground_y(tx, -900.0)])
+		printerr("transect z=-900: ", " ".join(tl))
+		tl = []
+		for tz in range(-1600, -1240, 20): tl.append("%d:%.1f/%.1f" % [tz, City.land_y(1200.0, tz), City.ground_y(1200.0, tz)])
+		printerr("transect x=1200: ", " ".join(tl))
+		printerr("abo box: ", City.north.town.box if City.north.town else null)
+		get_tree().quit()
+		return
+	var lk := args.find("--looks")
+	if lk >= 0:
+		# the same views in each of the four looks, for choosing
+		var lk_dir := path.get_base_dir()
+		var lk_mat := (post.get_child(0) as ColorRect).material as ShaderMaterial
+		post.visible = true
+		var lk_views := [["norway", -1150.0, -985.0, 1.9, 0.02], ["midtown", City.ave_x(3) + 6.0, City.st_z(5) + 2.0, PI, -0.03], ["fyrisstad", -560.0, 1420.0, 2.4, 0.0]]
+		for vw in lk_views:
+			player.x = vw[1]; player.z = vw[2]; player.y = col.floor_y(vw[1], vw[2], 400.0)
+			player.yaw = vw[3]; player.pitch = vw[4]
+			for f in 25: await get_tree().process_frame
+			for look in 5:
+				lk_mat.set_shader_parameter("look", look)
+				for f in 3: await get_tree().process_frame
+				var lim := get_viewport().get_texture().get_image()
+				if lim: lim.save_png(lk_dir.path_join("look_%s_%d.png" % [vw[0], look]))
+			printerr("looks: ", vw[0])
+		get_tree().quit()
+		return
 	var dmt := args.find("--demontest")
 	if dmt >= 0:
 		var dm_dir := path.get_base_dir()
@@ -2418,11 +2447,53 @@ func _dev_args() -> void:
 			var t0 := Time.get_ticks_usec()
 			for pa_f in 4: await get_tree().process_frame
 			return (Time.get_ticks_usec() - t0) / 4000.0
+		var vp_rid := get_viewport().get_viewport_rid()
+		printerr("perfab memory: video %.0f MB (textures %.0f, buffers %.0f) · this view %d primitives, %d draws, %d objects" % [
+			Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0,
+			Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0,
+			RenderingServer.viewport_get_render_info(vp_rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+			RenderingServer.viewport_get_render_info(vp_rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+			RenderingServer.viewport_get_render_info(vp_rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME)])
+		printerr("perfab shadows: %d primitives, %d draws" % [
+			RenderingServer.viewport_get_render_info(vp_rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+			RenderingServer.viewport_get_render_info(vp_rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+		if args.has("--memdetail"):
+			# vertices by where they come from (all meshes in the tree, shown or not)
+			var md_v := {}
+			var md_seen := {}
+			var md_stack: Array = [get_tree().root]
+			while not md_stack.is_empty():
+				var md_n: Node = md_stack.pop_back()
+				md_stack.append_array(md_n.get_children())
+				var md_mesh: Mesh = null
+				var md_inst := 1
+				if md_n is MeshInstance3D: md_mesh = (md_n as MeshInstance3D).mesh
+				elif md_n is MultiMeshInstance3D and (md_n as MultiMeshInstance3D).multimesh:
+					md_mesh = (md_n as MultiMeshInstance3D).multimesh.mesh
+					md_inst = (md_n as MultiMeshInstance3D).multimesh.instance_count
+				if md_mesh == null or not (md_mesh is ArrayMesh): continue
+				var md_top: Node = md_n
+				while md_top.get_parent() != null and md_top.get_parent() != self and md_top.get_parent() != get_tree().root and md_top.get_parent() != planet: md_top = md_top.get_parent()
+				var md_key: String = md_top.name
+				if not md_v.has(md_key): md_v[md_key] = [0, 0]
+				if not md_seen.has(md_mesh):
+					md_seen[md_mesh] = true
+					for si in md_mesh.get_surface_count(): md_v[md_key][0] += (md_mesh as ArrayMesh).surface_get_array_len(si)
+				md_v[md_key][1] += md_inst * 64
+			var md_keys := md_v.keys()
+			md_keys.sort_custom(func(a, b): return md_v[a][0] > md_v[b][0])
+			var md_sum := 0
+			for k in md_keys: md_sum += md_v[k][0]
+			printerr("memdetail vertices: %.1f M in all" % (md_sum / 1e6))
+			for k in md_keys.slice(0, 18): printerr("memdetail verts %-28s %7.2f M  (~%.0f MB)  instances %.1f MB" % [k, md_v[k][0] / 1e6, md_v[k][0] * 40.0 / 1048576.0, md_v[k][1] / 1048576.0])
+		if args.has("--memonly"):
+			get_tree().quit()
+			return
 		var pa_base: float = await pa_time.call()
 		printerr("perfab baseline: %.0f ms/frame (shadows %.0f m, mode %d, in norway %s)" % [pa_base, ($Sun as DirectionalLight3D).directional_shadow_max_distance, ($Sun as DirectionalLight3D).directional_shadow_mode, _in_norway])
 		for g in pa_groups:
 			var lst: Array = pa_groups[g]
-			if lst.is_empty() or (args.has("--pashort") and g != "other mm" and g != "grass"): continue
+			if lst.is_empty() or (args.has("--pashort") and g != "other mm" and g != "grass") or args.has("--pafx"): continue
 			for n in lst: (n as Node3D).visible = false
 			var pa_ms: float = await pa_time.call()
 			printerr("perfab without %-13s (%3d nodes): %.0f ms/frame (%+.0f%%)" % [g, lst.size(), pa_ms, (pa_ms / pa_base - 1.0) * 100.0])
@@ -2432,9 +2503,30 @@ func _dev_args() -> void:
 			for n in pa_groups[g]:
 				if (n as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and g != "far trees": pa_sh.append(n)
 		for n in pa_sh: (n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var pa_ms3: float = 0.0 if args.has("--pashort") else await pa_time.call()
+		var pa_ms3: float = 0.0 if args.has("--pashort") or args.has("--pafx") else await pa_time.call()
 		printerr("perfab without plant shadows (%d): %.0f ms/frame (%+.0f%%)" % [pa_sh.size(), pa_ms3, (pa_ms3 / pa_base - 1.0) * 100.0])
 		for n in pa_sh: (n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if args.has("--pafx"):
+			for fx in ["ssao_enabled", "ssr_enabled", "glow_enabled", "fog_enabled"]:
+				var was: bool = env.get(fx)
+				env.set(fx, false)
+				var fms: float = await pa_time.call()
+				printerr("perfab without %s (was %s): %.0f ms/frame (%+.0f%%)" % [fx, was, fms, (fms / pa_base - 1.0) * 100.0])
+				env.set(fx, was)
+			var msaa_was := get_viewport().msaa_3d
+			get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+			var fms2: float = await pa_time.call()
+			printerr("perfab without msaa (was %d): %.0f ms/frame (%+.0f%%)" % [msaa_was, fms2, (fms2 / pa_base - 1.0) * 100.0])
+			get_viewport().msaa_3d = msaa_was
+			post.visible = false
+			var fms3: float = await pa_time.call()
+			printerr("perfab without post shader: %.0f ms/frame (%+.0f%%)" % [fms3, (fms3 / pa_base - 1.0) * 100.0])
+			post.visible = true
+			get_viewport().scaling_3d_scale = 0.75
+			var fms4: float = await pa_time.call()
+			printerr("perfab render scale 0.75: %.0f ms/frame (%+.0f%%)" % [fms4, (fms4 / pa_base - 1.0) * 100.0])
+			get_tree().quit()
+			return
 		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
 		var pa_ms4: float = await pa_time.call()
 		printerr("perfab shadow filter very low: %.0f ms/frame (%+.0f%%)" % [pa_ms4, (pa_ms4 / pa_base - 1.0) * 100.0])
@@ -3916,6 +4008,11 @@ func _process(delta: float) -> void:
 		# and a smaller shadow map, filtered more cheaply (most of what the shadows cost there)
 		RenderingServer.directional_shadow_atlas_set_size(2048 if in_no or not _shadow_4 else 4096, true)
 		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW if in_no else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		# and the two full-screen effects that cost the most there: ambient occlusion (the
+		# mountains are too far off for it to show) and the glow (Norway has few lights)
+		var fx_on: bool = settings.get("effects", true) if settings else true
+		env.ssao_enabled = fx_on and not in_no
+		env.glow_enabled = fx_on and not in_no
 	tod.fog_mult = fog_t if free_cam != null else lerpf(tod.fog_mult, fog_t, 1.0 - exp(-dt * 0.8))
 	_sign_t -= dt
 	if _sign_t <= 0:
@@ -4354,7 +4451,8 @@ func _apply_settings(s: Dictionary) -> void:
 	$Sun.shadow_enabled = s.shadows
 	env.ssao_enabled = s.effects
 	env.glow_enabled = s.effects
-	post.visible = s.effects
+	post.visible = s.effects or int(s.get("look", 0)) != 0
+	((post.get_child(0) as ColorRect).material as ShaderMaterial).set_shader_parameter("look", int(s.get("look", 0)))
 	# screen-space reflections: the shore mirrored in the water, but on some GPUs (and at a reduced
 	# render scale) they break up over open water into pale blocky patches, so they're their own
 	# setting, off unless asked for

@@ -49,7 +49,10 @@ func _init(north) -> void:
 func shore_d(x: float, z: float) -> float:
 	var fx := (x - box.position.x) / 4.0 - 0.5
 	var fz := (z - box.position.y) / 4.0 - 0.5
-	if fx < 0 or fz < 0 or fx >= shore_w - 1 or fz >= shore_h - 1: return 60.0
+	# outside the plan, the plan's own edge carries on (it used to say "land" everywhere out there,
+	# which raised a thin strip of shore out of the open sea along the plan's edges)
+	fx = clampf(fx, 0.0, shore_w - 1.001)
+	fz = clampf(fz, 0.0, shore_h - 1.001)
 	var i := int(fx); var j := int(fz)
 	var u := fx - i; var w := fz - j
 	var n := j * shore_w + i
@@ -73,7 +76,10 @@ func ground(x: float, z: float, nat: float) -> float:
 	if not ok: return nat
 	var w := _blend(x, z)
 	if w <= 0.0: return nat
-	var h := _land(x, z, shore_d(x, z))
+	var sd := shore_d(x, z)
+	var h := _land(x, z, sd)
+	# out in the open water the sea floor is the sea's own, so it meets the sea round it smoothly
+	if sd < -6.0: h = lerpf(h, minf(nat, -8.0), smoothstep(-6.0, -30.0, sd))
 	var q := river_q(x, z)
 	if q.x < 150.0:
 		# the Aura's valley: banks a little over the water, rising at 8 % and fading out by 150 m

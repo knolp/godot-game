@@ -96,7 +96,11 @@ func terrain(x: float, z: float) -> float:
 	var u := fx - i
 	var w := fz - j
 	var n := j * (NXC + 1) + i
-	return (H[n] * (1 - u) + H[n + 1] * u) * (1 - w) + (H[n + NXC + 1] * (1 - u) + H[n + NXC + 2] * u) * w
+	var h: float = (H[n] * (1 - u) + H[n + 1] * u) * (1 - w) + (H[n + NXC + 1] * (1 - u) + H[n + NXC + 2] * u) * w
+	if x > TX1 - 160.0 and h < City.WATER_Y:
+		# the open sea off the east coast: down to the sea's own depth by the edge (no ridge there)
+		h = lerpf(h, -8.0, smoothstep(TX1 - 160.0, TX1, x))
+	return h
 
 func _mi(x: float, z: float) -> int:
 	var i := int((x - TX0) / MRES)

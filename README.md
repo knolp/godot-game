@@ -506,7 +506,12 @@ Norway's forested hillsides were the slowest place in the game to draw: mostly t
 (the trees' shadow stand-ins went into every shadow cascade in 250 m chunks), and very dense woods.
 The stand-ins now come in 80 m cells (each cascade draws only what it covers), the forest is about
 a third thinner, and while you're in Norway the shadows reach a little less far, in two cascades,
-on a smaller, more cheaply filtered shadow map. About a third off the frame time there in testing.
+on a smaller, more cheaply filtered shadow map, and the two costliest full-screen effects there
+(ambient occlusion: the mountains are too far off for it to show; and the glow: Norway has few
+lights) are switched off while you're in it. All told, the frame time there is about half what it
+was, in testing on a software renderer. It was never the vertices (Norway draws about 0.5 M
+triangles in view, Midtown nearly 2 M); it's the pixels: shadows, full-screen effects and layers of
+see-through foliage cards. If it's still slow, Settings → Render scale is the biggest single help.
 `--perfab` times the frame here with each kind of thing hidden in turn.
 
 ## The wingsuit
@@ -559,6 +564,16 @@ with joints, cracks and old chewing gum; floors have boards, bathrooms and kitch
 and the flats brick and plaster, doors, counters, furniture and the sauna wood grain, and the cave
 and the rocks round its mouth are real-looking rock. It's all worked out in the shader from where
 the pixel is (a few sums, no extra textures to load), so it costs next to nothing.
+
+## Looks
+
+Settings → **Look** picks the camera's finish (shaders/post.gdshader): **Classic** (as it was),
+**Film** (a filmic curve, teal shadows and warm highlights, a little lens fringing toward the
+corners, moving grain, a deeper vignette), **Ink** (edges inked in, colours flattened a little,
+on textured paper: an illustrated look that makes the blockiness a style), **Nordic** (muted,
+cool, the blacks lifted into grey-blue: the light of a Scandinavian crime drama) and **Painted**
+(a Kuwahara filter that turns flat faces into brushwork; costs a little more). `--looks` takes the
+same three views in each.
 
 ## Messages
 

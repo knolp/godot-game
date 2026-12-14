@@ -15,7 +15,7 @@ const CFG := "user://settings.cfg"
 const DEFAULTS := {
 	"sensitivity": 1.0, "invert_y": false, "fov": 70.0, "render_scale": 1.0, "shadows": true,
 	"effects": true, "fog": true, "snow": true, "minimap": true, "vsync": true, "volume": 0.8,
-	"view": 1.0, "msaa": true, "mirror": true, "ssr": false, "fps": false, "messages": false,
+	"view": 1.0, "msaa": true, "mirror": true, "ssr": false, "fps": false, "messages": false, "look": 0,
 }
 ## Lighter settings for laptops and integrated graphics.
 const LOW_END := {"effects": false, "msaa": false, "view": 0.6, "render_scale": 0.85, "mirror": false}
@@ -402,6 +402,7 @@ func _settings_page() -> Control:
 	_slider(grid, "Field of view", "fov", 55, 100, 1, "%d°")
 	_slider(grid, "Render scale", "render_scale", 0.5, 1.0, 0.05, "%d%%", 100)
 	_slider(grid, "View distance", "view", 0.4, 1.0, 0.05, "%d%%", 100)
+	_choice(grid, "Look", "look", ["Classic", "Film", "Ink", "Nordic", "Painted (costs more)"])
 	_check(grid, "Shadows", "shadows")
 	_check(grid, "Antialiasing (MSAA)", "msaa")
 	_check(grid, "Effects: shading, bloom, grass", "effects")
@@ -458,6 +459,19 @@ func _slider(grid: GridContainer, t: String, key: String, lo: float, hi: float, 
 		_changed())
 	_ui[key] = s
 
+func _choice(grid: GridContainer, t: String, key: String, names: Array) -> void:
+	_row_label(grid, t)
+	var o := OptionButton.new()
+	for n in names: o.add_item(n)
+	o.selected = int(settings[key])
+	o.custom_minimum_size = Vector2(260, 28)
+	grid.add_child(o)
+	grid.add_child(Control.new())
+	o.item_selected.connect(func(i: int):
+		settings[key] = i
+		_changed())
+	_ui[key] = o
+
 func _check(grid: GridContainer, t: String, key: String) -> void:
 	_row_label(grid, t)
 	var c := CheckButton.new()
@@ -472,6 +486,7 @@ func _check(grid: GridContainer, t: String, key: String) -> void:
 func _refresh_controls() -> void:
 	for k in _ui:
 		if _ui[k] is HSlider: (_ui[k] as HSlider).set_value_no_signal(settings[k])
+		elif _ui[k] is OptionButton: (_ui[k] as OptionButton).selected = int(settings[k])
 		else: (_ui[k] as CheckButton).set_pressed_no_signal(settings[k])
 
 func _changed() -> void:
