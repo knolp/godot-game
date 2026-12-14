@@ -10,10 +10,13 @@ signal toast(text: String)
 signal exit_requested
 
 const CARS := [["loco", 15.6], ["coach", 24.5], ["coach", 24.5], ["cab", 24.5]]
+const DK_CARS := [["ic3", 20.5], ["ic3m", 20.5], ["ic3", 20.5]]
 const GAP := 1.1
 const TOP := 44.4                # 160 km/h
 
 var rail: Railway
+var dk := false                  # the Danish IC3 on the København-Aarhus line
+var cars: Array = CARS
 var col: CityCollision
 var synth: CarSynth
 var cockpit: TrainCockpit
@@ -69,6 +72,89 @@ func _pane(parent: Node3D, w: float, h: float, pos: Vector3, face: Vector3, m: M
 	mi.rotation.y = atan2(face.x, face.z)
 	parent.add_child(mi)
 
+## A DSB IC3 car: white with a red skirt and red doors, a continuous dark window band, the grey
+## roof with its exhausts, and at a driving end the famous black rubber nose round a sloping front.
+## `back` puts the driving end at -Z (the last car), otherwise at +Z.
+func _ic3(b: Node3D, kind: String, L: float, i: int, back: bool) -> void:
+	var white := _mat(0xe9e9e4, 0.35)
+	var red := _mat(0xc8102e, 0.4)
+	var dark := _mat(0x1c2228, 0.15, 0.3)
+	var grey := _mat(0x6a6e72, 0.6)
+	var black := _mat(0x141416, 0.8)
+	var steel := _mat(0x8a8e92, 0.4, 0.7)
+	var hl := L * 0.5
+	var cab := kind == "ic3"
+	var ez := -1.0 if back else 1.0
+	var body_l := L - (1.22 if cab else 0.0)
+	var bz := -ez * 0.61 if cab else 0.0
+	_box(b, Vector3(2.7, 0.45, L - 0.6), Vector3(0, 1.05, 0), _mat(0x2a2c30, 0.7))
+	_box(b, Vector3(3.0, 0.5, body_l), Vector3(0, 1.5, bz), red)                         # the red skirt
+	_box(b, Vector3(3.0, 1.1, body_l), Vector3(0, 2.3, bz), white)
+	_box(b, Vector3(3.01, 0.8, body_l - 0.4), Vector3(0, 3.25, bz), dark)                 # the window band
+	_box(b, Vector3(3.0, 0.4, body_l), Vector3(0, 3.85, bz), white)
+	_box(b, Vector3(2.6, 0.3, body_l - 0.2), Vector3(0, 4.15, bz), grey)                  # roof
+	for rz in [-hl * 0.45, hl * 0.4]:
+		_box(b, Vector3(1.6, 0.35, 2.4), Vector3(0, 4.45, rz), grey)                        # air conditioning
+	_box(b, Vector3(0.25, 0.5, 0.25), Vector3(0.6, 4.5, 0.0), black)                       # the diesel's exhaust
+	for dz in [-hl * 0.55, hl * 0.55]:
+		for sx in [-1.0, 1.0]:
+			_box(b, Vector3(0.03, 2.3, 1.3), Vector3(sx * 1.505, 2.55, dz + bz * 0.3), red)    # doors
+	for lsd in [-1.0, 1.0]:
+		var l := Label3D.new()
+		l.text = "DSB"
+		l.font_size = 64
+		l.pixel_size = 0.012
+		l.modulate = Color(0.78, 0.06, 0.16)
+		l.position = Vector3(lsd * 1.51, 2.3, hl * 0.2 * ez)
+		l.rotation.y = lsd * PI / 2
+		b.add_child(l)
+	for bgz in [-hl + 2.6, hl - 2.6]:
+		_box(b, Vector3(2.3, 0.55, 2.8), Vector3(0, 0.75, bgz), black)
+		_wheelset(b, bgz - 0.95, steel)
+		_wheelset(b, bgz + 0.95, steel)
+	if not cab:
+		for ez2 in [-1.0, 1.0]:
+			_box(b, Vector3(1.4, 2.4, 0.6), Vector3(0, 2.6, ez2 * (hl + 0.25)), black)        # gangway
+		return
+	_box(b, Vector3(1.4, 2.4, 0.6), Vector3(0, 2.6, -ez * (hl + 0.25)), black)
+	# the driving end: a sloping front from the skirt up to the roof, the windscreen in it, and
+	# the wide black rubber frame round the nose (it lets two sets couple and walk through)
+	var front := Node3D.new()
+	front.position = Vector3(0, 0, ez * (hl - 1.22))     # (the cab inside has its windscreen at the car's end)
+	if back: front.rotation.y = PI
+	b.add_child(front)
+	_box(front, Vector3(3.0, 1.6, 1.2), Vector3(0, 1.9, 0.6), white)
+	_box(front, Vector3(3.0, 0.5, 1.4), Vector3(0, 1.5, 0.7), red)
+	_box(front, Vector3(2.92, 0.5, 1.0), Vector3(0, 3.95, 0.5), white)
+	_pane(front, 2.5, 0.85, Vector3(0, 3.27, 1.22), Vector3(0, 0, 1), _mat(0x141a20, 0.08, 0.4))
+	_box(front, Vector3(3.2, 1.5, 0.45), Vector3(0, 1.75, 1.35), black)                       # the rubber nose
+	_box(front, Vector3(2.4, 0.9, 0.12), Vector3(0, 1.75, 1.62), _mat(0x26282a, 0.9))
+	for sx in [-1.0, 1.0]:
+		_box(front, Vector3(0.35, 2.4, 0.5), Vector3(sx * 1.45, 2.6, 1.15), black)
+		var lm := StandardMaterial3D.new()
+		lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lm.albedo_color = Color(0.3, 0.3, 0.28)
+		_box(front, Vector3(0.3, 0.16, 0.04), Vector3(sx * 0.95, 2.62, 1.34), lm)
+		lamp_mats.append([lm, i, ez, true])
+		var tl := StandardMaterial3D.new()
+		tl.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		tl.albedo_color = Color(0.25, 0.05, 0.04)
+		_box(front, Vector3(0.14, 0.12, 0.04), Vector3(sx * 0.6, 2.62, 1.34), tl)
+		lamp_mats.append([tl, i, ez, false])
+	var top := StandardMaterial3D.new()
+	top.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	top.albedo_color = Color(0.3, 0.3, 0.28)
+	_box(front, Vector3(0.3, 0.14, 0.04), Vector3(0, 3.92, 1.02), top)
+	lamp_mats.append([top, i, ez, true])
+	var dest := Label3D.new()
+	dest.text = "IC  AARHUS H"
+	dest.font_size = 40
+	dest.pixel_size = 0.008
+	dest.modulate = Color(1.0, 0.72, 0.2)
+	dest.double_sided = false
+	dest.position = Vector3(0, 3.83, 1.03)
+	front.add_child(dest)
+
 func _wheelset(parent: Node3D, z: float, m: Material) -> void:
 	for sx in [-1.0, 1.0]:
 		var w := MeshInstance3D.new()
@@ -80,9 +166,11 @@ func _wheelset(parent: Node3D, z: float, m: Material) -> void:
 		w.position = Vector3(sx * 0.72, 0.6, z)
 		parent.add_child(w)
 
-func setup(collision: CityCollision, r: Railway) -> void:
+func setup(collision: CityCollision, r: Railway, danish := false) -> void:
 	col = collision
 	rail = r
+	dk = danish
+	if dk: cars = DK_CARS
 	synth = CarSynth.new()
 	add_child(synth)
 	var orange := _mat(0xd4501e, 0.4)
@@ -94,15 +182,18 @@ func setup(collision: CityCollision, r: Railway) -> void:
 	var glass := _mat(0x141a20, 0.1, 0.3)
 	var steel := _mat(0x8a8e92, 0.4, 0.7)
 	var acc := 0.0
-	for i in CARS.size():
-		var kind: String = CARS[i][0]
-		var L: float = CARS[i][1]
-		if i > 0: acc += CARS[i - 1][1] * 0.5 + GAP + L * 0.5
+	for i in cars.size():
+		var kind: String = cars[i][0]
+		var L: float = cars[i][1]
+		if i > 0: acc += cars[i - 1][1] * 0.5 + GAP + L * 0.5
 		offs.append(acc)
 		var b := Node3D.new()
 		add_child(b)
 		bodies.append(b)
 		var hl := L * 0.5
+		if dk:
+			_ic3(b, kind, L, i, i == cars.size() - 1)
+			continue
 		if kind == "loco":
 			_box(b, Vector3(2.75, 0.5, L - 0.6), Vector3(0, 1.15, 0), dark)
 			_box(b, Vector3(2.95, 2.65, L), Vector3(0, 2.68, 0), orange)
@@ -185,7 +276,7 @@ func setup(collision: CityCollision, r: Railway) -> void:
 				lamp_mats.append([tl, i, -1.0, false])
 				for sx in [-1.0, 1.0]:
 					_box(b, Vector3(0.3, 0.3, 0.4), Vector3(sx * 0.9, 1.05, -hl - 0.2), steel)
-	span = offs[offs.size() - 1] + CARS[CARS.size() - 1][1] * 0.5
+	span = offs[offs.size() - 1] + cars[cars.size() - 1][1] * 0.5
 	cockpit = TrainCockpit.new()
 	cockpit.setup(self)
 	bodies[0].add_child(cockpit)
@@ -197,11 +288,20 @@ func setup(collision: CityCollision, r: Railway) -> void:
 	head_light.light_color = Color(1.0, 0.97, 0.9)
 	head_light.visible = false
 	add_child(head_light)
-	# waiting at Midtown Central, the loco at the north end facing Finland
+	# waiting at Midtown Central, the loco at the north end facing Finland; the IC3 in København H
+	# at the platform's west end, facing out along the line
 	var st: Dictionary = rail.stations[0]
 	line = st.line
-	s = st.s0 + 1.0 + CARS[0][1] * 0.5
+	s = st.s0 + 1.0 + cars[0][1] * 0.5
 	tail = 1.0
+	if dk:
+		for d in rail.stations:
+			if d.line == Railway.DK:
+				st = d
+				break
+		line = Railway.DK
+		s = st.s1 - 1.0 - cars[0][1] * 0.5
+		tail = -1.0
 	home = [line, s, tail]
 	_place()
 
@@ -215,16 +315,16 @@ func _seat_cab() -> void:
 	var host: Node3D = bodies[0] if cab_end == 0 else bodies[bodies.size() - 1]
 	if cockpit.get_parent() != host: cockpit.reparent(host, false)
 	if cab_end == 0:
-		cockpit.position = Vector3(0, 0, CARS[0][1] * 0.5 - 1.2)
+		cockpit.position = Vector3(0, 0, cars[0][1] * 0.5 - 1.2)
 		cockpit.rotation = Vector3(0, PI, 0)
 	else:
-		var hl: float = CARS[CARS.size() - 1][1] * 0.5
+		var hl: float = cars[cars.size() - 1][1] * 0.5
 		cockpit.position = Vector3(0, 0, -hl + 1.2)
 		cockpit.rotation = Vector3.ZERO
 
 ## [line, s] of the very front of the driven end.
 func _lead() -> Array:
-	return _at(-CARS[0][1] * 0.5) if cab_end == 0 else _at(span)
+	return _at(-cars[0][1] * 0.5) if cab_end == 0 else _at(span)
 
 ## Which way the driven end moves, in s.
 func fwd() -> float:
@@ -238,7 +338,7 @@ func _place() -> void:
 	var lc := _at(0.0)
 	global_position = rail.pos3(lc[0], lc[1])
 	for i in bodies.size():
-		var L: float = CARS[i][1]
+		var L: float = cars[i][1]
 		var bo := L * 0.5 - (4.4 if i == 0 else 3.0)
 		var c := _at(offs[i])
 		var f := rail.walk(c[0], c[1], -tail * bo)
@@ -251,7 +351,7 @@ func _place() -> void:
 		b.global_transform = Transform3D(Basis.looking_at(-d, Vector3.UP), (pf + pr) * 0.5)
 	var lead: Node3D = bodies[0] if cab_end == 0 else bodies[bodies.size() - 1]
 	var ez := 1.0 if cab_end == 0 else -1.0
-	var hl: float = (CARS[0][1] if cab_end == 0 else CARS[CARS.size() - 1][1]) * 0.5
+	var hl: float = (cars[0][1] if cab_end == 0 else cars[cars.size() - 1][1]) * 0.5
 	head_light.global_transform = Transform3D(lead.global_basis * Basis(Vector3.UP, 0.0 if cab_end == 1 else PI) * Basis(Vector3.RIGHT, -0.04), lead.global_transform * Vector3(0, 2.4, ez * (hl + 0.5)))
 
 # ---------- shared vehicle interface ----------
@@ -266,7 +366,7 @@ func speed_kmh() -> float: return v * 3.6
 func near(p: Vector3, r := 4.5) -> bool:
 	for e in [0, 1]:
 		var b: Node3D = bodies[0] if e == 0 else bodies[bodies.size() - 1]
-		var hl: float = (CARS[0][1] if e == 0 else CARS[CARS.size() - 1][1]) * 0.5
+		var hl: float = (cars[0][1] if e == 0 else cars[cars.size() - 1][1]) * 0.5
 		var door := b.global_transform * Vector3(0, 0, (hl - 1.5) * (1.0 if e == 0 else -1.0))
 		if Vector2(p.x - door.x, p.z - door.z).length() < r and absf(p.y - door.y) < 4.0:
 			if not occupied and e != cab_end and v < 0.3:
@@ -285,7 +385,7 @@ func leave() -> bool:
 		toast.emit("Stop the train first")
 		return false
 	var lead: Node3D = bodies[0] if cab_end == 0 else bodies[bodies.size() - 1]
-	var hl: float = (CARS[0][1] if cab_end == 0 else CARS[CARS.size() - 1][1]) * 0.5
+	var hl: float = (cars[0][1] if cab_end == 0 else cars[cars.size() - 1][1]) * 0.5
 	var zc := (hl - 2.0) * (1.0 if cab_end == 0 else -1.0)
 	for sx in [-1.0, 1.0]:
 		var q := lead.global_transform * Vector3(sx * 2.9, 0, zc)
@@ -307,6 +407,13 @@ func set_cockpit(on: bool, cam: Camera3D = null) -> void:
 
 func toggle_pantograph() -> void:
 	pant_up = not pant_up
+	if dk:
+		if not pant_up:
+			breaker = false
+			toast.emit("Engines off")
+		else:
+			toast.emit("Starting the engines…")
+		return
 	if not pant_up:
 		breaker = false
 		toast.emit("Pantograph down")
@@ -314,6 +421,9 @@ func toggle_pantograph() -> void:
 		toast.emit("Pantograph rising… 15 kV")
 
 func toggle_points() -> void:
+	if dk:
+		toast.emit("No points to set on the InterCity line")
+		return
 	var near_j := false
 	for d in [0.0, span]:
 		var p := _at(d)
@@ -326,7 +436,7 @@ func toggle_points() -> void:
 	synth.play("thunk")
 
 func _straddles_junction() -> bool:
-	var a := _at(-CARS[0][1] * 0.5)
+	var a := _at(-cars[0][1] * 0.5)
 	var b := _at(span)
 	if a[0] != b[0]: return true
 	if a[0] == Railway.TRUNK: return (a[1] - rail.sJ) * (b[1] - rail.sJ) < 0.0
@@ -366,9 +476,12 @@ func key(code: int, pressed: bool) -> bool:
 
 func screen_text() -> String:
 	var st := _next_station()
-	var out := "VESTDAL: %s\n" % ("NORGE" if rail.sw_branch else "SKÅNE")
+	var out := "DSB IC3  KBH-AAR\n" if dk else "VESTDAL: %s\n" % ("NORGE" if rail.sw_branch else "SKÅNE")
 	if st.is_empty(): out += "END OF LINE"
 	else: out += "%s %.1f km" % [st.name.to_upper(), st.dist / 1000.0]
+	if dk:
+		out += "\n%s  %s" % ["MOTOR" if breaker else "--", "NØDBREMS" if emergency else ("BREMS %d%%" % int(-lever * 100) if lever < 0 else "TRÆK %d%%" % int(lever * 100))]
+		return out
 	out += "\n%s  %s" % ["15 kV" if breaker else "--", "NÖDBROMS" if emergency else ("BROMS %d%%" % int(-lever * 100) if lever < 0 else "DRAG %d%%" % int(lever * 100))]
 	return out
 
@@ -409,10 +522,10 @@ func fly(dt: float) -> void:
 			toast.emit("Emergency brake released")
 	if not is_nan(bot): lever = bot
 	# the pantograph rises to the wire, then the main breaker closes
-	pant = move_toward(pant, 1.0 if pant_up else 0.0, dt * 0.45)
+	pant = move_toward(pant, 1.0 if pant_up else 0.0, dt * (0.8 if dk else 0.45))
 	if pant_up and pant >= 1.0 and not breaker:
 		breaker = true
-		toast.emit("Main breaker closed. W: power, S: brake")
+		toast.emit("Engines running. W: power, S: brake" if dk else "Main breaker closed. W: power, S: brake")
 		synth.play("thunk")
 	if pan_n: pan_n.scale = Vector3(1, lerpf(0.12, 1.2, pant), 1)
 	cockpit.update(dt)
@@ -447,6 +560,7 @@ func fly(dt: float) -> void:
 	var end_hit := false
 	if nlead[0] == Railway.TRUNK and (edge < 2.5 or edge > rail.length(Railway.TRUNK) - 2.5): end_hit = true
 	if nlead[0] == Railway.BRANCH and edge > rail.length(Railway.BRANCH) - 2.5: end_hit = true
+	if nlead[0] == Railway.DK and (edge < 2.5 or edge > rail.length(Railway.DK) - 2.5): end_hit = true
 	if end_hit:
 		line = keep[0]; s = keep[1]
 		if v > 2.0:
@@ -494,6 +608,11 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 
 func hint() -> String:
 	if cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
+	if dk:
+		if not pant_up: return "DSB IC3: I starts the engines. Then W/S move the power-brake lever, Space emergency brake, R changes ends when stopped, L lights, B horn. F gets off."
+		if not breaker: return "Engines starting…"
+		var nst := _next_station()
+		return "%d km/h  ·  lever %s%d%%%s  ·  W/S lever, Space emergency, R change ends" % [int(speed_kmh()), "+" if lever >= 0 else "−", int(absf(lever) * 100), "" if nst.is_empty() else "  ·  next: %s %.1f km" % [nst.name, nst.dist / 1000.0]]
 	if not pant_up: return "Train: I raises the pantograph. Then W/S move the power-brake lever, Space emergency brake, J sets the points at Vestdal (now %s), R changes ends when stopped, L lights, B horn. F gets off." % ("Norway" if rail.sw_branch else "Skåne")
 	if not breaker: return "Pantograph rising…"
 	var st := _next_station()

@@ -353,7 +353,9 @@ def copenhagen(P):
         S.append((name, kind, hw, pts))
     # --- west of the Lakes (Vesterbro, Frederiksberg, Nørrebro): a plain grid
     for x, nm in [(-2700, 'Falkoner Allé'), (-2620, 'Godthåbsvej'), (-2540, 'Åboulevard')]:
-        st(nm, 'street', 4.0 if x == -2540 else 3.4, [(x, 2272), (x, 2965)])
+        # (they stop either side of the railway into København H)
+        st(nm, 'street', 4.0 if x == -2540 else 3.4, [(x, 2272), (x, RAIL_CPH_Z - 24)])
+        st(nm + ' Syd', 'street', 3.2, [(x, RAIL_CPH_Z + 24), (x, 2965)])
     for z, nm in [(2300, 'Jagtvej'), (2380, 'Østerbrogade'), (2480, 'Nørrebrogade'), (2580, 'Gammel Kongevej'), (2690, 'Vesterbrogade'),
                   (2780, 'Istedgade'), (2870, 'Enghavevej'), (2950, 'Sydhavnsgade')]:
         x1 = -2505 if z in (2300, 2780, 2870, 2950) else -2412
@@ -920,8 +922,168 @@ def hedgerows(P, edge_fn):
     return out
 
 
+# ====================================================================== the railway
+RAIL_CPH_Z = 2640.0
+# the IC line: København H (by Tivoli, between Vesterbrogade and Gammel Kongevej) - Roskilde -
+# Korsør - over the Great Belt beside the E20 - Nyborg - Odense - over the Little Belt - Fredericia
+# - Aarhus H. It stays north of the E20 the whole way, so it never has to cross it. Control points,
+# from the buffer stop in København H.
+RAIL_CTRL = [
+    (-2516, RAIL_CPH_Z), (-2580, RAIL_CPH_Z), (-2650, RAIL_CPH_Z), (-2722, RAIL_CPH_Z), (-2800, 2638), (-2865, 2612),
+    (-2915, 2575), (-2950, 2546), (-2992, 2532), (-3040, 2528), (-3090, 2524),
+    (-3150, 2534), (-3240, 2582), (-3360, 2670), (-3480, 2765), (-3570, 2845), (-3640, 2880), (-3720, 2897),
+    (-3790, 2903), (-3870, 2904), (-3950, 2900), (-4045, 2894), (-4118, 2891), (-4200, 2894), (-4290, 2899),
+    (-4370, 2905), (-4450, 2907), (-4530, 2902), (-4620, 2893), (-4720, 2881), (-4800, 2880), (-4880, 2880),
+    (-5000, 2879), (-5120, 2877), (-5200, 2876), (-5300, 2876), (-5400, 2876), (-5500, 2876), (-5590, 2874),
+    (-5636, 2855), (-5655, 2800), (-5662, 2730), (-5668, 2660), (-5686, 2580), (-5694, 2500), (-5688, 2420),
+    (-5670, 2350), (-5648, 2290), (-5634, 2230), (-5626, 2170), (-5622, 2128),
+]
+# name, a point near one end of the platform, the other end, a point on the platform side
+RAIL_STATIONS = [
+    ('København H', (-2530, RAIL_CPH_Z), (-2645, RAIL_CPH_Z), (-2590, 2670)),
+    ('Roskilde', (-2994, 2532), (-3088, 2524), (-3040, 2490)),
+    ('Korsør', (-3655, 2884), (-3740, 2898), (-3700, 2860)),
+    ('Nyborg', (-4345, 2903), (-4450, 2907), (-4400, 2880)),
+    ('Odense', (-4730, 2881), (-4840, 2880), (-4790, 2850)),
+    ('Fredericia', (-5654, 2806), (-5664, 2700), (-5630, 2750)),
+    ('Aarhus H', (-5630, 2235), (-5624, 2140), (-5600, 2190)),
+]
+RAIL_STEP = 3.0
+RAIL_GRADE = 0.032
+DECK_Y = 7.6            # over the sea
+FLYOVER = 7.0           # over a main road
+
+
+def _catmull(ctrl, step):
+    fine = []
+    for k in range(len(ctrl) - 1):
+        p0 = np.array(ctrl[max(k - 1, 0)], float); p1 = np.array(ctrl[k], float)
+        p2 = np.array(ctrl[k + 1], float); p3 = np.array(ctrl[min(k + 2, len(ctrl) - 1)], float)
+        n = max(1, int(math.ceil(np.linalg.norm(p2 - p1) / 0.5)))
+        for i in range(n):
+            t = i / n
+            fine.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
+    fine.append(np.array(ctrl[-1], float))
+    pts = [fine[0]]
+    acc = 0.0
+    k = 1
+    prev = fine[0]
+    while k < len(fine):
+        seg = np.linalg.norm(fine[k] - prev)
+        if acc + seg >= step:
+            q = prev + (fine[k] - prev) * ((step - acc) / seg)
+            pts.append(q)
+            prev = q
+            acc = 0.0
+        else:
+            acc += seg
+            prev = fine[k]
+            k += 1
+    return np.array(pts)
+
+
+def railway(P):
+    """The line's points every 3 m with heights (on the land, up on viaducts over the water and
+    over the main roads, level through the stations) and the stations along it. Clears the
+    corridor of buildings, trees and features afterwards (see clear_railway)."""
+    pts = _catmull(RAIL_CTRL, RAIL_STEP)
+    n = len(pts)
+    ls = LineString([tuple(q) for q in pts])
+    ground = np.array([CPH_Y if (CB[0] <= q[0] <= CB[2] and CB[1] <= q[1] <= CB[3]) else max(P.hgt(q[0], q[1]), 1.6) for q in pts])
+    sd = np.array([P.sd(q[0], q[1]) for q in pts])
+    need = np.full(n, -1e9)
+    water = sd < 3.0
+    # over the water: low off the shore, rising to the deck height further out
+    need = np.where(water, np.minimum(DECK_Y, 2.8 + np.clip(-sd, 0, 200) * 0.03), need)
+    # over the main roads it crosses (it's laid out not to, but in case)
+    crossings = []
+    for rd in P.roads:
+        if rd['k'] != 'main' or len(rd['p']) < 2: continue
+        rl = LineString([(q[0], q[1]) for q in rd['p']])
+        x = ls.intersection(rl)
+        if x.is_empty: continue
+        for g in (x.geoms if hasattr(x, 'geoms') else [x]):
+            sc = ls.project(g)
+            ki = int(sc / RAIL_STEP)
+            ry = max(P.hgt(g.x, g.y), 1.6)
+            for k in range(max(0, ki - 8), min(n, ki + 9)):
+                need[k] = max(need[k], ry + FLYOVER)
+            crossings.append((rd['n'], round(g.x), round(g.y)))
+    g = RAIL_GRADE * RAIL_STEP
+    def grade(h, pin):
+        for _ in range(8):
+            for a in range(1, n):
+                if pin[a]: continue
+                h[a] = min(max(h[a], h[a - 1] - g, need[a]), max(h[a - 1] + g, need[a]))
+            for a in range(n - 2, -1, -1):
+                if pin[a]: continue
+                h[a] = min(max(h[a], h[a + 1] - g, need[a]), max(h[a + 1] + g, need[a]))
+        return h
+    h = ground.copy()
+    # smooth the land's profile first
+    for _ in range(4):
+        hs = h.copy()
+        for a in range(n):
+            lo, hi = max(0, a - 14), min(n, a + 15)
+            h[a] = hs[lo:hi].mean()
+    pin = np.zeros(n, bool)
+    pin[0] = True
+    h[0] = CPH_Y
+    h = np.maximum(h, need)
+    h = grade(h, pin)
+    # the stations level, at the height the graded line has through them (cutting into a hill
+    # where it must), then grade again round them
+    stations = []
+    for name, a, b, side in RAIL_STATIONS:
+        s0 = ls.project(Point(a)); s1 = ls.project(Point(b))
+        if s0 > s1: s0, s1 = s1, s0
+        k0 = max(0, int((s0 - 15) / RAIL_STEP)); k1 = min(n - 1, int((s1 + 15) / RAIL_STEP) + 1)
+        y = CPH_Y if name == 'København H' else float(max(h[k0:k1 + 1].mean(), 1.8))
+        if stations:
+            # no steeper from the last station than the line can climb
+            reach = (s0 - 15 - stations[-1][2] - 15) * RAIL_GRADE * 0.92
+            y = min(max(y, stations[-1][4] - reach), stations[-1][4] + reach)
+        h[k0:k1 + 1] = y
+        pin[k0:k1 + 1] = True
+        stations.append([name, round(s0, 1), round(s1, 1), [side[0], side[1]], round(y, 2)])
+    h = grade(h, pin)
+    bad = [k for k in range(1, n) if abs(h[k] - h[k - 1]) > g + 0.02]
+    if bad: print('  railway: grade broken at', [(round(pts[k][0]), round(pts[k][1])) for k in bad[:6]])
+    br = ((h - ground) > 2.4) | water
+    # a viaduct's ends: a few more points so the deck doesn't stop in mid-air
+    brd = br.copy()
+    for k in range(n):
+        if br[k]: brd[max(0, k - 2):min(n, k + 3)] = True
+    P.rail = {'step': RAIL_STEP, 'pts': [[round(float(q[0]), 2), round(float(q[1]), 2), round(float(y), 2), int(b)] for q, y, b in zip(pts, h, brd)],
+              'stations': stations}
+    P.rail_line = ls
+    cut = (ground - h).max()
+    print('  railway: %.1f km, %d stations, flyovers over %s, %.0f m on viaducts, deepest cutting %.1f m, stations at %s' % (ls.length / 1000, len(stations), crossings, brd.sum() * RAIL_STEP, cut, [(st[0], st[4]) for st in stations]))
+
+
+def clear_railway(P):
+    """Nothing stands on the line: buildings, features and trees in its corridor go."""
+    ls = P.rail_line
+    wide = unary_union([ls.interpolate(st[1]).buffer(1) if False else LineString([ls.interpolate(st[1]).coords[0], ls.interpolate(st[2]).coords[0]]).buffer(26) for st in P.rail['stations']])
+    corridor = ls.buffer(9.0).union(wide)
+    nb = len(P.blds)
+    keep = []
+    for b in P.blds:
+        k, cx, cz, ux, uz, L, D = b[:7]
+        nx, nz = -uz, ux
+        poly = Polygon([(cx + ux * L / 2 * sa + nx * D / 2 * sb, cz + uz * L / 2 * sa + nz * D / 2 * sb) for sa, sb in [(-1, -1), (1, -1), (1, 1), (-1, 1)]])
+        if not poly.intersects(corridor): keep.append(b)
+    P.blds = keep
+    nf = len(P.feats)
+    P.feats = [f for f in P.feats if ls.distance(Point(f['x'], f['z'])) > 22.0]
+    nt = len(P.trees)
+    P.trees = [t for t in P.trees if ls.distance(Point(t[0], t[1])) > 9.0]
+    print('  railway corridor: %d buildings, %d features, %d trees cleared' % (nb - len(P.blds), nf - len(P.feats), nt - len(P.trees)))
+
+
 def build(P, sweden_end_y, edge_fn):
     country_roads(P, sweden_end_y)
+    railway(P)
     copenhagen(P)
     for t in TOWNS[1:]:
         town(P, *t)
@@ -947,4 +1109,5 @@ def build(P, sweden_end_y, edge_fn):
             st = fq + dd * 20.0
             P.road('Markvej %d' % nfa, 'track', 1.8, [(float(st[0]), float(st[1])), (float(e[0]), float(e[1]))])
             nfa += 1
+    clear_railway(P)
     print('  plan: %d roads, %d buildings, %d features, %d trees, %d parks' % (len(P.roads), len(P.blds), len(P.feats), len(P.trees), len(P.parks)))

@@ -1130,6 +1130,66 @@ buildings (their windows are a painted facade texture, so a block of flats is a 
 landmarks, bridges and quays, dk_life.gd runs the boats. The world (and the planet's flat
 circle) grew to fit it. `--dkviews DIR names [frames]` takes the pictures.
 
+### Getting about in Denmark
+
+- **Bikes**: city bikes (step-through frame, wicker basket, bell) stand in racks round
+  Copenhagen: Rådhuspladsen, Kongens Nytorv, Nyhavn, Vesterbrogade, Tivoli, Christianshavn,
+  Islands Brygge, Amager Strand, outside København H. F to get on. W pedals (you see yourself on
+  it, legs going round with the cranks), Shift stands you up on the pedals for more, S brakes (and
+  walks it backwards when stopped), A/D steer, B rings the bell, L the lamp. About 20 km/h
+  sitting, 30 standing, more downhill and less uphill; it leans into the corners and takes a kerb.
+  V for the view from the saddle.
+- **Box mopeds** (knallert): Puch Maxi-style, at farm gates all over the country and outside
+  Nyborg station, most with a red post box on the rack. I kicks the two-stroke into life; 45 km/h
+  flat out, quick off the mark, no reverse.
+- **The IC3**: DSB's red-and-white InterCity train with its black rubber nose, three cars, waits
+  in **København H** by Tivoli. The line runs west to Roskilde (in a cutting under the town),
+  Korsør, over the Great Belt on its own viaduct beside the bridges, Nyborg, Odense, over the
+  Little Belt, Fredericia and north to **Aarhus H**: 4 km, seven stations, level crossings with
+  barriers on the country roads. It drives like the Swedish train (I starts the engines, W/S the
+  power-brake lever, Space the emergency brake, R changes ends) and the cab's screen shows the next
+  station. The line is planned with the rest of Denmark in tools/denmark_plan.py (it keeps north of
+  the E20 the whole way, so never has to cross it) and runs as a third line in railway.gd.
+
+Test flags: `--biketest`, `--mopedtest` (ride the nearest one hard and report: `--here` puts it
+where `--at` puts you), `--bike`/`--moped` (just get on), `--dktraintest` (drive the IC3 to
+Aarhus, stopping at every station), `--dktrain` (get in it).
+
+## JAS 39 Gripen
+
+A Saab JAS 39 Gripen E of F 17 stands in its arched shelter at the west end of Småland Airport's
+apron, nose to the taxiway: a long slim body with the intakes either side under the one-piece
+gold-tinted canopy, all-moving canards that tilt with the stick, the delta wing with its
+elevons, one fin with the wing number, IRIS-T on the wingtips, Meteors under the wings and a drop
+tank, Swedish roundels (three gold crowns on blue) on the wings and intakes.
+
+It's a conventional fighter, not a hover jet. I (or Space) starts the engine. Taxi out with Q/E on
+the nosewheel and B for the brakes, line up on 09, full throttle lights the afterburner; past
+about 200 km/h hold S to lift the nose and it's off in a few hundred metres. In the air it flies
+like the VX-1 wingborne (W/S pitch, A/D roll, Q/E rudder, Space/Shift throttle, G gear), with
+Mach 1 at full burner, and F fires the ejection seat.
+
+The cockpit (V) is after the real one, with no round dials at all:
+
+- the **Wide Area Display**, one panoramic screen across the panel in three parts: a heading-up
+  moving map of the world (the real map, turning under range rings, with everything else that's
+  flying on it; the knob on the left console sets the range), the primary flight display
+  (attitude, speed and altitude tapes in km/h and metres, heading, G and Mach) and the tactical
+  page (a radar sector sweeping 40 km ahead with its contacts and their heights, the stores on a
+  planform, engine N2, EGT and fuel); soft keys along the top, a status line along the bottom;
+- the wide-angle **HUD**, collimated: its pitch ladder sits on the real horizon, the flight path
+  marker shows where you're actually going, with the heading tape, speed and altitude boxes,
+  radar altitude near the ground, G, angle of attack, throttle and AB, and a diamond with the range
+  on anything the radar holds that's in view;
+- the glareshield with MASTER CAUTION, WARN, FIRE and AB lights, the up-front panel with its lit
+  read-out and keys, the small standby display, side consoles of backlit switches, knobs and
+  lamps, the throttle and the centre stick moving with your hands, the gear handle with its three
+  greens, the master arm under a red guard, the Martin-Baker seat with its yellow-and-black
+  handle, the canopy bow with three mirrors. At night it all glows.
+
+`--gripen` gets you in; `--gripentest` (or `--gripen --fly`) does a full-burner take-off from 09;
+`--cabview --pitch -0.2` looks down at the panel.
+
 ## Fyrisstad
 
 A town in Småland modelled on Uppsala, between the railway and the E4. It was planned before it
@@ -1492,6 +1552,9 @@ scripts/train.gd        the train: locomotive, coaches, driving trailer, running
 scripts/train_cockpit.gd the driving cab
 scripts/supercar.gd     the Vind RS model (lofted body, canopy, wing, wheels)
 scripts/jet.gd          the VX-1 VTOL jet: model and hover/flight model
+scripts/gripen.gd       the JAS 39 Gripen at Småland Airport: model, shelter, take-off rotation
+scripts/gripen_cockpit.gd  the Gripen's cockpit: the wide area display, the HUD, the consoles
+scripts/two_wheeler.gd  Denmark's city bikes and box mopeds, with you riding them
 scripts/jet_cockpit.gd  the VX-1 cockpit and head-up display
 scripts/area_femtioett.gd  Area FemtioEtt: the hidden base in the fells, and its levelled site
 scripts/alien_craft.gd  the alien craft: model, flight and warp

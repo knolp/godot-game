@@ -580,7 +580,7 @@ func _rail() -> void:
 		if contains(lc.x, lc.y): _stamp(lc.x, lc.y, site[2], M_CLEAR)
 	for st in City.rail.stations:
 		var c: Vector2 = st.a + st.u * st.len * 0.5
-		if contains(c.x, c.y): places.append([Railway.PLACE_NAMES.get(st.name, st.name), c.x, c.y, 110.0, "Järnvägsstation" if st.area != "Norge" else "Jernbanestasjon"])
+		if contains(c.x, c.y): places.append([Railway.PLACE_NAMES.get(st.name, st.name), c.x, c.y, 110.0, "Jernbanestasjon" if st.area == "Norge" else ("Station" if st.area == "Danmark" else "Järnvägsstation")])
 
 ## Small things added last, from their own random numbers (a region overrides this and calls
 ## _furnish too).

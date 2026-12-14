@@ -248,6 +248,9 @@ func _build_intro(rootc: Control) -> void:
 			["VX-1 jet", "VTOL pad at the airfield: I start, Space hover up, N nozzle aft to fly, G gear"],
 			["Vind RS", "The orange hypercar on 7th Ave: 340 km/h, mind the corners"],
 			["Train", "Midtown Central, west of the city: I pantograph, W/S power-brake lever, J points, R change ends"],
+			["Gripen", "Shelter at Småland Airport: I start, full throttle = afterburner, S past 200 km/h to rotate"],
+			["Bike / moped", "Copenhagen's racks, Danish farm gates: W pedal (Shift stand up) or I to start, B bell"],
+			["IC3", "København H to Aarhus H: I engines, W/S lever, R change ends"],
 			["Tab / Esc", "World map / pause menu with settings"],
 			["Right mouse / Ctrl", "Zoom"], ["T", "Dusk, night, day"]]:
 		keys.add_child(_label(kv[0], 13, INK))

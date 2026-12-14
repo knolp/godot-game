@@ -50,6 +50,9 @@ var _boom := false
 var _crash_t := 0.0
 var _warn_t := 0.0
 var _exit := Vector3.ZERO
+var nm := "VX-1"                 # what it's called in the messages
+var thrust_k := 1.0              # the Gripen's engine is no hover-jet's
+var rotates := false             # conventional: pull back on the take-off run to lift the nose
 var bot := {}                    # tests: {"ein", "ain", "rin", "up", "dn"} instead of the keyboard
 
 var model: Node3D
@@ -272,7 +275,7 @@ func near(p: Vector3, r := 6.0) -> bool:
 func enter() -> void:
 	occupied = true
 	synth.active = true
-	if not engine: toast.emit("VX-1: press I to start the engine")
+	if not engine: toast.emit("%s: press I to start the engine" % nm)
 
 func leave() -> bool:
 	if not on_ground or vel.length() > 1.0:
@@ -285,6 +288,9 @@ func leave() -> bool:
 	return true
 
 func exit_point() -> Vector3: return _exit
+
+## Where the pilot's eye is, in the cockpit's space (the ejection seat goes from below it).
+func eye_local() -> Vector3: return JetCockpit.EYE
 
 func set_cockpit(on: bool, cam: Camera3D = null) -> void:
 	for e in hide_inside: e.visible = not on and not (ejected and e == canopy_mi)
@@ -399,6 +405,7 @@ func fly(dt: float) -> void:
 	# cleared to go supersonic, so the wall of drag sits much further out
 	ab_k = move_toward(ab_k, 1.0 if burner else 0.0, dt * 0.8)
 	if burner: thrust *= 2.5
+	thrust *= thrust_k
 	var force := tdir * thrust + Vector3(0, -MASS * G, 0)
 	# wings
 	var q := 0.5 * RHO * v * v
@@ -454,7 +461,9 @@ func fly(dt: float) -> void:
 		cmd.y += -_bank() * 0.6 * (1.0 - nozzle)
 	omega = omega.lerp(cmd, minf(1.0, dt * 4.0))
 	if on_ground:
-		omega.x = 0.0; omega.z = 0.0
+		omega.z = 0.0
+		# a conventional take-off: past rotation speed, pulling back lifts the nose
+		omega.x = minf(cmd.x, 0.0) * 0.7 if rotates and vel.dot(fwd) > 52.0 and ein < 0.0 else 0.0
 		var roll_v := vel.dot(fwd)
 		omega.y = -rin * clampf(absf(roll_v) / 8.0, 0.0, 1.0) * 0.5 * signf(roll_v) - rin * 0.6 * nozzle * spool
 	b = b * Basis(Vector3.RIGHT, omega.x * dt) * Basis(Vector3.UP, omega.y * dt) * Basis(Vector3.BACK, omega.z * dt)
@@ -474,7 +483,9 @@ func fly(dt: float) -> void:
 		if vel.y < 0: vel.y = 0.0
 		# level out on the ground, keep the heading
 		var yaw := atan2(b.z.x, b.z.z)
-		b = b.slerp(Basis(Vector3.UP, yaw), minf(1.0, dt * 6.0))
+		var keep := 0.0
+		if rotates and vel.dot(b.z) > 40.0: keep = clampf(asin(clampf(b.z.y, -1.0, 1.0)), 0.0, 0.24)
+		b = b.slerp(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -keep), minf(1.0, dt * 6.0))
 		var vh := Vector3(vel.x, 0, vel.z)
 		var vf2 := vh.dot(Vector3(sin(yaw), 0, cos(yaw)))
 		var decel := 0.4 + (6.0 if brakes else 0.0)
@@ -522,7 +533,7 @@ func _crash(msg: String) -> void:
 	if vel.length() > 30.0 or vel.y < -12.0:
 		_kaboom(msg)
 		return
-	toast.emit(msg + " The VX-1 is back on its pad.")
+	toast.emit(msg + " The %s is back %s." % [nm, "on its pad" if nm == "VX-1" else "in its shelter"])
 	print("  jet crash: ", msg, " at ", global_position, " v ", vel)
 	synth.play("clunk")
 	reset()
@@ -550,7 +561,7 @@ func hint() -> String:
 
 ## Into the ground (or anything) at speed: no towing this one away in one piece.
 func _kaboom(msg: String) -> void:
-	toast.emit(msg + " KABOOM. " + ("It'll be back on its pad." if occupied else "The VX-1 came down without you."))
+	toast.emit(msg + " KABOOM. " + ("It'll be back on its pad." if occupied else "The %s came down without you." % nm))
 	exploded.emit(global_position, 1.3, Color(0.49, 0.52, 0.55))
 	visible = false
 	_wreck_t = 6.0

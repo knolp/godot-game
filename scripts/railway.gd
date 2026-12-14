@@ -14,6 +14,7 @@ const STEP := 3.0
 const GRADE := 0.035
 const TRUNK := 0
 const BRANCH := 1
+const DK := 2               # Denmark's InterCity line, København H to Aarhus H (planned offline)
 const GAUGE := 1.435
 const PLAT_IN := 1.75       # platform edge, from the track centre
 const PLAT_OUT := 7.25
@@ -49,7 +50,7 @@ const STATIONS := [
 ## What the station is called on signs and in the place names (in the local language).
 const PLACE_NAMES := {"Fyrisstad C": "Fyrisstad C", "Midtown Central": "Midtown Central", "Kuusijärvi": "Kuusijärven asema", "Fjordbu": "Fjordbu stasjon", "Österby": "Österby station"}
 
-var lines: Array = []        # {name, pts: PackedVector2Array, h: PackedFloat32Array, pin: PackedByteArray, len}
+var lines: Array = []        # {name, pts: PackedVector2Array, h: PackedFloat32Array, pin: PackedByteArray, len, br (viaducts: PackedByteArray)}
 var sJ := 0.0                # the junction, as a distance along the trunk
 var stations: Array = []     # {name, line, s0, s1, a, u, n, side, y, box, area}
 var crossings: Array = []    # {line, s, p, y, road_dir, w}
@@ -78,6 +79,39 @@ func _init() -> void:
 		var bx := Rect2(a, Vector2.ZERO).expand(b).grow(PLAT_OUT + 12.0)
 		stations.append({"name": d[0], "line": li, "s0": s0, "s1": s1, "a": a, "u": u, "n": n, "side": side,
 			"len": a.distance_to(b), "y": 0.0, "box": bx, "area": d[5], "colour": d[6], "house": d.size() < 8 or d[7] != "no_house"})
+
+## Denmark's line, as tools/denmark_plan.py laid it out: points every 3 m with heights already
+## worked out (up on viaducts over the Great Belt and the Little Belt), and its stations.
+func add_dk(R: Dictionary) -> void:
+	if R.is_empty() or lines.size() != DK: return
+	var pts := PackedVector2Array()
+	var h := PackedFloat32Array()
+	var br := PackedByteArray()
+	for q in R.pts:
+		pts.append(Vector2(q[0], q[1])); h.append(q[2]); br.append(int(q[3]))
+	var pin := PackedByteArray()
+	pin.resize(pts.size())
+	lines.append({"name": "InterCity", "pts": pts, "h": h, "pin": pin, "len": (pts.size() - 1) * STEP, "br": br})
+	for d in R.stations:
+		var s0: float = d[1]
+		var s1: float = d[2]
+		var a := pos2(DK, s0)
+		var b := pos2(DK, s1)
+		var u := (b - a).normalized()
+		var n := Vector2(-u.y, u.x)
+		var sp := Vector2(d[3][0], d[3][1])
+		var side := 1.0 if (sp - a).dot(n) > 0.0 else -1.0
+		for k in range(maxi(0, int((s0 - 15.0) / STEP)), mini(pts.size() - 1, int((s1 + 15.0) / STEP) + 1) + 1): pin[k] = 1
+		stations.append({"name": d[0], "line": DK, "s0": s0, "s1": s1, "a": a, "u": u, "n": n, "side": side,
+			"len": a.distance_to(b), "y": float(d[4]), "box": Rect2(a, Vector2.ZERO).expand(b).grow(PLAT_OUT + 12.0), "area": "Danmark", "colour": 0xb01a2e, "house": true})
+	lines[DK].pin = pin
+
+## Is (line, point k) up on a viaduct?
+func bridged(li: int, k: int) -> bool:
+	var L: Dictionary = lines[li]
+	if not L.has("br"): return false
+	var br: PackedByteArray = L.br
+	return k >= 0 and k < br.size() and br[k] == 1
 
 ## A Catmull-Rom through the control points, resampled every STEP metres along its length.
 func _line(name: String, ctrl: Array) -> Dictionary:
@@ -156,6 +190,7 @@ func project(li: int, p: Vector2) -> Vector2:
 ## both tracks: +s runs south on the trunk and west on the branch, away from Midtown Central.
 func walk(li: int, s: float, d: float) -> Array:
 	var ns := s + d
+	if li == DK: return [DK, ns]
 	if li == TRUNK:
 		if sw_branch and s <= sJ and ns > sJ: return [BRANCH, ns - sJ]
 		return [TRUNK, ns]
@@ -164,6 +199,7 @@ func walk(li: int, s: float, d: float) -> Array:
 
 ## How far (line, s) is from the junction.
 func to_junction(li: int, s: float) -> float:
+	if li == DK: return 1e9
 	return absf(s - sJ) if li == TRUNK else s
 
 func station_at(li: int, s: float, margin := 0.0) -> Dictionary:
@@ -238,6 +274,7 @@ func fix_crossings(region: NorwayLand) -> void:
 			var a := pts[k]
 			var b := pts[k + 1]
 			if not region.contains(a.x, a.y): continue
+			if bridged(li, k) or bridged(li, k + 1): continue      # the road passes under
 			var key := int(floor(a.x / 20.0)) * 100000 + int(floor(a.y / 20.0))
 			if not region.road_cells.has(key): continue
 			for e in region.road_cells[key]:
@@ -279,6 +316,7 @@ func carve(H: PackedFloat32Array, x0: float, z0: float, cs: float, nxc: int, nzc
 		for k in pts.size():
 			var p := pts[k]
 			if p.x < x0 - 30 or p.x > x1 + 30 or p.y < z0 - 30 or p.y > z1 + 30: continue
+			if bridged(li, k): continue       # a viaduct leaves the land (and the sea) under it be
 			var wide := not station_at(li, k * STEP, 10.0).is_empty()
 			var rr := 30.0 if wide else 22.0
 			var rc := int(ceil(rr / cs))
@@ -354,17 +392,21 @@ func build(parent: Node3D, col: CityCollision) -> void:
 				City.vis(mi, spec[1])
 			k0 = k1
 		_buffer_stop(li, length(li), col)
-		if li == TRUNK: _buffer_stop(li, 0.0, col)
-	var sb := GeoBuilder.new()
-	for st in stations: _station(st, sb, col)
-	var smi := MeshInstance3D.new()
-	smi.mesh = sb.to_mesh()
-	smi.material_override = mat
-	root.add_child(smi)
-	City.vis(smi, 1500.0)
+		if li != BRANCH: _buffer_stop(li, 0.0, col)
+	# one mesh per station (a visibility range is measured to a mesh's middle)
+	for st in stations:
+		var sb := GeoBuilder.new()
+		_station(st, sb, col)
+		var smi := MeshInstance3D.new()
+		smi.mesh = sb.to_mesh()
+		smi.material_override = mat
+		root.add_child(smi)
+		City.vis(smi, 1500.0)
 	for ci in crossings.size(): _crossing(ci, col)
 	_junction_sign()
-	print("  railway: %.1f km of track, %d stations, %d level crossings, %d ms" % [(length(TRUNK) + length(BRANCH)) / 1000.0, stations.size(), crossings.size(), Time.get_ticks_msec() - t0])
+	var total := 0.0
+	for li in lines.size(): total += length(li)
+	print("  railway: %.1f km of track, %d stations, %d level crossings, %d ms" % [total / 1000.0, stations.size(), crossings.size(), Time.get_ticks_msec() - t0])
 
 ## An oriented box: centre c (bottom at c.y), along unit u, half-length a, half-width b, height h.
 static func obox(g: GeoBuilder, c: Vector3, u: Vector2, a: float, b: float, h: float, colr: Color) -> void:
@@ -401,16 +443,19 @@ func _track_chunk(li: int, k0: int, k1: int, bed: GeoBuilder, det: GeoBuilder, w
 		var nb := Vector2(-ub.y, ub.x)
 		var ya := hh[k]
 		var yb := hh[k + 1]
-		# ballast: a flat top and two slopes down into the ground
+		# ballast: a flat top and two slopes down into the ground (or a viaduct's deck)
 		var A0 := a + na * 1.9; var A1 := a - na * 1.9
 		var B0 := b + nb * 1.9; var B1 := b - nb * 1.9
 		bed.face([Vector3(A0.x, ya - 0.22, A0.y), Vector3(B0.x, yb - 0.22, B0.y), Vector3(B1.x, yb - 0.22, B1.y), Vector3(A1.x, ya - 0.22, A1.y)], Vector3.UP, stone)
-		for sd in [1.0, -1.0]:
-			var e0: Vector2 = a + na * 1.9 * sd
-			var e1: Vector2 = b + nb * 1.9 * sd
-			var o0: Vector2 = a + na * 3.4 * sd
-			var o1: Vector2 = b + nb * 3.4 * sd
-			bed.face([Vector3(e0.x, ya - 0.22, e0.y), Vector3(e1.x, yb - 0.22, e1.y), Vector3(o1.x, yb - 1.1, o1.y), Vector3(o0.x, ya - 1.1, o0.y)], Vector3(0, 1, 0), stone2)
+		if bridged(li, k) and bridged(li, k + 1):
+			_viaduct(k, a, b, na, nb, ya, yb, bed, det, col)
+		else:
+			for sd in [1.0, -1.0]:
+				var e0: Vector2 = a + na * 1.9 * sd
+				var e1: Vector2 = b + nb * 1.9 * sd
+				var o0: Vector2 = a + na * 3.4 * sd
+				var o1: Vector2 = b + nb * 3.4 * sd
+				bed.face([Vector3(e0.x, ya - 0.22, e0.y), Vector3(e1.x, yb - 0.22, e1.y), Vector3(o1.x, yb - 1.1, o1.y), Vector3(o0.x, ya - 1.1, o0.y)], Vector3(0, 1, 0), stone2)
 		# sleepers every 0.6 m
 		var s := 0.0
 		while s < STEP:
@@ -456,6 +501,41 @@ func _track_chunk(li: int, k0: int, k1: int, bed: GeoBuilder, det: GeoBuilder, w
 			obox(wire, Vector3(mid.x, ya + 6.7, mid.y), au, m.distance_to(arm_end) * 0.5, 0.05, 0.1, steel)
 			obox(wire, Vector3(mid.x, ya + 5.6, mid.y), au, m.distance_to(arm_end) * 0.5, 0.04, 0.08, steel)
 			col.add_circle(m.x, m.y, 0.25, ya - 1.0, ya + 7.5)
+
+## A concrete box-girder viaduct under the track: deck, side beams with a railing, and a pair of
+## piers every 36 m down to the ground or the sea bed.
+func _viaduct(k: int, a: Vector2, b: Vector2, na: Vector2, nb: Vector2, ya: float, yb: float, bed: GeoBuilder, det: GeoBuilder, col: CityCollision) -> void:
+	var conc := City.col(0xb8b4ac)
+	var conc2 := City.col(0x8e8a84)
+	var rail_c := City.col(0x6a7078)
+	var W := 3.3
+	for sd in [1.0, -1.0]:
+		var e0: Vector2 = a + na * W * sd
+		var e1: Vector2 = b + nb * W * sd
+		var nrm := Vector3(na.x * sd, 0, na.y * sd)
+		# the side of the deck, and its edge beam standing above the ballast
+		bed.face([Vector3(e0.x, ya + 0.35, e0.y), Vector3(e1.x, yb + 0.35, e1.y), Vector3(e1.x, yb - 1.7, e1.y), Vector3(e0.x, ya - 1.7, e0.y)], nrm, conc)
+		var i0: Vector2 = a + na * (W - 0.3) * sd
+		var i1: Vector2 = b + nb * (W - 0.3) * sd
+		bed.face([Vector3(i0.x, ya + 0.35, i0.y), Vector3(i1.x, yb + 0.35, i1.y), Vector3(e1.x, yb + 0.35, e1.y), Vector3(e0.x, ya + 0.35, e0.y)], Vector3.UP, conc)
+		bed.face([Vector3(i1.x, yb + 0.35, i1.y), Vector3(i0.x, ya + 0.35, i0.y), Vector3(i0.x, ya - 0.22, i0.y), Vector3(i1.x, yb - 0.22, i1.y)], -nrm, conc2)
+		# a railing along the top
+		det.face([Vector3(e0.x, ya + 1.3, e0.y), Vector3(e1.x, yb + 1.3, e1.y), Vector3(e1.x, yb + 1.22, e1.y), Vector3(e0.x, ya + 1.22, e0.y)], nrm, rail_c)
+		if k % 2 == 0:
+			obox(det, Vector3(e0.x, ya + 0.35, e0.y), na, 0.04, 0.04, 0.95, rail_c)
+	# the underside
+	var A0 := a + na * W; var A1 := a - na * W
+	var B0 := b + nb * W; var B1 := b - nb * W
+	bed.face([Vector3(A1.x, ya - 1.7, A1.y), Vector3(B1.x, yb - 1.7, B1.y), Vector3(B0.x, yb - 1.7, B0.y), Vector3(A0.x, ya - 1.7, A0.y)], Vector3.DOWN, conc2)
+	# piers
+	if k % 12 == 0:
+		var foot := minf(City.land_y(a.x, a.y), ya - 2.0) - 3.0
+		obox(bed, Vector3(a.x, foot, a.y), na, 2.6, 1.1, ya - 1.7 - foot, conc)
+		obox(bed, Vector3(a.x, ya - 2.3, a.y), na, 3.3, 1.4, 0.6, conc2)
+		if City.land_y(a.x, a.y) < City.WATER_Y:
+			obox(bed, Vector3(a.x, foot, a.y), na, 3.4, 1.8, City.WATER_Y + 0.6 - foot, conc2)      # the cutwater footing
+		for e in [-1.6, 0.0, 1.6]:
+			col.add_circle(a.x + na.x * e, a.y + na.y * e, 1.1, foot, ya - 1.7)
 
 func _buffer_stop(li: int, s_end: float, col: CityCollision) -> void:
 	var into := -1.0 if s_end > 1.0 else 1.0      # direction from the end back along the line
@@ -526,6 +606,11 @@ func _station(st: Dictionary, g: GeoBuilder, col: CityCollision) -> void:
 	if st.house:
 		var wall := City.col(0x9a4a32)
 		var roof := City.col(0x2e3236)
+		if st.area == "Danmark":
+			# Danish stations: red brick with a slate roof; København H, bigger, under copper
+			wall = City.col(0xa04a34); roof = City.col(0x3a3e44); hw = 11.0
+			if st.name == "København H":
+				roof = City.col(0x5f9a84); hw = 26.0
 		match st.name:
 			"Kuusijärvi":
 				wall = City.col(0xd8b45a); roof = City.col(0x8e3a28); hw = 9.0

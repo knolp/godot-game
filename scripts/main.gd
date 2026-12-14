@@ -39,9 +39,12 @@ var _shadow_d := 260.0
 var _shadow_4 := true
 var _in_norway := false
 var sleds: Array = []
+var wheels2: Array = []              # TwoWheelers: the Copenhagen city bikes and the box mopeds
 var rail: Railway
 var train: Train
+var dk_train: Train                   # the IC3 between København H and Aarhus H
 var jet: Jet
+var gripen: Gripen                   # JAS 39 at Småland Airport's west end
 var alien: AlienCraft
 var landmarks: Landmarks
 var heli: Helicopter
@@ -160,6 +163,7 @@ func _ready() -> void:
 	denmark = DenmarkLand.new(self, col, arch, "Danmark")
 	denmark.water_mat = city.water_mat
 	denmark.city_mats = [city.facade_mats[2], city.shop_mat]
+	rail.add_dk(denmark.D.get("rail", {}))
 	await _load_step("Building Denmark: Copenhagen, the islands, the bridges", 0.66)
 	denmark.build()
 	City.denmark = denmark
@@ -215,6 +219,12 @@ func _ready() -> void:
 	add_child(jet)
 	jet.setup(col, north.jet_spawn)
 	jet.toast.connect(hud.show_toast)
+	gripen = Gripen.new()
+	add_child(gripen)
+	var gf := -Airport.N
+	gripen.setup(col, Transform3D(Basis(Vector3.UP, atan2(gf.x, gf.y)), Airport.w3(-540.0, 160.0, Airport.y0 + 0.08)))
+	gripen.toast.connect(hud.show_toast)
+	gripen.contacts = _radar_contacts
 	alien = AlienCraft.new()
 	add_child(alien)
 	alien.setup(col, north.alien_spawn)
@@ -316,6 +326,12 @@ func _ready() -> void:
 	add_child(train)
 	train.setup(col, rail)
 	train.toast.connect(hud.show_toast)
+	if rail.lines.size() > Railway.DK:
+		dk_train = Train.new()
+		add_child(dk_train)
+		dk_train.setup(col, rail, true)
+		dk_train.toast.connect(hud.show_toast)
+	_place_two_wheelers()
 	Signs.finish(self)
 	Props.finish_pools(self)
 	people = People.new()
@@ -376,7 +392,7 @@ func _ready() -> void:
 	add_child(veil_l)
 	demon.setup(col, veil_l)
 	gear.heart_used.connect(_demon_begin)
-	for v in [heli, plane, jumbo, jet, rocket]: v.exploded.connect(_on_exploded)
+	for v in [heli, plane, jumbo, jet, gripen, rocket]: v.exploded.connect(_on_exploded)
 	# you and what's in your hands are seen inside the rooms too; the rooms only from inside
 	Interiors.tag_me(cam)
 	Interiors.tag_me(avatar)
@@ -387,6 +403,7 @@ func _ready() -> void:
 	menu = PauseMenu.new()
 	add_child(menu)
 	menu.map_tex = hud.map.tex
+	gripen.map_tex = hud.map.tex
 	menu.settings_changed.connect(_apply_settings)
 	menu.travel.connect(_fast_travel)
 	menu.travel_far.connect(_travel_far)
@@ -413,7 +430,7 @@ func _ready() -> void:
 	_apply_settings(menu.settings)
 	# the cockpits' knobs, switches, labels and needles cast no shadows: hundreds of little things,
 	# each drawn again into every shadow cascade, for shadows nobody would see
-	for v in [heli, plane, jumbo, jet, alien, rocket]:
+	for v in [heli, plane, jumbo, jet, gripen, alien, rocket]:
 		if v.get("cockpit") is Node: _thin_shadows(v.cockpit, 0.35)
 	_thin_shadows(interior, 0.35)
 	# the few huge merged meshes, cut into tiles in the background so less is drawn (mesh_tiler.gd)
@@ -2017,9 +2034,55 @@ func _dev_args() -> void:
 			train.pant_up = true; train.pant = 1.0; train.breaker = true; train.lights = true
 			train.bot = 0.8
 			for f in 600: train.fly(1.0 / 30.0)
+	if args.has("--gripen") or args.has("--gripentest"):
+		var gp := gripen.global_position
+		player.x = gp.x + 4.0; player.z = gp.z; player.y = City.ground_y(player.x, player.z)
+		_enter_air(gripen)
+		if args.has("--gripentest") or args.has("--fly"):
+			# lined up on 09, full afterburner, rotate at 220 km/h, climb out
+			gripen.global_transform = Transform3D(Basis(Vector3.UP, atan2(Airport.U.x, Airport.U.y)), Airport.w3(-Airport.HL + 40.0, 0.0, City.ground_y(Airport.w(-Airport.HL + 40.0, 0.0).x, Airport.w(-Airport.HL + 40.0, 0.0).y)))
+			gripen.engine = true; gripen.spool = 1.0; gripen.throttle = 1.0
+			var gt := 0.0
+			var g_rot := -1.0
+			var g_off := -1.0
+			var g_roll := 0.0
+			var g0 := gripen.global_position
+			while gt < 40.0:
+				var kmh := gripen.speed_kmh()
+				var ein := 0.0
+				if kmh > 220.0 and gripen.on_ground: ein = -0.8
+				if not gripen.on_ground: ein = clampf((0.2 - asin(gripen.global_basis.z.y)) * -3.0, -1.0, 1.0)
+				if gt > 22.0: gripen.gear = false
+				gripen.bot = {"up": 1.0, "ein": ein}
+				gripen.fly(1.0 / 30.0)
+				gt += 1.0 / 30.0
+				if g_rot < 0.0 and ein < 0.0: g_rot = gt
+				if g_off < 0.0 and not gripen.on_ground:
+					g_off = gt
+					g_roll = Vector2(gripen.global_position.x - g0.x, gripen.global_position.z - g0.z).length()
+				if args.has("--fly") and not args.has("--gripentest") and gt > 14.0: break
+			print("gripentest: rotate at %.1f s, airborne at %.1f s after %.0f m, after %.0f s: %.0f km/h, %.0f m up, %.1f G, gear %s, burner %s" % [g_rot, g_off, g_roll, gt, gripen.speed_kmh(), gripen.altitude(), gripen.gload, "down" if gripen.gear else "up", gripen.burner])
+			gripen.bot = {}
+	if args.has("--dktrain") or args.has("--dktraintest"):
+		var dst: Dictionary = {}
+		for d in rail.stations:
+			if d.line == Railway.DK:
+				dst = d
+				break
+		if dk_train and not dst.is_empty():
+			var dq: Vector2 = dst.a + dst.u * dst.len * 0.85 + dst.n * dst.side * 3.5
+			player.x = dq.x; player.z = dq.y; player.y = City.ground_y(dq.x, dq.y)
+			_enter_air(dk_train)
+			if args.has("--dktraintest"): _dk_train_test()
+			elif args.has("--fly"):
+				dk_train.pant_up = true; dk_train.pant = 1.0; dk_train.breaker = true; dk_train.lights = true
+				dk_train.bot = 0.8
+				for f in 600: dk_train.fly(1.0 / 30.0)
 	if args.has("--cabview") and flying:
 		chase = false
 		aircraft.set_cockpit(true, cam)
+		var pli := args.find("--pitch")
+		if pli >= 0: player.pitch = float(args[pli + 1])
 	if args.has("--traintest"):
 		_train_test()
 	if args.has("--sled") or args.has("--sledtest"):
@@ -2047,6 +2110,42 @@ func _dev_args() -> void:
 			for f in 240: sl.fly(1.0 / 60.0)
 			print("sledtest: %.0f km/h after 8 s, turned %.0f° in 2 s, %.0f km/h after braking, travelled %.0f m, on snow %s, %d blocked frames, at (%.0f, %.0f)" % [v8, turned, sl.speed_kmh(), Vector2(sl.global_position.x - p0.x, sl.global_position.z - p0.z).length(), sl.snowy(sl.global_position.x, sl.global_position.z), sl.bumps, sl.global_position.x, sl.global_position.z], " ", sl.why)
 			sl.bot = Vector2.INF
+	if args.has("--biketest") or args.has("--mopedtest") or args.has("--bike") or args.has("--moped"):
+		# the nearest bike (or moped) to where you stand: get on; the tests ride it hard
+		var want_k := TwoWheeler.BIKE if args.has("--biketest") or args.has("--bike") else TwoWheeler.MOPED
+		var tb: TwoWheeler = null
+		for tw in wheels2:
+			if tw.kind != want_k: continue
+			if tb == null or Vector2(tw.global_position.x - player.x, tw.global_position.z - player.z).length() < Vector2(tb.global_position.x - player.x, tb.global_position.z - player.z).length(): tb = tw
+		if tb:
+			_enter_air(tb)
+			if want_k == TwoWheeler.MOPED: tb.press("KEY")
+			if args.has("--biketest") or args.has("--mopedtest"):
+				if args.has("--here"):
+					tb.global_position = Vector3(player.x, City.ground_y(player.x, player.z), player.z)
+					tb.yaw = player.yaw + PI
+				var tw0: Vector3 = tb.global_position
+				tb.bot = Vector2(1.0, 0.0)
+				for f in 360: tb.fly(1.0 / 60.0)
+				var tw6: float = tb.speed_kmh()
+				tb.bot_stand = true
+				for f in 240: tb.fly(1.0 / 60.0)
+				var tw10: float = tb.speed_kmh()
+				tb.bot_stand = false
+				tb.bot = Vector2(1.0, 0.7)
+				var twy: float = tb.yaw
+				for f in 120: tb.fly(1.0 / 60.0)
+				var twroll: float = rad_to_deg(tb.roll)
+				var twturn: float = rad_to_deg(absf(wrapf(tb.yaw - twy, -PI, PI)))
+				tb.bot = Vector2(-1.0, 0.0)
+				for f in 180: tb.fly(1.0 / 60.0)
+				print("%s from (%.0f, %.0f): %.0f km/h after 6 s, %.0f after 4 more%s, turned %.0f° in 2 s leaning %.0f°, %.1f km/h after braking, top %.0f, %.0f m, %d bumps" % ["biketest" if want_k == TwoWheeler.BIKE else "mopedtest", tw0.x, tw0.z, tw6, tw10, " standing" if want_k == TwoWheeler.BIKE else "", twturn, twroll, tb.speed_kmh(), tb.vmax * 3.6, Vector2(tb.global_position.x - tw0.x, tb.global_position.z - tw0.z).length(), tb.bumps])
+				tb.bot = Vector2.INF
+			elif args.has("--here"):
+				tb.global_position = Vector3(player.x, City.ground_y(player.x, player.z), player.z)
+				tb.yaw = player.yaw + PI
+				tb.fly(0.016)
+			if args.has("--fly"): tb.bot = Vector2(1.0, 0.0)
 	if args.has("--boattest"):
 		_enter_air(speedboat)
 		speedboat.engine = true
@@ -3168,8 +3267,15 @@ func _toggle_car() -> void:
 		if sled.near(me):
 			_enter_air(sled)
 			return
+	for tw in wheels2:
+		if tw.near(me):
+			_enter_air(tw)
+			return
 	if train.near(me):
 		_enter_air(train)
+		return
+	if dk_train and dk_train.near(me):
+		_enter_air(dk_train)
 		return
 	if heli.near(me):
 		_enter_air(heli)
@@ -3183,6 +3289,9 @@ func _toggle_car() -> void:
 	if jet.near(me):
 		_enter_air(jet)
 		return
+	if gripen.near(me):
+		_enter_air(gripen)
+		return
 	if alien.near(me):
 		_enter_air(alien)
 		return
@@ -3194,6 +3303,69 @@ func _toggle_car() -> void:
 	_enter_car(car)
 	hud.show_toast("Road train: a prime mover and three trailers, 53 m of it. Keep left." if car.truck else "Vind RS: 340 km/h, careful" if car.hyper else ("Ulv R4 rally car · Space: handbrake" if car.rally else ("Taxi" if car.taxi else "Sedan")))
 
+## What the Gripen's radar sees: everything else that flies, and the trains.
+func _radar_contacts() -> Array:
+	var out := []
+	for v in [heli, plane, jumbo, jet, alien]:
+		if v != aircraft and v.visible: out.append([v.global_position, "air"])
+	for pl in air_traffic.planes:
+		var nd: Node3D = pl.node
+		if nd.visible: out.append([nd.global_position, "air"])
+	for t in [train, dk_train]:
+		if t: out.append([t.global_position, "ground"])
+	return out
+
+## The rideable bikes in Copenhagen's racks and the box mopeds at Danish farm gates.
+func _place_two_wheelers() -> void:
+	if denmark == null or not denmark.ok: return
+	var bikes := [Vector2(-2382, 2662), Vector2(-2286, 2578), Vector2(-2244, 2592), Vector2(-2606, 2700), Vector2(-2058, 2660), Vector2(-2100, 2860), Vector2(-1916, 2700), Vector2(-2468, 2690), Vector2(-2728, 2626), Vector2(-2560, 2667)]
+	var cols := [0x1f3a2a, 0x1c2a4a, 0x7a1e22, 0x1a1a1c, 0xd8d4c8, 0x2a6a8a, 0x3a3a3c, 0x8a6a2a, 0x1f3a2a, 0x7a1e22]
+	for i in bikes.size():
+		var q := _free_spot(bikes[i], 0.5)
+		if q == Vector2.INF: continue
+		_add_two_wheeler(q, 0.4 + i * 1.3, TwoWheeler.BIKE, cols[i])
+	# mopeds: by the gate of a farm, where its track meets the road
+	var gates := []
+	for r in denmark.D.roads:
+		if not str(r.n).begins_with("Markvej"): continue
+		var a := Vector2(r.p[0][0], r.p[0][1])
+		var b := Vector2(r.p[r.p.size() - 1][0], r.p[r.p.size() - 1][1])
+		var d := (a - b).normalized()
+		gates.append([b + d * 9.0 + Vector2(-d.y, d.x) * 3.0, atan2(-d.x, -d.y)])
+	gates.sort_custom(func(g1, g2): return g1[0].x < g2[0].x)
+	var mcols := [0xc8202a, 0xe8dcb0, 0x2a8a8a, 0xd8642a, 0x2a5aa8, 0xc8202a, 0x6a8a3a, 0xc8202a]
+	var n := mini(8, gates.size())
+	for i in n:
+		var g: Array = gates[int((i + 0.5) * gates.size() / n)]
+		var q := _free_spot(g[0], 0.6)
+		if q == Vector2.INF: continue
+		_add_two_wheeler(q, g[1] + 1.4, TwoWheeler.MOPED, mcols[i])
+	# and one outside Nyborg's station, over the Great Belt from Sjælland
+	var rq := _free_spot(Vector2(-4400, 2884), 0.6)
+	if rq != Vector2.INF: _add_two_wheeler(rq, 1.6, TwoWheeler.MOPED, 0xc8202a)
+	print("  two wheels: %d bikes, %d mopeds" % [wheels2.filter(func(t): return t.kind == TwoWheeler.BIKE).size(), wheels2.filter(func(t): return t.kind == TwoWheeler.MOPED).size()])
+
+func _add_two_wheeler(q: Vector2, yaw: float, k: int, hex: int) -> void:
+	var tw := TwoWheeler.new()
+	add_child(tw)
+	tw.setup(col, Transform3D(Basis(Vector3.UP, yaw), Vector3(q.x, City.ground_y(q.x, q.y), q.y)), k, hex)
+	tw.toast.connect(hud.show_toast)
+	wheels2.append(tw)
+
+## The nearest open bit of ground (no wall, not in the water) within 14 m of p, or INF.
+func _free_spot(p: Vector2, r: float) -> Vector2:
+	for ring in 15:
+		var n := maxi(1, ring * 6)
+		for k in n:
+			var a := TAU * k / n
+			var q := p + Vector2(cos(a), sin(a)) * ring
+			if not City.in_world(q.x, q.y, 0.3): continue
+			var y := City.ground_y(q.x, q.y)
+			if City.land_y(q.x, q.y) < City.WATER_Y + 0.1 and y < City.WATER_Y + 0.5: continue
+			if col.hits(q.x, q.y, y + 0.5, r + 0.4) or col.hits(q.x, q.y, y + 1.2, r + 0.4): continue
+			return q
+	return Vector2.INF
+
 func _enter_air(a) -> void:
 	aircraft = a
 	flying = true
@@ -3202,11 +3374,14 @@ func _enter_air(a) -> void:
 	player.pitch = 0.0
 	a.enter()
 	a.set_cockpit(false, cam)
-	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Boeing 747 SE-LNA \"Linnéa\" · I quick start, V flight deck" if a == jumbo else ("Snowmobile" if a is Snowmobile else ("SJ Rc6 and InterCity coaches" if a is Train else ("VX-1 VTOL fighter" if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat"))))))))
+	if a is TwoWheeler:
+		hud.show_toast("Cykel: W pedal, Shift stand on the pedals, B bell" if a.kind == TwoWheeler.BIKE else "Knallert: I starts it, 45 km/h flat out")
+		return
+	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Boeing 747 SE-LNA \"Linnéa\" · I quick start, V flight deck" if a == jumbo else ("Snowmobile" if a is Snowmobile else (("DSB IC3 · København H – Aarhus H" if a.dk else "SJ Rc6 and InterCity coaches") if a is Train else (("JAS 39 Gripen E · F 17 · I starts it, V for the cockpit" if a is Gripen else "VX-1 VTOL fighter") if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat"))))))))
 
 func _exit_air() -> void:
 	if aircraft == null: return
-	if aircraft in [heli, plane, jumbo, jet, alien, rocket] and _airborne(aircraft):
+	if aircraft in [heli, plane, jumbo, jet, gripen, alien, rocket] and _airborne(aircraft):
 		_bail_out()
 		return
 	if not aircraft.leave():
@@ -3234,13 +3409,13 @@ func _force_exit() -> void:
 	var v: Vector3 = a.vel if a.get("vel") is Vector3 else fwd * float(a.get("v") if a.get("v") != null else 0.0)
 	var half: float = a.get("beam") * 0.5 + 1.2 if a.get("beam") != null else 2.5
 	var base: Vector3 = a.global_position
-	if a == train: base = (train.bodies[0] if train.cab_end == 0 else train.bodies[train.bodies.size() - 1]).global_position
-	var p: Vector3 = base + side * (3.0 if a == train else half)
+	if a is Train: base = (a.bodies[0] if a.cab_end == 0 else a.bodies[a.bodies.size() - 1]).global_position
+	var p: Vector3 = base + side * (3.0 if a is Train else half)
 	a.set_cockpit(false, cam)
 	a.occupied = false
 	if a.get("synth") != null: a.synth.active = false
 	if a.get("throttle") != null: a.throttle = 0.0
-	if a == train: train.lever = -0.6
+	if a is Train: a.lever = -0.6
 	cam.near = 0.15
 	chase = false
 	flying = false
@@ -3277,11 +3452,12 @@ func _bail_out() -> void:
 	a.set_cockpit(false, cam)
 	a.occupied = false
 	a.synth.active = false
-	if a == jet:
-		jet.engine = false
-		jet.ejected = true
-		var glass := jet.canopy_mi
-		var seat_p: Vector3 = jet.cockpit.global_transform * Vector3(0, JetCockpit.EYE.y - 0.9, JetCockpit.EYE.z)
+	if a is Jet:
+		a.engine = false
+		a.ejected = true
+		var glass: MeshInstance3D = a.canopy_mi
+		var eye_l: Vector3 = a.eye_local()
+		var seat_p: Vector3 = a.cockpit.global_transform * Vector3(0, eye_l.y - 0.9, eye_l.z)
 		sky.start_eject(seat_p, v, facing, b.y, glass)
 		if glass: glass.visible = false
 		hud.show_toast("EJECT! EJECT! EJECT!")
@@ -4039,6 +4215,45 @@ func _jet_test() -> void:
 
 ## Drive the train over every line: north to Kuusijärvi, south through the points to Österby,
 ## back past the junction, then the Norway line to Fjordbu. Prints times, top speeds, stops.
+## Drive the IC3 from København H to Aarhus H, stopping at every station, then back a little.
+func _dk_train_test() -> void:
+	var t := dk_train
+	t.pant_up = true; t.pant = 1.0; t.breaker = true
+	var tt := 0.0
+	var vmax := 0.0
+	var y_lo := INF
+	var y_hi := -INF
+	var stops := []
+	var t0 := Time.get_ticks_msec()
+	while tt < 900.0:
+		var nx := t._next_station()
+		if nx.is_empty():
+			t.bot = -0.6 if t.v > 8.0 else 0.15
+			if t.v < 0.05 and tt > 20.0 and t._lead()[1] > rail.length(Railway.DK) - 40.0: break
+		else:
+			# brake for the station: v^2 = 2 a d, with a margin
+			var d: float = nx.dist
+			var need := sqrt(maxf(0.0, 2.0 * 0.75 * maxf(d - 8.0, 0.0)))
+			t.bot = 1.0 if t.v < need - 1.0 else (-1.0 if t.v > need + 0.3 else 0.0)
+			if d < 16.0: t.bot = -1.0
+			if d < 16.0 and t.v < 0.05:
+				stops.append([nx.name, int(tt)])
+				t.bot = -1.0
+				for f in 40: t.fly(0.05)
+				tt += 2.0
+				# away again: past the platform's middle
+				t.bot = 1.0
+				for f in 60: t.fly(0.05)
+				tt += 3.0
+		t.fly(0.05)
+		tt += 0.05
+		vmax = maxf(vmax, t.speed_kmh())
+		var lp: Vector3 = t.bodies[0].global_position
+		y_lo = minf(y_lo, lp.y); y_hi = maxf(y_hi, lp.y)
+	var lp2: Vector3 = t.bodies[0].global_position
+	print("dktraintest: %.0f s, top %.0f km/h, stops %s, now at (%.0f, %.0f) y %.1f [%.1f..%.1f], s %.0f of %.0f (%d ms)" % [tt, vmax, stops, lp2.x, lp2.z, lp2.y, y_lo, y_hi, t.s, rail.length(Railway.DK), Time.get_ticks_msec() - t0])
+	t.bot = NAN
+
 func _train_test() -> void:
 	var t := train
 	t.pant_up = true; t.pant = 1.0; t.breaker = true
@@ -4127,17 +4342,19 @@ func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1
-	for v in [heli, plane, jumbo, jet, alien, rocket]:
+	for v in [heli, plane, jumbo, jet, gripen, alien, rocket]:
 		if _runs(v): v.fly(dt)
 	_tk("aircraft")
 	if home:
 		speedboat.fly(dt)
 		ferry.fly(dt)
 		for sled in sleds: sled.fly(dt)
+		for tw in wheels2: tw.fly(dt)
 		train.fly(dt)
+		if dk_train: dk_train.fly(dt)
 		_tk("boats, train")
 		landmarks.animate(dt, tod.night)
-		rail.animate(dt, train.points())
+		rail.animate(dt, train.points() + (dk_train.points() if dk_train else []))
 		arch.animate(dt)
 		norway.animate(dt, clock)
 		south.animate(dt, clock)
@@ -4362,7 +4579,7 @@ func _update_hint() -> void:
 	elif flying:
 		t = aircraft.hint()
 		if aircraft in [heli, plane, jumbo, jet, alien, rocket] and _airborne(aircraft):
-			t += "  ·  F: " + ("EJECT" if aircraft == jet else ("escape capsule" if aircraft == rocket and (rocket.zone == 1 or rocket.global_position.y > 15000.0) else "jump (you've a parachute)"))
+			t += "  ·  F: " + ("EJECT" if aircraft is Jet else ("escape capsule" if aircraft == rocket and (rocket.zone == 1 or rocket.global_position.y > 15000.0) else "jump (you've a parachute)"))
 	elif driving:
 		t = interior.hint()
 	elif heli.near(Vector3(player.x, player.y, player.z)):
@@ -4464,10 +4681,12 @@ func _feed_menu() -> void:
 	mk.append([Vector2(plane.global_position.x, plane.global_position.z), Color("ff9a3c"), "Cessna", true])
 	mk.append([Vector2(jumbo.global_position.x, jumbo.global_position.z), Color("4a8ad8"), "747 Linnéa", true])
 	mk.append([Vector2(jet.global_position.x, jet.global_position.z), Color("b8c4d0"), "VX-1", true])
+	mk.append([Vector2(gripen.global_position.x, gripen.global_position.z), Color("b8c4d0"), "Gripen", true])
 	mk.append([north.pumps[0], Color("3fd07a"), "Fuel", true])
 	mk.append([Vector2(speedboat.global_position.x, speedboat.global_position.z), Color("d84aff"), "Speedboat", true])
 	mk.append([Vector2(ferry.global_position.x, ferry.global_position.z), Color("ffe04a"), "M/S Tärnan", true])
 	for sled in sleds: mk.append([Vector2(sled.global_position.x, sled.global_position.z), Color("ff5a3c"), "Snowmobile", true])
+	for tw in wheels2: mk.append([Vector2(tw.global_position.x, tw.global_position.z), Color("e8e030") if tw.kind == TwoWheeler.BIKE else Color("e04a3a"), tw.label, false])
 	for st in arch.stops: mk.append([st.gang, Color("0062a3"), "", false])
 	for p in arch.places:
 		if p[4] in ["Old town", "Park island", "Harbour village", "Red cabins", "Lighthouse"]: mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
@@ -4495,6 +4714,7 @@ func _feed_menu() -> void:
 				mk.append([Vector2(tr.find.x, tr.find.z), Color("ff8a2a"), "", false])
 	var tp: Vector2 = train.points()[0]
 	mk.append([tp, Color("e8742a"), "Train", true])
+	if dk_train: mk.append([dk_train.points()[0], Color("e8742a"), "IC3", true])
 	for car in fleet.cars:
 		if car.taxi: mk.append([Vector2(car.x, car.z), Color("f6c21c"), "", false])
 	menu.world_map.waypoint = waypoint

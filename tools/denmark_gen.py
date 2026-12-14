@@ -8,6 +8,10 @@ Coordinates are the game's: x east, z south, metres. Denmark lies south-west of 
 Öresund (the Öresund bridge comes over from the end of Väg 9 at Västerhamn, (-1370, 2630)).
 """
 import json, math, os, random, struct, sys
+# set iteration order feeds the random draws: the same hash seed every run, the same Denmark
+if os.environ.get('PYTHONHASHSEED') != '0':
+    os.environ['PYTHONHASHSEED'] = '0'
+    os.execv(sys.executable, [sys.executable] + sys.argv)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import numpy as np
@@ -391,6 +395,9 @@ def p4(x, z): return ((x - X0) / 4.0, (z - Z0) / 4.0)
 PK = {'park': 3, 'square': 4, 'court': 5, 'beach': 6, 'quay': 4}
 for k, nm, pts in P.parks:
     if len(pts) >= 3: dr.polygon([p4(*q) for q in pts], fill=PK.get(k, 3))
+# the railway through Copenhagen runs through a paved yard
+rp = [p4(q[0], q[1]) for q in P.rail['pts'] if CB[0] - 40 <= q[0] <= CB[2] and CB[1] <= q[1] <= CB[3]]
+if len(rp) > 1: dr.line(rp, fill=4, width=int(36 / 4.0))
 for r in P.roads:
     pts = [p4(q[0], q[1]) for q in r['p']]
     if r['k'] == 'track': continue
@@ -428,7 +435,7 @@ meta = {
     'regions': ['', 'Jylland', 'Fyn', 'Sjælland', 'Lolland-Falster', 'Møn', 'Bornholm', 'Amager', 'Småøerne'],
     'towns': [[t[0], t[1], t[2], t[3], t[4], t[5]] for t in denmark_plan.TOWNS],
     'roads': P.roads, 'buildings': P.blds, 'parks': P.parks, 'labels': P.labels, 'features': P.feats,
-    'trees': P.trees, 'quays': P.quays, 'boats': P.boats, 'walks': P.walks,
+    'trees': P.trees, 'quays': P.quays, 'boats': P.boats, 'walks': P.walks, 'rail': P.rail,
 }
 with open('data/denmark.json', 'w') as f:
     json.dump(meta, f, ensure_ascii=False)
