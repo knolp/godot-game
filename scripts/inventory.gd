@@ -22,9 +22,9 @@ const ITEMS := {
 	"ammo308": [".308 Win. cartridges", "150 grain full metal jacket, 820 m/s.", false, 0],
 	"pistol": ["Pistol, 9 mm", "A polymer-framed 9 mm with a 17-round magazine and three-dot sights. Hold it (7). Right mouse: the sights. R reloads.", true, 0],
 	"ammo9": ["9 mm cartridges", "124 grain full metal jacket, 360 m/s: a fat, slow bullet that runs out of speed fast.", false, 0],
-	"bat": ["Baseball bat", "Ash, 34 inches, somebody's initials carved in the handle. Hold it (8) and click to swing.", true, 0],
-	"klubba": ["Ice hockey stick", "A Finnish composite stick, taped. Hold it (8) and click to swing.", true, 0],
-	"kofot": ["Crowbar", "A red crowbar, old mine stock. Hold it (8) and click to swing.", true, 0],
+	"bat": ["Baseball bat", "Ash, 34 inches, somebody's initials carved in the handle. Hold it (from the action bar) and click to swing.", true, 0],
+	"klubba": ["Ice hockey stick", "A Finnish composite stick, taped. Hold it (from the action bar) and click to swing.", true, 0],
+	"kofot": ["Crowbar", "A red crowbar, old mine stock. Hold it (from the action bar) and click to swing.", true, 0],
 	"rangefinder": ["Laser rangefinder", "7× and a laser: hold it (3), aim, click, and it gives the distance and the angle.", true, 0],
 	"receiver": ["Rävjakt receiver", "Masten radioklubb's handheld receiver, with a three-element Yagi for 2 m and 70 cm and a ferrite loop for 80 m. Hold it (5), raise the aerial (right mouse) and turn: loudest where the signal's coming from. Click to take a bearing; they go on your map.", true, 0],
 	"windmeter": ["Wind meter", "A pocket anemometer. Hold it (4) up: it gives the wind's speed and where it's coming from, across your line of sight.", true, 0],
@@ -38,6 +38,11 @@ const ITEMS := {
 }
 
 var items := {}            # id -> count (meat: kilos)
+const GRID := 36           # the backpack's slots, 9 across and 4 down
+const DEFAULT_BAR := ["rod", "rifle", "rangefinder", "windmeter", "receiver", "carbine", "pistol", "bat", "klubba", "kofot"]
+var grid: Array = []       # GRID slots: an item id or "" (where things are in the backpack)
+var bar: Array = []        # the action bar, keys 1..9, 0: an id you can hold, or ""
+var bar_seen := {}         # things already put on the bar once (so one you took off stays off)
 var held := ""             # the id of what's in your hand, or ""
 var money := 0
 var fish: Array = []       # {sp, name, kg, where, sold}
@@ -138,7 +143,36 @@ func heaviest_fish() -> Dictionary:
 		if best.is_empty() or f.kg > best.kg: best = f
 	return best
 
+## Every item you have has a place in the backpack (the first free one), nothing you've lost
+## keeps one, and a thing you can hold goes on the action bar the first time you get it: in its
+## usual slot if that's free, else the first free one.
+func sync_slots() -> void:
+	if grid.size() != GRID:
+		grid.resize(GRID)
+	for i in GRID:
+		if grid[i] == null: grid[i] = ""
+	if bar.size() != 10:
+		bar.resize(10)
+	for i in 10:
+		if bar[i] == null: bar[i] = ""
+	for i in GRID:
+		if grid[i] != "" and not has(grid[i]): grid[i] = ""
+	for id in items:
+		if items[id] <= 0 or grid.has(id): continue
+		var f := grid.find("")
+		if f >= 0: grid[f] = id
+	for i in 10:
+		if bar[i] != "" and not has(bar[i]): bar[i] = ""
+	for id in items:
+		if items[id] <= 0 or bar_seen.has(id) or not ITEMS.get(id, ["", "", false])[2]: continue
+		bar_seen[id] = true
+		if bar.has(id): continue
+		var want := DEFAULT_BAR.find(id)
+		if want >= 0 and bar[want] == "": bar[want] = id
+		elif bar.find("") >= 0: bar[bar.find("")] = id
+
 func _changed() -> void:
+	sync_slots()
 	save()
 	changed.emit()
 
@@ -147,7 +181,8 @@ func save() -> void:
 	var f := FileAccess.open(PATH, FileAccess.WRITE)
 	if f == null: return
 	f.store_string(JSON.stringify({"items": items, "held": held, "money": money, "fish": fish, "game": game, "trophies": trophies,
-		"delivered": delivered, "xp": xp, "jobs": jobs, "jobs_done": jobs_done, "cabin": cabin, "marks": marks}))
+		"delivered": delivered, "xp": xp, "jobs": jobs, "jobs_done": jobs_done, "cabin": cabin, "marks": marks,
+		"grid": grid, "bar": bar, "bar_seen": bar_seen}))
 	fresh = false
 
 func load_saved() -> void:
@@ -169,3 +204,10 @@ func load_saved() -> void:
 	jobs_done = int(d.get("jobs_done", 0))
 	cabin = bool(d.get("cabin", false))
 	marks = d.get("marks", {})
+	grid = d.get("grid", [])
+	bar = d.get("bar", [])
+	bar_seen = d.get("bar_seen", {})
+	if bar.is_empty():
+		# an older save: the keys as they were
+		bar = DEFAULT_BAR.duplicate()
+	sync_slots()

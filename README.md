@@ -38,10 +38,8 @@ The city is generated at startup from a fixed seed, so it is the same every run.
 | T (or the button) | Dusk → Night → Day |
 | Tab | World map |
 | Esc | Pause menu (map, settings, controls, quit) |
-| I | Backpack |
-| 1 2 3 4 5 | Take out / put away the rod, rifle, rangefinder, wind meter, rävjakt receiver |
-| 6 7 | Take out / put away the semi-auto rifle, the pistol |
-| 8 | Something to swing: the bat, the hockey stick, the crowbar in turn, then away |
+| I | Backpack (drag things onto the action bar) |
+| 1 … 9, 0 | The action bar: take out / put away what's on that slot (by default rod, rifle, rangefinder, wind meter, receiver, semi-auto, pistol, bat, hockey stick, crowbar) |
 | E (or F) at a door | Go in (and out again) |
 | E in freefall | Wingsuit: spread its wings (E again folds them) |
 | C | Crouch |
@@ -530,6 +528,19 @@ red dot's two rings (1.6×) or along the pistol's three-dot sights (1.25×). Lef
 per click, as fast as you can click, with a muzzle flash; R reloads. Their bullets are flown for real
 like the hunting rifle's (gear.gd, ballistics.gd), the pistol's fat, slow 9 mm losing its speed far
 faster. `--gearwing [shots] [wing]` fires both and flies the wingsuit.
+
+## The backpack and the action bar
+
+**I** opens the backpack (inventory_ui.gd): everything you carry, one icon to a slot in a 9 × 4
+grid, with its count, the way a block game does it. The icons are 16 × 16 pixel art painted in code
+(item_icons.gd). Drag things about to arrange them; point at one to read about it; right-click
+something you can hold to hold it or put it away. Under the grid is the **action bar**, keys 1 to
+9 and 0: drag anything you can hold onto a slot (dropping it on one that's taken swaps them), drag
+it back into the grid or right-click it to take it off. Something new you can hold goes on the bar
+by itself the first time you get it. In the game the bar shows along the bottom of the screen for a
+few seconds when you change what's in your hand, then fades away. The second tab, **Loggbok**, has
+your wallet, skills, trophies, catch and radio log. (With the hunting rifle out, 0 still zeroes the
+turrets.) `--invtest` fills the backpack and shows it.
 
 ## Things lying about
 

@@ -220,6 +220,9 @@ func _ready() -> void:
 	add_child(herds)
 	herds.setup(col)
 	inv.load_saved()
+	hotbar = Hotbar.new()
+	hud.add_child(hotbar)
+	hotbar.setup(inv)
 	inv_ui = InventoryUI.new()
 	hud.add_child(inv_ui)
 	inv_ui.setup(inv)
@@ -1214,6 +1217,33 @@ func _dev_args() -> void:
 		_exit_air()
 		for f in 10: await get_tree().process_frame
 		printerr("boattest: flying %s, skydiving %s, swimming %s, player y %.1f" % [flying, skydiving, player.swimming, player.y])
+		get_tree().quit()
+		return
+	var ivt := args.find("--invtest")
+	if ivt >= 0:
+		for k in ["rod", "licence", "rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot", "receiver", "boot", "crown", "bicycle"]: inv.add(k)
+		inv.add("ammo", 27); inv.add("ammo308", 40); inv.add("ammo9", 51); inv.add("meat_moose", 186); inv.add("meat_hare", 4)
+		printerr("invtest bar: %s" % [inv.bar])
+		printerr("invtest grid: %s" % [inv.grid.slice(0, 20)])
+		inv_ui.open()
+		# drag the boot onto key 3 (refused: you can't hold it), the bat onto key 1, key 2 back into the grid
+		var bi := inv.grid.find("boot")
+		printerr("invtest boot on bar allowed: %s" % inv_ui.can_bar("boot"))
+		inv_ui.move({"kind": "grid", "i": inv.grid.find("bat"), "id": "bat"}, "bar", 0)
+		inv_ui.move({"kind": "bar", "i": 1, "id": inv.bar[1]}, "grid", 30)
+		inv_ui.move({"kind": "grid", "i": bi, "id": "boot"}, "grid", 35)
+		printerr("invtest after: bar %s, boot at %d" % [inv.bar, inv.grid.find("boot")])
+		inv.hold("bat")
+		inv_ui.show_details("carbine")
+		for f in 20: await get_tree().process_frame
+		var im0 := get_viewport().get_texture().get_image()
+		if im0: im0.save_png(path.get_base_dir().path_join("inv.png"))
+		inv_ui.close()
+		hotbar.flash()
+		hotbar._t = 1000.0
+		for f in 10: await get_tree().process_frame
+		var im1 := get_viewport().get_texture().get_image()
+		if im1: im1.save_png(path.get_base_dir().path_join("hotbar.png"))
 		get_tree().quit()
 		return
 	var gw := args.find("--gearwing")
@@ -2576,26 +2606,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_I:
 			inv_ui.open()
 			return
-		if event.physical_keycode == KEY_8:
-			# what you've got to swing, in turn, then away
-			var owned := ["bat", "klubba", "kofot"].filter(func(k): return inv.has(k))
-			if owned.is_empty():
-				_note = "Nothing to swing. (There's a bat in a bar in Midtown, they say.)"
-				_note_t = 3.0
-			else:
-				var i := owned.find(inv.held)
-				inv.hold(owned[i + 1] if i + 1 < owned.size() else ("" if i >= 0 else owned[0]))
-			return
-		var slot := {KEY_1: "rod", KEY_2: "rifle", KEY_3: "rangefinder", KEY_4: "windmeter", KEY_5: "receiver", KEY_6: "carbine", KEY_7: "pistol"}
-		if slot.has(event.physical_keycode):
-			var id: String = slot[event.physical_keycode]
-			if inv.has(id): inv.hold("" if inv.held == id else id)
-			else: hud.show_toast({"rod": "You've no rod yet. There's one on the pier at Österby harbour, or buy one at Jakt & Fiske in Ekeby.",
-				"rifle": "No rifle. Jakt & Fiske in Ekeby sells them (with a hunting licence).",
-				"rangefinder": "No rangefinder. Jakt & Fiske in Ekeby has them.", "windmeter": "No wind meter. Jakt & Fiske in Ekeby has them.",
-				"receiver": "No receiver yet. Masten radioklubb have one for you; their letter will come.",
-				"carbine": "No semi-auto rifle. Jakt & Fiske in Ekeby sells them (with a hunting licence).",
-				"pistol": "No pistol. Jakt & Fiske in Ekeby sells them (with a hunting licence)."}[id])
+		# the action bar: 1..9 and 0 take out what's on that slot, or put it away
+		var keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0]
+		var ki := keys.find(event.physical_keycode)
+		if ki >= 0 and not (gear.mode == "rifle" and ki == 9):
+			var id: String = inv.bar[ki] if ki < inv.bar.size() else ""
+			hotbar.flash()
+			if id != "" and inv.has(id): inv.hold("" if inv.held == id else id)
+			elif id == "" and inv.held != "": inv.hold("")
 			return
 		if event.physical_keycode == KEY_C:
 			player.crouch = not player.crouch
@@ -3528,6 +3546,7 @@ func _water_at(x: float, z: float) -> Array:
 var lap_t := -1.0
 var inv := Inventory.new()
 var inv_ui: InventoryUI
+var hotbar: Hotbar
 var fishing: Fishing
 var herds: Herds
 var gear: Gear
@@ -3858,7 +3877,7 @@ func _process(delta: float) -> void:
 	if driving == null and not flying and not skydiving and not on_ferry:
 		var got := pickups.update(dt, Vector3(player.x, player.y, player.z), interiors.inside, inv)
 		if got != "":
-			_note = "Picked up %s%s" % [got, "  ·  8 to hold it" if got in ["a baseball bat", "an ice hockey stick", "a crowbar"] else ("  ·  7 to hold it" if got.begins_with("a pistol") else "")]
+			_note = "Picked up %s%s" % [got, "  ·  it's on your action bar (I to rearrange)" if got in ["a baseball bat", "an ice hockey stick", "a crowbar"] or got.begins_with("a pistol") else ""]
 			_note_t = 3.0
 	_note_t -= dt
 	interiors.update(dt, cam, Vector3(player.x, player.y, player.z))
@@ -3930,7 +3949,7 @@ func _update_hint() -> void:
 		hud.set_hint(_note)
 		return
 	if interiors.inside != "" and gear.is_melee():
-		hud.set_hint("Left mouse: swing · 8: the next one (or put it away)  ·  " + interiors.hint(Vector3(player.x, player.y, player.z)))
+		hud.set_hint("Left mouse: swing  ·  " + interiors.hint(Vector3(player.x, player.y, player.z)))
 		return
 	if interiors.inside != "":
 		t = interiors.hint(Vector3(player.x, player.y, player.z))
@@ -3973,7 +3992,7 @@ func _update_hint() -> void:
 	elif gear.mode == "rifle":
 		t = "Right mouse: scope (wheel: power) · left: fire · C crouch · Shift hold breath · ↑↓ elevation, ←→ windage (0 zero) · R reload · %d+%d" % [gear.mag, inv.count("ammo")]
 	elif gear.is_melee():
-		t = "Left mouse: swing · 8: the next one (or put it away)"
+		t = "Left mouse: swing"
 	elif gear.mode in ["carbine", "pistol"]:
 		t = "Right mouse: sights · left: fire · R reload · %d+%d" % [gear.mag, inv.count(Gear.GUNS[gear.mode].ammo)]
 	elif gear.mode == "rangefinder":
