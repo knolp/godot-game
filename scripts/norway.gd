@@ -510,6 +510,7 @@ func _lake_area() -> String: return "Norge"
 ## The paint down the middle of the country roads (Norway's is yellow).
 func centre_paint() -> Color: return City.col(0xe0b020)
 var moose := true                # moose warning signs (none in Denmark)
+var power_lines := true          # poles and wires along the country roads (Denmark's are buried)
 
 ## The ground a road is laid along (a region can lift it over a river: a bridge).
 func _road_ground(x: float, z: float) -> float:
@@ -888,7 +889,7 @@ func _road_meshes() -> void:
 					B.box(rf.x - 0.03, gy + 0.84, rf.y - 0.03, rf.x + 0.03, gy + 0.92, rf.y + 0.03, orange if sd > 0 else white)
 			# the power line that follows the country road: wooden poles every 45 m with a crossarm and
 			# three sagging wires, a little way off on the left
-			if winter <= 0.5 and (r.kind == "main" or r.kind == "road") and dist - last_power > 45.0:
+			if power_lines and winter <= 0.5 and (r.kind == "main" or r.kind == "road") and dist - last_power > 45.0:
 				last_power = dist
 				var q: Vector2 = a - na * (w + 7.0)
 				var gy := terrain(q.x, q.y)

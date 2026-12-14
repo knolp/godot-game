@@ -41,6 +41,7 @@ var rotor_mesh: ArrayMesh
 var rotor_mat: StandardMaterial3D
 var red_mat: StandardMaterial3D
 var copper_mat: StandardMaterial3D
+var bulb_mat: StandardMaterial3D        # Tivoli's lights on the rides that turn (lit at night)
 var night := 0.0
 
 func _init(land) -> void:
@@ -153,16 +154,28 @@ func _mat(maps: Array) -> ShaderMaterial:
 func _materials() -> void:
 	fac_mat = _mat(_facade_tex(false, 4101))
 	tim_mat = _mat(_facade_tex(true, 4102))
-	var sh := CityTextures.shops(Rng.new(4103))
-	shop_mat = _mat([sh["map"], sh["emis"]])
-	var gl := CityTextures.facade(2, Rng.new(4104), [4105])
-	glass_mat = _mat([gl["map"], gl["emis"]])
+	if L.city_mats.size() == 2:
+		# Midtown's own glass and shopfront textures (no second copy in video memory)
+		var gm: ShaderMaterial = L.city_mats[0]
+		var sm: ShaderMaterial = L.city_mats[1]
+		glass_mat = _mat([gm.get_shader_parameter("albedo_tex"), gm.get_shader_parameter("emis_tex")])
+		shop_mat = _mat([sm.get_shader_parameter("albedo_tex"), sm.get_shader_parameter("emis_tex")])
+	else:
+		var sh := CityTextures.shops(Rng.new(4103))
+		shop_mat = _mat([sh["map"], sh["emis"]])
+		var gl := CityTextures.facade(2, Rng.new(4104), [4105])
+		glass_mat = _mat([gl["map"], gl["emis"]])
 	rotor_mat = StandardMaterial3D.new()
 	rotor_mat.albedo_color = City.hexc(0xf0f2f2)
 	rotor_mat.roughness = 0.5
 	red_mat = StandardMaterial3D.new()
 	red_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	red_mat.albedo_color = Color(1.0, 0.1, 0.05)
+	bulb_mat = StandardMaterial3D.new()
+	bulb_mat.albedo_color = Color(1.0, 0.92, 0.7)
+	bulb_mat.emission_enabled = true
+	bulb_mat.emission = Color(1.0, 0.85, 0.55)
+	bulb_mat.emission_energy_multiplier = 0.0
 	copper_mat = StandardMaterial3D.new()
 	copper_mat.albedo_color = City.hexc(0x5f9a84)
 	copper_mat.roughness = 0.6
@@ -354,9 +367,9 @@ func _house(b: Array, idx: int, FB: GeoBuilder, TB: GeoBuilder, SB: GeoBuilder, 
 		Interiors.door_mesh(A.P, Vector3(dp.x, floor_y, dp.y), o3, dcols[(hs / 7) % dcols.size()], floor_y - 0.4)
 		if hs % 15 == 0:
 			Interiors.add_door(Vector3(dp.x, floor_y, dp.y), o3, "villa1" if k != "house" else "villa0", "the flats" if k != "house" else "a house")
-	if cph and hs % 3 == 0 and not modern:
+	if cph and hs % 6 == 0 and not modern:
 		var rr := Props.R.new(hs)
-		for kb in 2 + hs % 4:
+		for kb in 2 + hs % 2:
 			var bp: Vector2 = front + out * 0.7 + u * (-Lh * 0.4 + kb * 0.75 + float(hs % 5))
 			Props.bike(A.DEC, Vector3(bp.x, L.CPH_Y, bp.y), atan2(out.x, out.y) + 1.4, rr)
 
@@ -503,6 +516,14 @@ func _features() -> void:
 		A._begin("Land_%d_%d" % [key.x, key.y], Rect2(key.x * 600.0, key.y * 600.0, 600.0, 600.0))
 		for f in groups[key]:
 			counts[f.k] = counts.get(f.k, 0) + 1
+			_feature(f)
+		A._end()
+		_vis_chunk(A.cur, 4000.0)
+	print("  denmark features: ", counts)
+
+func _feature(f: Dictionary) -> void:
+	if true:
+		if true:
 			var p := Vector2(f.x, f.z)
 			var yaw: float = f.yaw
 			match f.k:
@@ -530,9 +551,6 @@ func _features() -> void:
 				"hojerup": _church(p, PI * 0.5, true)
 				"vikingships": _vikingships(p)
 				"hcandersen": _hcandersen(p)
-		A._end()
-		_vis_chunk(A.cur, 4000.0)
-	print("  denmark features: ", counts)
 
 func _farm(p: Vector2, yaw: float, f: Dictionary) -> void:
 	var y: float = L.terrain(p.x, p.y) + 0.2
@@ -748,16 +766,31 @@ func _bunker(p: Vector2, yaw: float, tilt: float) -> void:
 	A.P.face([_v(q - f * 1.4, y + 1.5), _v(q + f * 1.4, y + 1.5), _v(q + f * 1.4, y + 2.0), _v(q - f * 1.4, y + 2.0)], Vector3(n.x, 0, n.y), _c(0x1a1a1c))
 	col.add_circle(p.x, p.y, 3.2, y, y + 2.8)
 
+## A summer house: low, dark-stained boards, white window frames, a black or turf roof, a deck
+## out front and (often) a flagpole. Kept simple: there are over a hundred of them.
 func _summerhouse(p: Vector2, yaw: float, wall: Color) -> void:
-	var along_x := absf(cos(yaw)) > 0.7
-	var w := 9.0 + float(absi(hash(Vector2i(int(p.x), int(p.y)))) % 4)
-	var roof := _c(0x2b2d30) if wall.r > 0.3 else (_c(0x5a7a3a) if absi(hash(Vector2i(int(p.y), int(p.x)))) % 3 == 0 else _c(0x2b2d30))
-	A._cabin(p.x, p.y, w, 6.5, along_x, wall, roof, 0.4)
-	var t := p + (Vector2(0, 5.5) if along_x else Vector2(5.5, 0))
-	var ty: float = L.terrain(t.x, t.y) + 0.35
-	A.P.box(t.x - 3.0, ty - 0.4, t.y - 2.0, t.x + 3.0, ty, t.y + 2.0, City.finish(_c(0x8a6a4a), "planks"))
-	if absi(hash(Vector2i(int(p.x) / 3, int(p.y) / 3))) % 2 == 0:
-		_flag(p.x + 7.0, p.y + 6.0, L.terrain(p.x + 7.0, p.y + 6.0), 7.0)
+	var hs := absi(hash(Vector2i(int(p.x), int(p.y))))
+	var q := snappedf(yaw, PI * 0.5)
+	var u := Vector2(cos(q), sin(q))
+	var n := Vector2(-u.y, u.x)
+	var Lh := 9.0 + float(hs % 4)
+	var Dz := 6.5
+	var roof := _c(0x5a7a3a) if hs % 3 == 0 and wall.r < 0.3 else _c(0x2b2d30)
+	var y := _shed(p, q, Lh, Dz, 2.7, City.finish(wall, "boards"), roof, 0.42)
+	var white := _c(0xf2f2ee)
+	_windows_on(p - n * (Dz * 0.5) - u * Lh * 0.38, p - n * (Dz * 0.5) + u * Lh * 0.38, -n, y + 0.8, 3, 1.1, 1.2, white, 0.45)
+	_windows_on(p + n * (Dz * 0.5) - u * Lh * 0.3, p + n * (Dz * 0.5) + u * Lh * 0.3, n, y + 0.8, 2, 0.9, 1.0, white, 0.35)
+	# the deck, a garden chair or two
+	var t := p - n * (Dz * 0.5 + 2.0)
+	var x0 := minf(t.x - u.x * Lh * 0.4 - n.x * 2.0, t.x + u.x * Lh * 0.4 + n.x * 2.0)
+	var x1 := maxf(t.x - u.x * Lh * 0.4 - n.x * 2.0, t.x + u.x * Lh * 0.4 + n.x * 2.0)
+	var z0 := minf(t.y - u.y * Lh * 0.4 - n.y * 2.0, t.y + u.y * Lh * 0.4 + n.y * 2.0)
+	var z1 := maxf(t.y - u.y * Lh * 0.4 - n.y * 2.0, t.y + u.y * Lh * 0.4 + n.y * 2.0)
+	A.P.box(x0, y - 0.5, z0, x1, y, z1, City.finish(_c(0x8a6a4a), "planks"))
+	if hs % 3 == 0: Props.seat(Vector3(t.x, y, t.y), atan2(-n.x, -n.y), 0)
+	if hs % 2 == 0:
+		var fq := p - n * (Dz * 0.5 + 6.0) + u * (Lh * 0.5 + 2.0)
+		_flag(fq.x, fq.y, L.terrain(fq.x, fq.y), 7.0)
 
 func _harbour(p: Vector2, yaw: float, name: String) -> void:
 	# a stone pier straight out to sea (square to the map, so it's a deck you can stand on)
@@ -1104,12 +1137,26 @@ func _tivoli(p: Vector2, y: float) -> void:
 	for e: float in [-1.0, 1.0]:
 		_dome(Vector3(g.x + 6.5 * e, y + 11, g.y), 3.2, _c(0x5f9a84), 4, 12)
 	A._label("TIVOLI", Vector3(g.x, y + 10, g.y - 3.1), 1.0, _c(0xd8b030), PI, 10)
+	for k in 41:
+		var bx := g.x - 10.0 + k * 0.5
+		A.WIN.box(bx - 0.08, y + 11.05, g.y - 3.12, bx + 0.08, y + 11.2, g.y - 3.05, Color(_c(0xfff0c0), 1.0))
+	for k in 18:
+		for e: float in [-10.05, 10.05]:
+			A.WIN.box(g.x + e - 0.08, y + k * 0.6, g.y - 3.12, g.x + e + 0.08, y + k * 0.6 + 0.15, g.y - 3.05, Color(_c(0xfff0c0), 1.0))
 	# the pagoda by the lake
 	var pg := Vector2(-2468, 2790)
 	for k in 4:
 		var w := 5.0 - k * 0.9
 		A.WALL.box(pg.x - w * 0.8, y + k * 3.0 - (1.0 if k == 0 else 0.0), pg.y - w * 0.8, pg.x + w * 0.8, y + k * 3.0 + 2.2, pg.y + w * 0.8, _c(0xb82a22))
 		A.WALL.pyramid(pg.x, pg.y, w * 1.1, y + k * 3.0 + 2.2, 1.0, _c(0x2a6a4a))
+		var rr2 := w * 1.1
+		for e in 16:
+			var t := float(e) / 16.0 * 4.0
+			var side := int(t)
+			var f := t - side
+			var corners := [Vector2(-rr2, -rr2), Vector2(rr2, -rr2), Vector2(rr2, rr2), Vector2(-rr2, rr2)]
+			var cq: Vector2 = pg + (corners[side] as Vector2).lerp(corners[(side + 1) % 4], f)
+			A.WIN.box(cq.x - 0.1, y + k * 3.0 + 2.1, cq.y - 0.1, cq.x + 0.1, y + k * 3.0 + 2.3, cq.y + 0.1, Color(_c(0xffd8a0), 1.0))
 	col.add_box(pg.x - 4, pg.y - 4, pg.x + 4, pg.y + 4, y - 1, y + 12)
 	# the old wooden roller coaster's mountain and its track
 	var mt := Vector2(-2482, 2722)
@@ -1122,6 +1169,7 @@ func _tivoli(p: Vector2, y: float) -> void:
 		var tq := Vector3(q.x, ty, q.y)
 		if prev != Vector3.INF:
 			Props.bar(A.P, prev, tq, 0.35, _c(0xe8e0d0))
+			A.WIN.box(tq.x - 0.1, tq.y + 0.4, tq.z - 0.1, tq.x + 0.1, tq.y + 0.6, tq.z + 0.1, Color(_c(0xfff0c0), 1.0))
 		if k % 3 == 0: Props.bar(A.P, Vector3(q.x, y, q.y), tq, 0.15, _c(0x8a6a4a))
 		prev = tq
 	# the star flyer: a tall mast with the swings turning round its top
@@ -1137,6 +1185,17 @@ func _tivoli(p: Vector2, y: float) -> void:
 		Props.bar(B, Vector3.ZERO, d * 9.0 + Vector3(0, 1.0, 0), 0.1, Color(0.9, 0.8, 0.3))
 		Props.bar(B, d * 9.0 + Vector3(0, 1.0, 0), d * 11.0 - Vector3(0, 4.0, 0), 0.03, Color(0.3, 0.3, 0.3))
 		B.box(d.x * 11.0 - 0.4, -4.6, d.z * 11.0 - 0.4, d.x * 11.0 + 0.4, -4.0, d.z * 11.0 + 0.4, Color(0.85, 0.2, 0.2) if k % 2 else Color(0.2, 0.4, 0.85))
+	var SB := GeoBuilder.new()
+	for k in 24:
+		var a := TAU * k / 24.0
+		var d := Vector3(cos(a), 0, sin(a))
+		for e in 3:
+			var q := d * (3.0 + e * 3.0) + Vector3(0, 0.35 + e * 0.33, 0)
+			SB.box(q.x - 0.12, q.y - 0.12, q.z - 0.12, q.x + 0.12, q.y + 0.12, q.z + 0.12, Color.WHITE)
+	var bmi := MeshInstance3D.new()
+	bmi.mesh = SB.to_mesh()
+	bmi.material_override = bulb_mat
+	hub.add_child(bmi)
 	var smi := MeshInstance3D.new()
 	smi.mesh = B.to_mesh()
 	var sm := StandardMaterial3D.new()
@@ -1160,6 +1219,15 @@ func _tivoli(p: Vector2, y: float) -> void:
 			var hp := Vector3(cos(a0) * 4.5, 0, sin(a0) * 4.5)
 			Props.bar(CB2, hp, hp + Vector3(0, 3.6, 0), 0.04, Color(0.9, 0.8, 0.3))
 			CB2.box(hp.x - 0.5, 0.8, hp.z - 0.2, hp.x + 0.5, 1.6, hp.z + 0.2, Color(0.95, 0.95, 0.95))
+	var CBB := GeoBuilder.new()
+	for k in 32:
+		var a := TAU * k / 32.0
+		var q := Vector3(cos(a) * 6.55, 3.55, sin(a) * 6.55)
+		CBB.box(q.x - 0.1, q.y - 0.1, q.z - 0.1, q.x + 0.1, q.y + 0.1, q.z + 0.1, Color.WHITE)
+	var cbm := MeshInstance3D.new()
+	cbm.mesh = CBB.to_mesh()
+	cbm.material_override = bulb_mat
+	chub.add_child(cbm)
 	var cmi := MeshInstance3D.new()
 	cmi.mesh = CB2.to_mesh()
 	cmi.material_override = sm
@@ -1450,7 +1518,8 @@ func _bridges() -> void:
 				Props.bar(A.P, _v(ra, ya + 1.0), _v(rb, yb + 1.0), 0.05, _c(0x8a9096) if not city else _c(0x2a4a3a))
 				if int(acc / 2.5) != int((acc + a.distance_to(b)) / 2.5):
 					Props.bar(A.P, _v(ra, ya + 0.25), _v(ra, ya + 1.0), 0.04, _c(0x8a9096) if not city else _c(0x2a4a3a))
-					col.add_circle(ra.x, ra.y, 0.25, ya - 0.5, ya + 1.1)
+					# (none across the ends, where a road joins at an angle)
+					if acc > 14.0 and span - acc > 14.0: col.add_circle(ra.x, ra.y, 0.25, ya - 0.5, ya + 1.1)
 			A.P.face([_v(a + n * (w + 0.5), ya - 1.3), _v(b + n * (w + 0.5), yb - 1.3), _v(b - n * (w + 0.5), yb - 1.3), _v(a - n * (w + 0.5), ya - 1.3)], Vector3.DOWN, concrete.darkened(0.2))
 			acc += a.distance_to(b)
 			# piers down to the sea bed
@@ -1683,11 +1752,21 @@ func _street_dress() -> void:
 			acc += ln
 	A._end()
 	_vis_chunk(A.cur, 900.0)
+	# Nyhavn's sunny side: strings of lights from post to post along the café quay
+	var nx := -2256.0
+	while nx < -2170.0:
+		var a3 := Vector3(nx, y + 3.6, 2541.5)
+		var b3 := Vector3(nx + 12.0, y + 3.6, 2541.5)
+		Props.string_lights(A.P, A.WIN, a3, b3, 0.5, int(nx))
+		Props.bar(A.P, Vector3(nx, y, 2541.5), a3, 0.05, _c(0x2a2a2c))
+		col.add_circle(nx, 2541.5, 0.1, y, y + 3.6)
+		nx += 12.0
 	print("  copenhagen: %d street lamps" % nl)
 
 # ======================================================================= night, motion
 func set_night(emis: float) -> void:
 	night = emis
+	if bulb_mat: bulb_mat.emission_energy_multiplier = emis * 3.0
 
 func animate(dt: float, t: float) -> void:
 	for sp in spinners:

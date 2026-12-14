@@ -40,7 +40,7 @@ TOWNS = [
     ('Middelfart', -5200, 2960, 60, 'Fyn', 'town'),
     ('Fredericia', -5610, 2820, 75, 'Jylland', 'town'),
     ('Vejle', -5900, 2630, 75, 'Jylland', 'town'),
-    ('Kolding', -5960, 3380, 85, 'Jylland', 'town'),
+    ('Kolding', -6045, 3335, 85, 'Jylland', 'town'),
     ('Køge', -2470, 3050, 75, 'Sjælland', 'town'),
     ('Nykøbing F', -2760, 4000, 70, 'Falster', 'town'),
     ('Svendborg', -4640, 3440, 70, 'Fyn', 'harbour'),
@@ -104,6 +104,7 @@ class Plan:
         self.walks = []      # extra walking routes: [[x, z], ...]
         self.reserved = []   # shapely geometries nothing generic may be built on
         self.road_geom = []  # buffered roads (shapely), for keeping buildings off them
+        self.main_geom = []  # the main roads, with a wider berth (towns keep back from them)
         self.occupied = []   # (x, z, r) points taken by features
 
     # ---------------------------------------------------------- sampling
@@ -139,6 +140,10 @@ class Plan:
     def take(self, x, z, r):
         self.occupied.append((x, z, r))
 
+    def near_main(self, x, z, d):
+        p = Point(x, z)
+        return any(g.distance(p) < d for g in self.main_geom)
+
     def near_road(self, x, z, d):
         p = Point(x, z)
         for g in self.road_geom:
@@ -155,6 +160,7 @@ class Plan:
         self.roads.append({'n': name, 'k': kind, 'w': w, 'p': p})
         ls = LineString([(q[0], q[1]) for q in pts])
         self.road_geom.append(ls.buffer(w + 3.0))
+        if kind == 'main': self.main_geom.append(ls.buffer(w + 8.0))
 
     def bld(self, k, c, u, L, D, floors, wall, roof, flags=0):
         self.blds.append([k, round(c[0], 2), round(c[1], 2), round(u[0], 4), round(u[1], 4), round(L, 2), round(D, 2), floors, wall, roof, flags])
@@ -254,9 +260,11 @@ def country_roads(P, sweden_end_y):
     R = P.road
     # Öresundsbron: from the end of Väg 9 in Skåne over the Sound (two pylons), down onto
     # Peberholm, a low bridge to Amager and into Copenhagen along Amagerbrogade.
-    R('Øresundsbron', 'main', 3.8, [(-1370, 2630, sweden_end_y), (-1455, 2633, 8.6), (-1540, 2636, 14.0), (-1585, 2638, 15.0),
-                                    (-1630, 2640, 14.0), (-1700, 2642, 8.6), (-1760, 2643, 4.2), (-1800, 2644, 4.2),
-                                    (-1840, 2648, 4.4), (-1885, 2656, 3.2), (-1912, 2665, CPH_Y)])
+    R('Øresundsbron', 'main', 3.8, [(-1370, 2630, sweden_end_y), (-1380, 2634, 9.7), (-1390, 2637, 10.9), (-1400, 2639, 11.7), (-1410, 2640, 12.3),
+                                    (-1420, 2640, 12.6), (-1430, 2640, 12.9), (-1440, 2640, 13.3), (-1450, 2640, 13.8), (-1462, 2640, 14.0),
+                                    (-1480, 2640, 14.1), (-1510, 2641, 14.2), (-1540, 2642, 14.4), (-1585, 2644, 15.0), (-1630, 2645, 14.4),
+                                    (-1700, 2646, 8.8), (-1760, 2646, 4.2), (-1800, 2646, 4.2), (-1840, 2649, 4.4), (-1885, 2656, 3.2),
+                                    (-1912, 2665, CPH_Y)])
     # E20 west from Copenhagen: Sjælland, the Great Belt (East Bridge to Sprogø, West Bridge to Fyn),
     # Fyn past Odense, the Little Belt, Jylland to Esbjerg
     R('E20', 'main', 3.8, [(-2722, 2690, CPH_Y), (-2800, 2715, None), (-2950, 2770, None), (-3200, 2830, None), (-3450, 2875, None),
@@ -620,7 +628,7 @@ def town(P, name, cx, cz, r, region, style):
         e = min(ends, key=lambda q: math.hypot(q[0] - best[1][0], q[1] - best[1][1]))
         if math.hypot(e[0] - best[1][0], e[1] - best[1][1]) > 15:
             P.road('%s vej' % name, 'street', 2.8, [e, (best[1][0], best[1][1])])
-    street_buf = unary_union([LineString(s).buffer((3.0 if big else 2.7) + 3.2, cap_style=2) for s in streets] + [g for g in P.road_geom if g.intersects(disc)])
+    street_buf = unary_union([LineString(s).buffer((3.0 if big else 2.7) + 3.2, cap_style=2) for s in streets] + [g for g in P.road_geom if g.intersects(disc)] + [g for g in P.main_geom if g.intersects(disc)])
     land = Point(cx, cz).buffer(r * 1.1, 16)
     blocks = land.difference(street_buf)
     # keep off the water and off the square
@@ -660,6 +668,17 @@ def town(P, name, cx, cz, r, region, style):
             P.trees.append([round(q.x, 1), round(q.y, 1), round(rr.uniform(0.75, 1.1), 2), rr.choice(['apple', 'oak', 'birch', 'lilac'])])
     # the church on the square's north edge (a cathedral in the cities)
     cp = c - v * (cell * 0.5 - 2.0) if n % 2 == 1 else c + u * cell * 0.5
+    # (never on a road that runs through the town: try the square's other sides, then its middle)
+    cp = None
+    for alt in [c - v * (cell * 0.5 - 2.0), c + v * (cell * 0.5 - 2.0), c - u * (cell * 0.5 - 2.0), c + u * (cell * 0.5 - 2.0), c]:
+        if not P.near_main(float(alt[0]), float(alt[1]), 6.0):
+            cp = alt
+            break
+    if cp is None:
+        print('  (no room for the church in %s)' % name)
+        P.take(cx, cz, r)
+        P.label(name, cx, cz, r * 1.3, region)
+        return
     P.feat('domkirke' if big or name in ('Roskilde', 'Ribe') else 'church', float(cp[0]), float(cp[1]), float(ang), town=name)
     P.take(float(cp[0]), float(cp[1]), 30)
     P.take(cx, cz, r)

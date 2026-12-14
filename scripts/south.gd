@@ -898,7 +898,7 @@ func _build_skane() -> void:
 	_street_lamps("Österlenvägen", 5.0, 260.0, 28.0, -1.0)
 	_town_sign("E4", _s_near("E4", Vector2(250, 2790)), "Österby", 1.0)
 	places.append(["Österby hamn", q.x, q.y + 20, 40.0, "Österby"])
-	_sign(Vector2(-1360, 2645), "ÖRESUNDSBRON → DANMARK (SNART)", Color("1d4f9c"), 0.6)
+	_sign(Vector2(-1360, 2645), "ÖRESUNDSBRON → DANMARK", Color("1d4f9c"), 0.6)
 	places.append(["Västerhamn", -1380, 2640, 90.0, "Skåne"])
 	A._end()
 

@@ -1445,6 +1445,11 @@ The world is big now, so the far away is cheaper than the near:
 - **Settings → Show FPS counter** puts frames a second, the average frame time and the worst frame
   of the last half second under the minimap.
 
+Denmark's share (measured on the software renderer): about 7 seconds of the loading, about
+120 MB of video memory (a little over two million vertices: the buildings, the terrain, the
+roads, the farms and the street furniture, plus the bigger map), and frames in Copenhagen's
+streets cost about what Midtown's do.
+
 ## Pause menu and map
 
 **Esc** pauses and opens the menu; **Tab** opens the map directly.

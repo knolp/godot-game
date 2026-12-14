@@ -159,6 +159,7 @@ func _ready() -> void:
 	north.pumps.append_array(south.pumps)
 	denmark = DenmarkLand.new(self, col, arch, "Danmark")
 	denmark.water_mat = city.water_mat
+	denmark.city_mats = [city.facade_mats[2], city.shop_mat]
 	await _load_step("Building Denmark: Copenhagen, the islands, the bridges", 0.66)
 	denmark.build()
 	City.denmark = denmark
@@ -1256,7 +1257,7 @@ func _dev_args() -> void:
 			["oresund", Vector3(-1625, 34, 2540), Vector3(-1560, 12, 2640)],
 			["nyhavn", Vector3(-2166, 6.5, 2556), Vector3(-2250, 5.0, 2561)],
 			["cph_air", Vector3(-1960, 140, 2380), Vector3(-2300, 0, 2640)],
-			["stroget", Vector3(-2296, 4.4, 2592), Vector3(-2352, 5.5, 2630)],
+			["stroget", Vector3(-2318, 3.6, 2588), Vector3(-2372, 4.5, 2642)],
 			["fyn_cycle", Vector3(-4875, 0, 3232), Vector3(-4965, 0, 3335)],
 			["skagen", Vector3(-5500, 35, 300), Vector3(-5660, 0, 500)],
 			["storebaelt", Vector3(-3880, 45, 2790), Vector3(-3910, 12, 2925)],
@@ -2203,6 +2204,93 @@ func _dev_args() -> void:
 			if int(t / 20.0) != int((t - dt) / 20.0):
 				print("  t=%.0f idx %d/%d at (%.0f,%.0f) v %.1f off %.1f" % [t, idx, rpath.size(), car.x, car.z, car.v, sqrt(best)])
 		print("norwaydrive: reached point %d of %d (%.0f%%) in %.0f s, at (%.0f, %.0f) y %.1f, %d bumps, max off-line %.1f m%s" % [idx, rpath.size(), 100.0 * idx / rpath.size(), t, car.x, car.z, car.y, bumps, worst, " STUCK" if stuck > 6.0 else ""])
+	if args.has("--dkdrive"):
+		# robot drives over Denmark's bridges: Väg 9 onto the Öresund bridge into Copenhagen, and the
+		# E20 west from Copenhagen over the Great Belt and the Little Belt
+		var dd_routes := []
+		var dd_p := PackedVector2Array()
+		for r in south.roads:
+			if r.name == "Väg 9":
+				var v9: PackedVector2Array = r.pts
+				dd_p.append_array(v9.slice(maxi(0, v9.size() - 60)))
+		for r in denmark.roads:
+			if r.name == "Øresundsbron": dd_p.append_array(r.pts)
+		for r in denmark.roads:
+			if r.name == "Knippelsbrogade":
+				var kp: PackedVector2Array = r.pts
+				kp.reverse()
+				dd_p.append_array(kp)
+		dd_routes.append(["Öresund", dd_p])
+		for r in denmark.roads:
+			if r.name == "E20":
+				var ep: PackedVector2Array = r.pts
+				dd_routes.append(["E20", ep])
+		for dd_rt in dd_routes:
+			var rpath: PackedVector2Array = dd_rt[1]
+			var car := fleet.cars[0] as Vehicle
+			car.x = rpath[0].x; car.z = rpath[0].y; car.y = City.ground_y(car.x, car.z)
+			car.yaw = atan2(rpath[3].x - rpath[0].x, rpath[3].y - rpath[0].y); car.v = 0.0; car.vs = 0.0; car.w = 0.0
+			var idx := 0
+			var t := 0.0
+			var bumps := 0
+			var worst := 0.0
+			var stuck := 0.0
+			var low := 99.0
+			var dt := 1.0 / 60.0
+			while t < 700.0 and idx < rpath.size() - 12:
+				var best := INF
+				for k in range(idx, mini(idx + 40, rpath.size())):
+					var d := rpath[k].distance_squared_to(Vector2(car.x, car.z))
+					if d < best: best = d; idx = k
+				worst = maxf(worst, sqrt(best))
+				var look := rpath[mini(idx + 5, rpath.size() - 1)]
+				var want := atan2(look.x - car.x, look.y - car.z)
+				var err := wrapf(want - car.yaw, -PI, PI)
+				var bend := absf(wrapf(atan2(rpath[mini(idx + 14, rpath.size() - 1)].x - look.x, rpath[mini(idx + 14, rpath.size() - 1)].y - look.y) - want, -PI, PI))
+				var vt := 22.0 - 15.0 * clampf(bend / 1.2, 0, 1)
+				var b := fleet.drive(car, dt, 1.0 if car.v < vt else 0.0, 0.5 if car.v > vt + 1.5 else 0.0, clampf(err * 3.0, -1, 1), false, "D", true)
+				if b > 0.5: bumps += 1
+				low = minf(low, car.y)
+				stuck = stuck + dt if absf(car.v) < 0.5 else 0.0
+				if stuck > 6.0: break
+				t += dt
+				if int(t / 20.0) != int((t - dt) / 20.0):
+					print("  %s t=%.0f idx %d/%d at (%.0f,%.0f) y %.1f v %.1f" % [dd_rt[0], t, idx, rpath.size(), car.x, car.z, car.y, car.v])
+			print("dkdrive %s: reached %d of %d (%.0f%%) in %.0f s at (%.0f, %.0f) y %.1f, lowest y %.1f, %d bumps, max off-line %.1f m%s" % [dd_rt[0], idx, rpath.size(), 100.0 * idx / rpath.size(), t, car.x, car.z, car.y, low, bumps, worst, " STUCK" if stuck > 6.0 else ""])
+			if stuck > 6.0:
+				for dd_ci in col.circles.size() / 5:
+					var cx: float = col.circles[dd_ci * 5]
+					var cz: float = col.circles[dd_ci * 5 + 1]
+					if Vector2(cx - car.x, cz - car.z).length() < 7.0: print("   circle ", Vector2(cx, cz), " r ", col.circles[dd_ci * 5 + 2], " y ", col.circles[dd_ci * 5 + 3], "..", col.circles[dd_ci * 5 + 4])
+				for dd_bi in col.boxes.size() / 6:
+					var bx0: float = col.boxes[dd_bi * 6]
+					var bz0: float = col.boxes[dd_bi * 6 + 1]
+					var bx1: float = col.boxes[dd_bi * 6 + 2]
+					var bz1: float = col.boxes[dd_bi * 6 + 3]
+					if car.x > bx0 - 6 and car.x < bx1 + 6 and car.z > bz0 - 6 and car.z < bz1 + 6: print("   box ", [bx0, bz0, bx1, bz1, col.boxes[dd_bi * 6 + 4], col.boxes[dd_bi * 6 + 5]])
+	if args.has("--dkmem"):
+		# where Denmark's vertices are: by the name of each top-level node under its root
+		var dm_v := {}
+		var dm_stack: Array = []
+		for ch in denmark.root.get_children(): dm_stack.append([ch, String(ch.name).get_slice("_", 0)])
+		for ch in arch.root.get_children():
+			var cn := String(ch.name)
+			if cn.begins_with("Huse") or cn.begins_with("Land") or cn in ["Broer", "Kajer", "Gader", "København_Landmarks"]: dm_stack.append([ch, "A:" + cn.get_slice("_", 0)])
+		while not dm_stack.is_empty():
+			var e: Array = dm_stack.pop_back()
+			var nd: Node = e[0]
+			for ch in nd.get_children(): dm_stack.append([ch, e[1]])
+			var cnt := 0
+			if nd is MeshInstance3D and (nd as MeshInstance3D).mesh:
+				var m: Mesh = (nd as MeshInstance3D).mesh
+				for si in m.get_surface_count():
+					var arr := m.surface_get_arrays(si)
+					cnt += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+			elif nd is MultiMeshInstance3D and (nd as MultiMeshInstance3D).multimesh:
+				cnt += (nd as MultiMeshInstance3D).multimesh.instance_count
+			var key: String = e[1] + (" (multimesh instances)" if nd is MultiMeshInstance3D else "")
+			dm_v[key] = dm_v.get(key, 0) + cnt
+		for k in dm_v: print("dkmem %-40s %8d" % [k, dm_v[k]])
 	if args.has("--rocktest"):
 		# walk out along Prekestolen and Trollstunga from the hillside behind them to the edge:
 		# you must be able to stand all the way (ground continuous, nothing blocking)

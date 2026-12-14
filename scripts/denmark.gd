@@ -47,6 +47,7 @@ var bridge_cells := {}            # Vector2i(20 m cell) -> [[a, b, ya, yb, half 
 var bridge_runs := []             # [road index, k0, k1]
 var facade_mats: Array = []       # lit at night (time_of_day.gd)
 var builder                       # DkBuild
+var city_mats: Array = []         # Midtown's glass facade and shopfront materials (their textures are shared)
 var life                          # DkLife (boats), made by main
 var walk_routes: Array = []       # extra routes for People: PackedVector2Array
 var flags_made := 0
@@ -63,6 +64,7 @@ func _grid() -> void:
 
 func _features() -> void:
 	moose = false
+	power_lines = false
 	n_field.seed = 707; n_field.frequency = 0.01
 	if not FileAccess.file_exists(DATA): return
 	D = JSON.parse_string(FileAccess.get_file_as_string(DATA))
@@ -217,7 +219,8 @@ func _keep_ground(x: float, z: float) -> bool:
 func _carve_roads() -> void:
 	# (Norway's, with a spatial lookup where it compared every road with every other)
 	for r in roads:
-		var sp := _spline3(r.ctrl)
+		# (straight streets need fewer points than the winding country roads)
+		var sp := _spline3(r.ctrl, 6.0 if r.kind in ["street", "walk", "cycle", "track"] else 4.0)
 		var pts: PackedVector2Array = sp[0]
 		var seg: PackedFloat32Array = sp[1]
 		var ctrl: Array = r.ctrl
@@ -320,8 +323,11 @@ func _carve_roads() -> void:
 		var clear: float = w + (7.0 if r.kind == "main" else 4.0)
 		for k in pts.size():
 			var p := pts[k]
+			_stamp(p.x, p.y, w + 0.6, M_ROAD)
+			if k < pts.size() - 1:
+				var pm := (p + pts[k + 1]) * 0.5
+				_stamp(pm.x, pm.y, w + 0.6, M_ROAD)
 			if k % 2 == 0 or k == pts.size() - 1:
-				_stamp(p.x, p.y, w + 0.6, M_ROAD)
 				_stamp(p.x, p.y, clear, M_CLEAR)
 			for dx in [-1, 0, 1]:
 				for dz in [-1, 0, 1]:
@@ -350,19 +356,42 @@ func _find_bridges() -> void:
 			for q in range(k0, k1):
 				var a := pts[q]
 				var b := pts[q + 1]
-				var s := [a, b, rh[q], rh[q + 1], r.w + 0.4]
-				var cells := {}
-				for e in [a, b, (a + b) * 0.5]:
-					cells[Vector2i(floori(e.x / 20.0), floori(e.y / 20.0))] = true
-				for c in cells:
-					if not bridge_cells.has(c): bridge_cells[c] = []
-					bridge_cells[c].append(s)
+				var hw: float = r.w + 0.4
+				var s := [a, b, rh[q], rh[q + 1], hw]
+				# every cell the deck reaches into (a car's corner can be in the next cell over)
+				for cx in range(floori((minf(a.x, b.x) - hw) / 20.0), floori((maxf(a.x, b.x) + hw) / 20.0) + 1):
+					for cz in range(floori((minf(a.y, b.y) - hw) / 20.0), floori((maxf(a.y, b.y) + hw) / 20.0) + 1):
+						var c := Vector2i(cx, cz)
+						if not bridge_cells.has(c): bridge_cells[c] = []
+						bridge_cells[c].append(s)
 			k = k1 + 1
 	print("  denmark: %d bridges" % bridge_runs.size())
 
 func _over_water(p: Vector2, y: float) -> bool:
 	if not contains(p.x, p.y): return true
 	return sd(p.x, p.y) < 0.5 and y > terrain(p.x, p.y) + 1.0
+
+## Street furniture and parked cars along the towns' streets (lamps on posts); in Copenhagen,
+## whose lamps hang on wires over the street, every other street gets benches, bins and racks.
+func _furnish(B: GeoBuilder, G: GeoBuilder = null) -> void:
+	var blocked := func(q: Vector2) -> bool:
+		if not contains(q.x, q.y) or mask_at(q.x, q.y) & M_ROAD: return true
+		if not lake_at(q.x, q.y).is_empty(): return true
+		var gy := terrain(q.x, q.y)
+		if gy < 1.0 or absf(terrain(q.x + 1.0, q.y) - gy) > 0.6: return true
+		return col.hits(q.x, q.y, gy + 0.6, 0.5)
+	var streets := func(r): return r.kind == "street"
+	var spots := Props.kerb_parking(roads, streets, blocked)
+	parked.append_array(spots)
+	var blocked2 := func(q: Vector2) -> bool:
+		for c in spots:
+			if Vector2(c[0], c[1]).distance_to(q) < 3.2: return true
+		return blocked.call(q)
+	var town := func(r): return r.kind == "street" and not in_cph(r.pts[0].x, r.pts[0].y)
+	var cph := func(r): return r.kind == "street" and in_cph(r.pts[0].x, r.pts[0].y) and absi(hash(r.name)) % 2 == 0
+	var n := Props.street_furniture(B, col, roads, town, Callable(self, "terrain"), blocked2, false, G)
+	n += Props.street_furniture(B, col, roads, cph, Callable(self, "terrain"), blocked2, false, null)
+	print("  %s: %d bits of street furniture, %d lamps so far, %d cars parked" % [root.name, n, Props.lamps_made, spots.size()])
 
 # ---------- the roads ----------
 func _layout_roads() -> void:
@@ -426,7 +455,7 @@ func _places() -> void:
 
 func _welcome() -> void:
 	if not ok: return
-	_sign(Vector2(-1395, 2645), "VELKOMMEN TIL DANMARK", Color("c8102e"), -PI / 2)
+	_sign(Vector2(-1925, 2676), "VELKOMMEN TIL DANMARK", Color("c8102e"), -PI / 2)
 	_sign(Vector2(-1925, 2650), "KØBENHAVN  CENTRUM", Color("1d4f9c"), -PI / 2)
 
 func _details() -> void:
@@ -443,7 +472,7 @@ func _details() -> void:
 		if r.kind != "main" and r.kind != "cycle": continue
 		var pts: PackedVector2Array = r.pts
 		for k in range(1, pts.size()):
-			if (k / 40) % 3 == 1 and r.kind == "main": continue
+			if (k / 40) % 2 == 1 and r.kind == "main": continue
 			if in_cph(pts[k].x, pts[k].y) or bridge_y(pts[k].x, pts[k].y) > -90: continue
 			segs.append([pts[k - 1], pts[k], r.w])
 	var okf := func(q: Vector2) -> bool: return Meadow._ground_ok(self, q, null)
