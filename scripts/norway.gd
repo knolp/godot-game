@@ -1044,6 +1044,8 @@ func _forests() -> void:
 				continue
 			if winter: dens *= 0.28 * (1.0 - smoothstep(-1600.0, -2200.0, pz) * 0.6)
 			if R.next() > dens * 0.9: continue
+			# (thinner than it was: Norway's hillsides were the heaviest place in the game to draw)
+			if absi(hash(Vector2i(int(px * 3.0), int(pz * 3.0)))) % 100 < 30: continue
 			var key := int(floor((px - X0) / FTILE)) * 100 + int(floor((pz - Z0) / FTILE))
 			var s := 0.7 + R.next() * 0.65
 			count += 1
@@ -1064,8 +1066,8 @@ func _forests() -> void:
 				if not summer.has(key): summer[key] = []
 				summer[key].append([kind, Vector3(px, h, pz), s])
 				if kind != "juniper": col.add_circle(px, pz, 0.3 * s, h - 1, h + 10 * s)
-				if dens > 0.25 and kind != "juniper": count += _thicket(summer[key], px, pz, kind, dens)
-				if R.next() < 0.25: summer[key].append(["shrub", Vector3(px + R.next() * 4 - 2, h, pz + R.next() * 4 - 2), 0.7 + R.next() * 0.6])
+				if dens > 0.45 and kind != "juniper": count += _thicket(summer[key], px, pz, kind, dens - 0.15)
+				if R.next() < 0.25 and absi(hash(Vector2i(int(px), int(pz)))) % 2 == 0: summer[key].append(["shrub", Vector3(px + R.next() * 4 - 2, h, pz + R.next() * 4 - 2), 0.7 + R.next() * 0.6])
 		z += step
 	# reeds round the summer lakes
 	for l in lakes:

@@ -87,6 +87,7 @@ func _build(key: Vector2i) -> Node3D:
 	var cx := (key.x + 0.5) * CELL
 	var cz := (key.y + 0.5) * CELL
 	var isl := {}
+	var norway_k: bool = City.norway != null and City.norway.contains(cx, cz)
 	if City.arch and City.arch.contains(cx, cz):
 		isl = City.arch.island_at(cx, cz)
 		if isl.is_empty() or not isl.kind in ["cabins", "forest", "village", "park"]: return null
@@ -94,6 +95,9 @@ func _build(key: Vector2i) -> Node3D:
 	for j in n:
 		for i in n:
 			var hh := absi(hash(Vector3i(key.x * 64 + i, key.y * 64 + j, 5)))
+			# (half as thick on Norway's hillsides: tufts on a slope facing you stack up into a lot of
+			# overdraw, and that's where the frame rate was worst)
+			if norway_k and hh % 2 == 0: continue
 			var x := key.x * CELL + (i + float(hh % 97) / 97.0) * SPACING
 			var z := key.y * CELL + (j + float((hh / 97) % 89) / 89.0) * SPACING
 			var mc := _map_col(x, z)

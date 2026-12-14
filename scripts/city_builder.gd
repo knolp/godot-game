@@ -304,7 +304,7 @@ func _blocks() -> void:
 			var bx := City.block_x(bi)
 			var bz := City.block_z(bj)
 			P.sides(bx, 0, bz, bx + W, City.CURB, bz + D, cWalk)
-			P.top(bx, bz, bx + W, bz + D, City.CURB, cWalk)
+			P.top(bx, bz, bx + W, bz + D, City.CURB, City.finish(cWalk, "slabs"))
 			for k in 3:
 				var q := bx + W * (k + 0.5) / 3
 				lamps.append([q, bz + 0.7, 0, -1]); lamps.append([q, bz + D - 0.7, 0, 1])

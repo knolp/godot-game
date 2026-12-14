@@ -1013,7 +1013,15 @@ func _plant() -> void:
 	for kind in flora_far:
 		_mm_one(Flora.far(kind), flora_far[kind], 0.0, TREE_FAR + 200.0, false, true)
 		if Flora.shadow(kind).get_surface_count() > 0:
-			_mm_one(Flora.shadow(kind), flora_far[kind], 0.0, SHADOW_REACH, false, false, true)
+			# the shadow stand-ins in small cells: each of the sun's cascades then draws only the cells
+			# it covers (a big tile went into every cascade whole, thousands of cards four times over)
+			var scells := {}
+			for e in flora_far[kind]:
+				var o: Vector3 = (e[0] as Transform3D).origin
+				var ck := Vector2i(int(floor(o.x / SHADOW_CELL)), int(floor(o.z / SHADOW_CELL)))
+				if not scells.has(ck): scells[ck] = []
+				scells[ck].append(e)
+			for ck in scells: _mm_one(Flora.shadow(kind), scells[ck], 0.0, SHADOW_REACH, false, false, true)
 	for path in model_lists:
 		var near := 420.0 if path.contains("Rock") or path.contains("Bush") else MODEL_NEAR
 		_mm_one(ModelLib.flat(path), model_lists[path], 0.0, near)
@@ -1106,7 +1114,8 @@ func _flora_add(kind: String, p: Vector3, h: float, yaw: float, tint: Color, sin
 	flora_far[kind].append([xf, tint])
 
 const NEAR_CELL := 125.0      # the detailed trees' tiles
-const SHADOW_REACH := 450.0   # the trees' shadow stand-ins (the sun's shadows reach 260 m; a tile's half-diagonal more)
+const SHADOW_CELL := 80.0     # the trees' shadow stand-ins' cells
+const SHADOW_REACH := 330.0   # and how far they're kept (the sun's shadows reach 260 m; a cell's half-diagonal more)
 
 func _mm_one(mesh: Mesh, list: Array, r0: float, r1: float, override := true, no_shadow := false, shadow_only := false) -> void:
 	var mm := MultiMesh.new()

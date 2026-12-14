@@ -31,6 +31,12 @@ var interiors: Interiors            # the rooms behind the doors, and Svartholet
 var _door := -1
 var cave_at := Vector3.INF
 var _fog_was := -1
+var pickups: Pickups
+var _note := ""
+var _note_t := 0.0
+var _shadow_d := 260.0
+var _shadow_4 := true
+var _in_norway := false
 var sleds: Array = []
 var rail: Railway
 var train: Train
@@ -161,6 +167,7 @@ func _ready() -> void:
 	interiors = Interiors.new()
 	add_child(interiors)
 	interiors.setup(col)
+	_place_pickups()
 	fleet = CarFleet.new(self, col, city.parked, city.R)
 	if Racetrack.ready:
 		var rs := Racetrack.C + Racetrack.SPAWN_LOCAL
@@ -1333,6 +1340,31 @@ func _dev_args() -> void:
 					var im := get_viewport().get_texture().get_image()
 					if im: im.save_png(r_dir.path_join("room_%s_%d.png" % [kind, r_k]))
 				r_k += 1
+			for pk in pickups.list:
+				if pk.room != kind: continue
+				var pp: Vector3 = pk.p
+				player.x = pp.x - 2.2; player.z = pp.z - 1.2; player.y = col.floor_y(player.x, player.z, pp.y + 1.0)
+				player.yaw = atan2(-(pp.x - player.x), -(pp.z - player.z)); player.pitch = -0.25
+				await r_wait.call(0.6)
+				if args.has("shots"):
+					var pim := get_viewport().get_texture().get_image()
+					if pim: pim.save_png(r_dir.path_join("pickup_%s.png" % pk.kind))
+				player.x = pp.x; player.z = pp.z
+				await r_wait.call(0.3)
+				printerr("roomtest pickup %s in %s: have it %s, note '%s'" % [pk.kind, kind, inv.has(pk.kind), _note])
+				if pk.kind == "bat":
+					inv.hold("bat")
+					await r_wait.call(0.3)
+					player.x = o.x + 13.0; player.z = o.z + 10.4; player.yaw = atan2(0.0, -1.0) + PI; player.pitch = 0.0
+					await r_wait.call(0.3)
+					gear.press(MOUSE_BUTTON_LEFT, true)
+					await r_wait.call(0.25)
+					if args.has("shots"):
+						var sim := get_viewport().get_texture().get_image()
+						if sim: sim.save_png(r_dir.path_join("swing.png"))
+					await r_wait.call(0.6)
+					printerr("roomtest swing: mode %s, swing %.2f" % [gear.mode, gear.swing])
+					inv.hold("")
 			# walk straight ahead for a second: the walls must hold
 			var p0 := Vector3(player.x, player.y, player.z)
 			Input.action_press("forward")
@@ -2273,6 +2305,62 @@ func _dev_args() -> void:
 		pk.sort_custom(func(a, b): return _pt[a] > _pt[b])
 		for k in pk: printerr("cpuprof   main %-18s %.2f ms" % [k, _pt[k] / 200000.0])
 		printerr("cpuprof: process %.2f ms (worst %.2f), physics %.2f ms per frame, %d nodes, %d objects" % [cp_p / 200.0 * 1000.0, cp_worst * 1000.0, cp_ph / 200.0 * 1000.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT)])
+	if args.has("--perfab"):
+		# what costs the frame here: hide one kind of thing at a time and time the frames
+		for pa_f in 20: await get_tree().process_frame
+		var pa_groups := {"shadow-only": [], "shadows of plants": [], "card trees": [], "ground clutter": [], "far trees": [], "near trees": [], "grass": [], "other mm": []}
+		var pa_stack: Array = [get_tree().root]
+		while not pa_stack.is_empty():
+			var pa_n: Node = pa_stack.pop_back()
+			pa_stack.append_array(pa_n.get_children())
+			if pa_n is MultiMeshInstance3D and (pa_n as MultiMeshInstance3D).multimesh and (pa_n as MultiMeshInstance3D).multimesh.mesh:
+				var pa_mi := pa_n as MultiMeshInstance3D
+				var pa_t: int = pa_mi.multimesh.mesh.get_faces().size() / 3
+				if pa_mi.get_parent() is Node3D and pa_mi.get_parent().get_script() != null and (pa_mi.get_parent().get_script() as Script).resource_path.ends_with("grass.gd"): pa_groups["grass"].append(pa_mi)
+				elif pa_mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: pa_groups["shadow-only"].append(pa_mi)
+				elif pa_mi.visibility_range_end >= 1000.0: pa_groups["far trees"].append(pa_mi)
+				elif pa_t >= 100: pa_groups["near trees"].append(pa_mi)
+				elif pa_mi.visibility_range_end > 300.0 and pa_mi.visibility_range_end < 500.0: pa_groups["card trees"].append(pa_mi)
+				elif pa_mi.visibility_range_end > 0.0: pa_groups["ground clutter"].append(pa_mi)
+				else: pa_groups["other mm"].append(pa_mi)
+			elif pa_n is MeshInstance3D and (pa_n.get_parent() == norway.root or (pa_n.get_parent() is MeshInstance3D and pa_n.get_parent().get_parent() == norway.root)):
+				pass
+		var pa_time := func() -> float:
+			for pa_f in 2: await get_tree().process_frame
+			var t0 := Time.get_ticks_usec()
+			for pa_f in 4: await get_tree().process_frame
+			return (Time.get_ticks_usec() - t0) / 4000.0
+		var pa_base: float = await pa_time.call()
+		printerr("perfab baseline: %.0f ms/frame (shadows %.0f m, mode %d, in norway %s)" % [pa_base, ($Sun as DirectionalLight3D).directional_shadow_max_distance, ($Sun as DirectionalLight3D).directional_shadow_mode, _in_norway])
+		for g in pa_groups:
+			var lst: Array = pa_groups[g]
+			if lst.is_empty() or (args.has("--pashort") and g != "other mm" and g != "grass"): continue
+			for n in lst: (n as Node3D).visible = false
+			var pa_ms: float = await pa_time.call()
+			printerr("perfab without %-13s (%3d nodes): %.0f ms/frame (%+.0f%%)" % [g, lst.size(), pa_ms, (pa_ms / pa_base - 1.0) * 100.0])
+			for n in lst: (n as Node3D).visible = true
+		var pa_sh: Array = []
+		for g in pa_groups:
+			for n in pa_groups[g]:
+				if (n as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON and g != "far trees": pa_sh.append(n)
+		for n in pa_sh: (n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var pa_ms3: float = 0.0 if args.has("--pashort") else await pa_time.call()
+		printerr("perfab without plant shadows (%d): %.0f ms/frame (%+.0f%%)" % [pa_sh.size(), pa_ms3, (pa_ms3 / pa_base - 1.0) * 100.0])
+		for n in pa_sh: (n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
+		var pa_ms4: float = await pa_time.call()
+		printerr("perfab shadow filter very low: %.0f ms/frame (%+.0f%%)" % [pa_ms4, (pa_ms4 / pa_base - 1.0) * 100.0])
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		var pa_ms5: float = await pa_time.call()
+		printerr("perfab + atlas 2048: %.0f ms/frame (%+.0f%%)" % [pa_ms5, (pa_ms5 / pa_base - 1.0) * 100.0])
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
+		var pa_ms6: float = await pa_time.call()
+		printerr("perfab + hard shadows: %.0f ms/frame (%+.0f%%)" % [pa_ms6, (pa_ms6 / pa_base - 1.0) * 100.0])
+		var sun_ab := $Sun as DirectionalLight3D
+		sun_ab.shadow_enabled = false
+		var pa_ms2: float = await pa_time.call()
+		printerr("perfab without sun shadows: %.0f ms/frame (%+.0f%%)" % [pa_ms2, (pa_ms2 / pa_base - 1.0) * 100.0])
+		sun_ab.shadow_enabled = true
 	if args.has("--perfmap"):
 		# what this view draws, by where it comes from: everything visible, in range and in the
 		# frustum, its triangles and draw calls (a surface each), and what casts shadows near by
@@ -2282,6 +2370,7 @@ func _dev_args() -> void:
 		var sun_l := $Sun as DirectionalLight3D
 		if sun_l and sun_l.shadow_enabled: shadow_d = sun_l.directional_shadow_max_distance
 		var tri_cache := {}
+		var pm_mm := {}
 		var pm_tally := {}
 		var pm_stack: Array = [get_tree().root]
 		var pm_tot := [0, 0, 0, 0]
@@ -2329,6 +2418,10 @@ func _dev_args() -> void:
 			var pm_key := "%s %s" % [pm_top.name, pm_n.get_class()]
 			if args.has("--perfdetail") and pm_tc[0] * pm_count > 20000:
 				printerr("perfbig %s %s: %d x %d tris, vis %.0f, shadow %s, d %.0f, aabb %s, mesh %s" % [pm_top.name, pm_n.name, pm_count, pm_tc[0], gq.visibility_range_end, pm_shad, pm_d, pm_ab.size.round(), pm_mesh.resource_name if pm_mesh.resource_name != "" else str(pm_tc)])
+			if args.has("--perfmm") and gq is MultiMeshInstance3D and pm_seen:
+				var mk := "%d tris/inst, %s, vis %.0f, shadow %s, mat %s" % [pm_tc[0], pm_top.name, gq.visibility_range_end, gq.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, gq.material_override.resource_path.get_file() if gq.material_override else (pm_mesh.surface_get_material(0).get_class() if pm_mesh.surface_get_material(0) else "-")]
+				if not pm_mm.has(mk): pm_mm[mk] = [0, 0, 0]
+				pm_mm[mk][0] += pm_count; pm_mm[mk][1] += pm_count * pm_tc[0]; pm_mm[mk][2] += 1
 			if not pm_tally.has(pm_key): pm_tally[pm_key] = [0, 0, 0, 0]
 			var pm_e: Array = pm_tally[pm_key]
 			if pm_seen:
@@ -2338,6 +2431,9 @@ func _dev_args() -> void:
 		var pm_keys := pm_tally.keys()
 		pm_keys.sort_custom(func(a, b): return pm_tally[a][0] + pm_tally[a][2] > pm_tally[b][0] + pm_tally[b][2])
 		printerr("perfmap: in view %d triangles, %d draws; shadow casters %d triangles, %d draws (x cascades)" % pm_tot)
+		var mmk := pm_mm.keys()
+		mmk.sort_custom(func(a, b): return pm_mm[a][1] > pm_mm[b][1])
+		for k in mmk.slice(0, 25): printerr("perfmm %7d inst %8d tris %4d draws  %s" % [pm_mm[k][0], pm_mm[k][1], pm_mm[k][2], k])
 		for pm_k in pm_keys.slice(0, 30):
 			printerr("perfmap %-46s view %8d tris %5d draws | shadow %8d tris %5d draws" % [pm_k, pm_tally[pm_k][0], pm_tally[pm_k][1], pm_tally[pm_k][2], pm_tally[pm_k][3]])
 	if args.has("--stats"):
@@ -2479,6 +2575,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if on_foot and event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_I:
 			inv_ui.open()
+			return
+		if event.physical_keycode == KEY_8:
+			# what you've got to swing, in turn, then away
+			var owned := ["bat", "klubba", "kofot"].filter(func(k): return inv.has(k))
+			if owned.is_empty():
+				_note = "Nothing to swing. (There's a bat in a bar in Midtown, they say.)"
+				_note_t = 3.0
+			else:
+				var i := owned.find(inv.held)
+				inv.hold(owned[i + 1] if i + 1 < owned.size() else ("" if i >= 0 else owned[0]))
 			return
 		var slot := {KEY_1: "rod", KEY_2: "rifle", KEY_3: "rangefinder", KEY_4: "windmeter", KEY_5: "receiver", KEY_6: "carbine", KEY_7: "pistol"}
 		if slot.has(event.physical_keycode):
@@ -2941,7 +3047,7 @@ func _drive(dt: float) -> void:
 func _inv_changed() -> void:
 	var on_foot: bool = driving == null and not flying and not on_ferry
 	fishing.set_holding(inv.held == "rod" and on_foot)
-	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol"] and on_foot else "")
+	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot"] and on_foot else "")
 	gear.hunter_level = inv.level("hunting")
 	fishing.skill = inv.level("angling")
 	Stuga.refresh(inv)
@@ -3124,11 +3230,11 @@ func _place_cave() -> void:
 		var rr := R.randf_range(2.2, 4.2)
 		var c := m + right * cos(a) * rr * 1.1 + Vector3(0, sin(a) * rr * 1.15 - 0.3, 0) - out * R.randf_range(0.3, 2.5)
 		var sz := R.randf_range(0.8, 1.9)
-		Interiors.rock(g, c, Vector3(sz * R.randf_range(0.9, 1.4), sz * R.randf_range(0.6, 0.9), sz), R.randf() * TAU, Color(0.2, 0.19, 0.18).lerp(Color(0.3, 0.28, 0.26), R.randf()), R)
+		Interiors.rock(g, c, Vector3(sz * R.randf_range(0.9, 1.4), sz * R.randf_range(0.6, 0.9), sz), R.randf() * TAU, City.finish(Color(0.2, 0.19, 0.18).lerp(Color(0.29, 0.27, 0.25), R.randf()), "rock"), R)
 	for k in 14:
 		var c := m - out * R.randf_range(3.0, 7.0) + right * R.randf_range(-6.0, 6.0) + Vector3(0, R.randf_range(3.0, 6.0), 0)
 		var sz := R.randf_range(1.5, 2.8)
-		Interiors.rock(g, c, Vector3(sz * 1.3, sz, sz * 1.1), R.randf() * TAU, Color(0.19, 0.18, 0.17).lerp(Color(0.28, 0.27, 0.25), R.randf()), R)
+		Interiors.rock(g, c, Vector3(sz * 1.3, sz, sz * 1.1), R.randf() * TAU, City.finish(Color(0.19, 0.18, 0.17).lerp(Color(0.27, 0.25, 0.23), R.randf()), "rock"), R)
 	# a red mark painted on the rock beside it: an inverted star in a ring
 	var mc := m - right * 2.9 + Vector3(0, 1.9, 0) + out * 0.9
 	var mline := func(a: Vector2, b: Vector2) -> void:
@@ -3142,7 +3248,7 @@ func _place_cave() -> void:
 		var a1 := PI + TAU * (k + 2) / 5.0
 		mline.call(Vector2(sin(a0), cos(a0)), Vector2(sin(a1), cos(a1)))
 	# the old timber frame, a half-open iron gate, a warning sign; a red mark on the rock
-	var wood := Color(0.28, 0.2, 0.13)
+	var wood := City.finish(Color(0.34, 0.25, 0.16), "wood")
 	for sx in [-1.35, 1.35]:
 		var p: Vector3 = m + right * sx + out * 0.1
 		g.box(p.x - 0.13, gy, p.z - 0.13, p.x + 0.13, gy + 2.7, p.z + 0.13, wood)
@@ -3161,9 +3267,9 @@ func _place_cave() -> void:
 	g.face([sb - right * 0.55 + Vector3(0, 1.38, 0), sb + right * 0.55 + Vector3(0, 1.38, 0), sb + right * 0.55 + Vector3(0, 1.92, 0), sb - right * 0.55 + Vector3(0, 1.92, 0)], out, Color(0.12, 0.1, 0.08))
 	var mi := MeshInstance3D.new()
 	mi.mesh = g.to_mesh()
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.95
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/city.gdshader")
+	mat.set_shader_parameter("grime_mode", 2)
 	mi.material_override = mat
 	add_child(mi)
 	var dm := MeshInstance3D.new()
@@ -3189,6 +3295,27 @@ func _place_cave() -> void:
 	var dq := m + out * 0.95
 	Interiors.add_door(Vector3(m.x, City.ground_y(dq.x, dq.z), m.z) + out * 0.2, out, "cave", "Svartholet, an old mine")
 	print("  Svartholet: at %s (slope %.1f)" % [m.round(), best_s])
+
+## Things lying about to pick up, Vice City style (pickups.gd): a bat in the bar, a hockey stick
+## in the Åbo flat, rounds under a Midtown bed, a crowbar at Svartholet's mouth, and a pistol for
+## whoever gets as far as the altar.
+func _place_pickups() -> void:
+	pickups = Pickups.new()
+	add_child(pickups)
+	var R: Dictionary = interiors.rooms
+	pickups.add("bat", (R.bar.o as Vector3) + Vector3(7.4, 0, 3.2), "bar")
+	pickups.add("klubba", (R.sauna.o as Vector3) + Vector3(5.6, 0, 4.4), "sauna")
+	pickups.add("ammo9", (R.flat1.o as Vector3) + Vector3(9.2, 0, 3.4), "flat1")
+	pickups.add("ammo308", (R.villa0.o as Vector3) + Vector3(3.6, 0, 5.2), "villa0")
+	var ch: Vector3 = R.cave.chamber
+	var pth: PackedVector2Array = R.cave.path
+	var lastp := pth[pth.size() - 1]
+	var dirc := (Vector2(ch.x, ch.z) - lastp).normalized()
+	pickups.add("pistol", Vector3(ch.x, Interiors.Y, ch.z) + Vector3(dirc.x, 0, dirc.y) * 4.6 + Vector3(dirc.y, 0, -dirc.x) * 1.8, "cave")
+	if cave_at != Vector3.INF:
+		var d: Dictionary = Interiors.doors.filter(func(e): return e.kind == "cave")[0]
+		var cp: Vector3 = (d.p as Vector3) + (d.out as Vector3) * 1.4 + (d.out as Vector3).cross(Vector3.UP) * 1.6
+		pickups.add("kofot", Vector3(cp.x, City.ground_y(cp.x, cp.z), cp.z))
 
 func _interaction(me: Vector3) -> String:
 	if interiors.inside != "": return interiors.interaction(me)
@@ -3623,7 +3750,18 @@ func _process(delta: float) -> void:
 		_tk("nordic traffic")
 	# the mountain air is clearer: thin the haze while the camera is over Norway
 	var cp := cam.global_position
-	var fog_t := 0.3 if norway.contains(cp.x, cp.z) else (0.55 if south.contains(cp.x, cp.z) else 1.0)
+	var in_no := norway.contains(cp.x, cp.z) and not south.contains(cp.x, cp.z) and not Planet.far
+	var fog_t := 0.3 if in_no else (0.55 if south.contains(cp.x, cp.z) else 1.0)
+	if in_no != _in_norway:
+		# the mountains' forests are the heaviest thing to draw: there the sun's shadows reach less
+		# far, in two cascades
+		_in_norway = in_no
+		var sun_n := $Sun as DirectionalLight3D
+		sun_n.directional_shadow_max_distance = _shadow_d * (0.6 if in_no else 1.0)
+		sun_n.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if in_no or not _shadow_4 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		# and a smaller shadow map, filtered more cheaply (most of what the shadows cost there)
+		RenderingServer.directional_shadow_atlas_set_size(2048 if in_no or not _shadow_4 else 4096, true)
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW if in_no else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	tod.fog_mult = fog_t if free_cam != null else lerpf(tod.fog_mult, fog_t, 1.0 - exp(-dt * 0.8))
 	_sign_t -= dt
 	if _sign_t <= 0:
@@ -3686,7 +3824,7 @@ func _process(delta: float) -> void:
 				if _frame % 60 == 0: hud.show_toast("Locked. The sign by the path says it's for sale.")
 		var free_hands := driving == null and not flying and not on_ferry and not skydiving
 		fishing.set_holding(inv.held == "rod" and free_hands)
-		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol"] and free_hands else "")
+		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot"] and free_hands else "")
 		receiver.set_on(inv.held == "receiver" and free_hands)
 		foxhunt.night = {"Night": 1.0, "Dusk": 0.5}.get(tod.current_name(), 0.0)
 		_tk("player")
@@ -3717,6 +3855,12 @@ func _process(delta: float) -> void:
 	tod.step(dt)
 	_tk("time of day")
 	interiors.night = tod.night
+	if driving == null and not flying and not skydiving and not on_ferry:
+		var got := pickups.update(dt, Vector3(player.x, player.y, player.z), interiors.inside, inv)
+		if got != "":
+			_note = "Picked up %s%s" % [got, "  ·  8 to hold it" if got in ["a baseball bat", "an ice hockey stick", "a crowbar"] else ("  ·  7 to hold it" if got.begins_with("a pistol") else "")]
+			_note_t = 3.0
+	_note_t -= dt
 	interiors.update(dt, cam, Vector3(player.x, player.y, player.z))
 	if interiors.inside != "":
 		env.ambient_light_energy = 0.04 if interiors.inside == "cave" else 0.14
@@ -3782,6 +3926,12 @@ func _process(delta: float) -> void:
 
 func _update_hint() -> void:
 	var t: String
+	if _note_t > 0.0:
+		hud.set_hint(_note)
+		return
+	if interiors.inside != "" and gear.is_melee():
+		hud.set_hint("Left mouse: swing · 8: the next one (or put it away)  ·  " + interiors.hint(Vector3(player.x, player.y, player.z)))
+		return
 	if interiors.inside != "":
 		t = interiors.hint(Vector3(player.x, player.y, player.z))
 		if gear.mode in ["carbine", "pistol"]:
@@ -3822,6 +3972,8 @@ func _update_hint() -> void:
 			"tower_down": t = "F: climb down"
 	elif gear.mode == "rifle":
 		t = "Right mouse: scope (wheel: power) · left: fire · C crouch · Shift hold breath · ↑↓ elevation, ←→ windage (0 zero) · R reload · %d+%d" % [gear.mag, inv.count("ammo")]
+	elif gear.is_melee():
+		t = "Left mouse: swing · 8: the next one (or put it away)"
 	elif gear.mode in ["carbine", "pistol"]:
 		t = "Right mouse: sights · left: fire · R reload · %d+%d" % [gear.mag, inv.count(Gear.GUNS[gear.mode].ammo)]
 	elif gear.mode == "rangefinder":
@@ -4054,11 +4206,15 @@ func _apply_settings(s: Dictionary) -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if s.msaa else Viewport.MSAA_DISABLED
 	# shorter view distance also means cheaper shadows: fewer cascades, not as far
 	var vq := clampf((s.view - 0.4) / 0.6, 0.0, 1.0)
-	$Sun.directional_shadow_max_distance = lerpf(140.0, 260.0, vq)
-	$Sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if s.view >= 0.75 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_shadow_d = lerpf(140.0, 260.0, vq)
+	_shadow_4 = s.view >= 0.75
+	$Sun.directional_shadow_max_distance = _shadow_d
+	$Sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if _shadow_4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_in_norway = false
 	hud.map.visible = s.minimap
 	hud.map_on = s.minimap
 	hud.set_fps(s.get("fps", false))
+	hud.messages = s.get("messages", false)
 	get_viewport().scaling_3d_scale = s.render_scale
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if s.vsync else DisplayServer.VSYNC_DISABLED)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0001, s.volume)))

@@ -55,7 +55,58 @@ void fragment() {
 		float fine = 1.0 - smoothstep(25.0, 120.0, dist);
 		float hgt = 0.0;                              // relief, for the bump below
 		bool wall = abs(wn.y) < 0.35;
-		if (tag < 0.53 && wall) {
+		if (tag < 0.43) {
+			// ceramic tiles (City.finish "tiles"): 15 cm on walls, 30 cm on floors, grout lines,
+			// each tile a touch different, glazed
+			vec2 tu = wall ? vec2(s, wpos.y) : wpos.xz;
+			float tsz = wall ? 0.15 : 0.3;
+			vec2 tg = fract(tu / tsz);
+			float grout = smoothstep(0.0, 0.05, tg.x) * smoothstep(1.0, 0.95, tg.x) * smoothstep(0.0, 0.05, tg.y) * smoothstep(1.0, 0.95, tg.y);
+			c *= 0.93 + 0.1 * gh(floor(tu / tsz));
+			c = mix(c * 0.55 + vec3(0.1), c, mix(1.0, grout, fine));
+			hgt = grout;
+			rough = mix(0.7, 0.18, grout);
+		} else if (tag < 0.47 && !wall) {
+			// pavement (City.finish "slabs"): 1.5 m concrete flags, the joints, a cracked or
+			// patched one here and there, old chewing gum, stains
+			vec2 fu = wpos.xz / 1.5;
+			vec2 fg = fract(fu);
+			vec2 fid = floor(fu);
+			float jt = smoothstep(0.0, 0.012, fg.x) * smoothstep(1.0, 0.988, fg.x) * smoothstep(0.0, 0.012, fg.y) * smoothstep(1.0, 0.988, fg.y);
+			float r = gh(fid);
+			c *= 0.9 + 0.16 * r;
+			c *= 0.92 + 0.12 * gvn(wpos.xz * 2.2) * gvn(wpos.xz * 0.4 + r * 9.0);
+			float crack = r > 0.85 ? smoothstep(0.96, 0.995, 1.0 - abs(gvn(fu * 3.0 + r * 5.0) * 2.0 - 1.0)) : 0.0;
+			float gum = step(0.985, gh(floor(wpos.xz * 9.0))) * fine;
+			c *= mix(1.0, 0.62 + 0.38 * jt, fine) * (1.0 - 0.4 * crack * fine);
+			c = mix(c, vec3(0.2, 0.2, 0.21), gum * 0.6);
+			hgt = jt;
+		} else if (tag < 0.53 && !wall) {
+			// floorboards (City.finish "planks"): 14 cm boards in staggered lengths, the grain,
+			// worn paler where people walk
+			float b = wpos.z / 0.14;
+			float id = floor(b);
+			float f = fract(b);
+			float off = gh(vec2(id, 1.0)) * 2.0;
+			float seg = fract((wpos.x + off) / 1.7);
+			float gap = smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f) * smoothstep(0.0, 0.006, seg) * smoothstep(1.0, 0.994, seg);
+			float grain = gvn(vec2(wpos.x * 0.9, wpos.z * 40.0) + id * 7.0) * 0.6 + gvn(vec2(wpos.x * 4.0, wpos.z * 90.0)) * 0.4;
+			c *= (0.84 + 0.22 * gh(vec2(id, floor((wpos.x + off) / 1.7)))) * (0.88 + 0.2 * grain);
+			c *= mix(1.0, 0.55 + 0.45 * gap, fine);
+			c *= 1.0 + 0.08 * gvn(wpos.xz * 0.6);
+			hgt = gap;
+			rough = 0.6;
+		} else if (tag > 0.6 && tag < 0.66) {
+			// wood (City.finish "wood"): doors, counters, furniture, the sauna's panelling: grain
+			// running along the piece, knots, the odd darker plank
+			float along = wall ? wpos.y : (abs(wn.x) > abs(wn.z) ? wpos.z : wpos.x);
+			float across = wall ? s : (abs(wn.x) > abs(wn.z) ? wpos.x : wpos.z);
+			float grain = gvn(vec2(across * 38.0 + gvn(vec2(along * 0.7, across * 3.0)) * 3.0, along * 0.9));
+			float knot = smoothstep(0.82, 0.95, gvn(vec2(across * 5.0, along * 1.3) + 4.0));
+			c *= (0.8 + 0.3 * grain) * (1.0 - 0.3 * knot) * (0.93 + 0.12 * gh(vec2(floor(across / 0.11), 2.0)));
+			hgt = grain * 0.4;
+			rough = 0.55;
+		} else if (tag < 0.53 && wall) {
 			// vertical boards (lockpanel / stående panel): a board every 19 cm with a shadow gap,
 			// each board a slightly different shade, weathered darker low down and in streaks
 			float b = s / 0.19;

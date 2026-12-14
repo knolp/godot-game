@@ -24,6 +24,9 @@ extends Node3D
 ## you can click; R reloads. Same real bullets, flown the same way (the pistol's slow, fat bullet
 ## loses its speed far faster: past 100 m you're lobbing it).
 ##
+## Something to swing (8 changes between what you've got): a baseball bat, an ice hockey stick,
+## a crowbar. Left mouse swings. It knocks against walls, and it'll put down a hare.
+##
 ## The rangefinder: right mouse to look through it (7×), left mouse to lase: the distance to
 ## whatever's under the box, and the angle up or down.
 ## The wind meter: held up in front of you, its display gives the wind's speed and where it's
@@ -80,6 +83,10 @@ var slide_n: Node3D               # the pistol's slide (back on each shot)
 var flash_n: OmniLight3D          # the muzzle flash's light
 var flash_t := 0.0
 var mags := {"rifle": 0, "carbine": 0, "pistol": 0}
+const MELEE := {"bat": 0.55, "klubba": 0.5, "kofot": 0.45}   # time a swing takes
+var melee_n := {}                  # kind -> model
+var swing := 0.0                   # 1 at the start of a swing, down to 0
+var _swung := false
 var bolt_n: Node3D
 var rf_n: Node3D
 var wm_n: Node3D
@@ -102,6 +109,10 @@ func setup(c: Camera3D, p: Player, collision: CityCollision, i: Inventory) -> vo
 	wm_n = _windmeter_model()
 	carbine_n = _carbine_model()
 	pistol_n = _pistol_model()
+	for k in MELEE:
+		melee_n[k] = _melee_model(k)
+		(melee_n[k] as Node3D).visible = false
+		cam.add_child(melee_n[k])
 	flash_n = OmniLight3D.new()
 	flash_n.light_color = Color(1.0, 0.75, 0.4)
 	flash_n.omni_range = 9.0
@@ -275,6 +286,27 @@ func _pistol_model() -> Node3D:
 	for sx in [-0.007, 0.007]: _b(slide_n, Vector3(0.002, 0.003, 0.002), Vector3(sx, 0.039, 0.0365), white)
 	return r
 
+## The swung things, held at the grip (the origin), pointing up (+Y) and a little forward.
+func _melee_model(kind: String) -> Node3D:
+	var r := Node3D.new()
+	match kind:
+		"bat":
+			var wood := _m(Color(0.78, 0.6, 0.38), 0.45)
+			_c(r, 0.017, 0.033, 0.84, Vector3(0, 0.38, 0), wood, Vector3.ZERO)
+			_c(r, 0.025, 0.025, 0.1, Vector3(0, -0.02, 0), _m(Color(0.1, 0.1, 0.1)), Vector3.ZERO)
+		"klubba":
+			var blk := _m(Color(0.15, 0.15, 0.18), 0.4)
+			_c(r, 0.016, 0.016, 1.0, Vector3(0, 0.45, 0), blk, Vector3.ZERO)
+			_b(r, Vector3(0.03, 0.07, 0.3), Vector3(0, 0.95, -0.12), blk, Vector3(0.2, 0, 0))
+			_c(r, 0.019, 0.019, 0.12, Vector3(0, 0.0, 0), _m(Color(0.9, 0.9, 0.9)), Vector3.ZERO)
+		"kofot":
+			var red := _m(Color(0.6, 0.08, 0.06), 0.35, 0.5)
+			_c(r, 0.012, 0.012, 0.7, Vector3(0, 0.3, 0), red, Vector3.ZERO)
+			_b(r, Vector3(0.025, 0.02, 0.1), Vector3(0, 0.66, -0.04), red, Vector3(0.6, 0, 0))
+	return r
+
+func is_melee() -> bool: return MELEE.has(mode)
+
 func set_mode(m: String) -> void:
 	if m == mode: return
 	if GUNS.has(mode): mags[mode] = mag
@@ -283,6 +315,7 @@ func set_mode(m: String) -> void:
 	rifle_n.visible = m == "rifle"
 	carbine_n.visible = m == "carbine"
 	pistol_n.visible = m == "pistol"
+	for k in melee_n: (melee_n[k] as Node3D).visible = m == k
 	rf_n.visible = m == "rangefinder"
 	wm_n.visible = m == "windmeter"
 	if GUNS.has(m):
@@ -313,6 +346,10 @@ func press(button: int, down: bool) -> void:
 		if mode in ["rifle", "rangefinder", "carbine", "pistol"]: aiming = down
 		return
 	if button == MOUSE_BUTTON_LEFT and down:
+		if is_melee() and swing <= 0.0:
+			swing = 1.0
+			_swung = false
+			synth.play("tock")
 		if is_gun(): _fire()
 		elif mode == "rangefinder": _lase()
 	if mode == "rifle" and aiming and down:
@@ -449,6 +486,31 @@ func _impact(at: Vector3, kind: String) -> void:
 	puff.scale = Vector3.ONE * 0.2
 	puffs.append([puff, 0.0, 0.25 + d * 0.0012])
 
+## The swing reaches out to 2 m: an animal, or a wall (a thud and a puff), or nothing.
+func _melee_hit() -> void:
+	var p := cam.global_position - cam.global_basis.y * 0.3
+	var f := -cam.global_basis.z
+	for k in 8:
+		var a := p + f * (0.3 + k * 0.24)
+		var b := a + f * 0.24
+		var r: Dictionary = hit_fn.call(a, b) if hit_fn.is_valid() else {}
+		if not r.is_empty() and r.get("kind", "") == "animal":
+			var at := a.lerp(b, r.t)
+			r["point"] = at
+			r["dist"] = at.distance_to(p)
+			r["v"] = 20.0
+			r["tof"] = 0.0
+			last_shot = {"from": p, "gun": mode}
+			synth.play("thwack")
+			_impact(at, "animal")
+			hit.emit(r)
+			return
+		if col.solid_at(b.x, b.y, b.z) or b.y < City.ground_y(b.x, b.z):
+			synth.play("thunk")
+			_impact(b, "ground")
+			recoil = 0.4
+			return
+
 # ---------- the rangefinder ----------
 func _lase() -> void:
 	lase_t = 0.4
@@ -527,6 +589,19 @@ func update(dt: float, moving: float) -> void:
 	elif mode == "pistol":
 		pistol_n.transform = Transform3D(Basis.from_euler(Vector3(kick * 0.45, 0, 0)), Vector3(0.16, -0.17, -0.34).lerp(Vector3(0, -0.04, -0.55), aim) + Vector3(0, kick * 0.02, kick * 0.03))
 		slide_n.position.z = 0.03 * clampf(cycle / 0.09, 0.0, 1.0)
+	elif is_melee():
+		# held up over the right shoulder; a swing comes round and down across to the left
+		var n: Node3D = melee_n[mode]
+		var k := 1.0 - swing          # 0 at the start .. 1 done
+		var arc := sin(clampf(k / 0.55, 0.0, 1.0) * PI * 0.5) if k < 0.55 else 1.0 - (k - 0.55) / 0.45
+		var rest := Transform3D(Basis.from_euler(Vector3(-0.35, 0.3, -0.5)), Vector3(0.28, -0.32, -0.35))
+		var hit_xf := Transform3D(Basis.from_euler(Vector3(-1.5, -0.2, 1.1)), Vector3(-0.15, -0.25, -0.5))
+		n.transform = rest.interpolate_with(hit_xf, arc) if swing > 0.0 else rest
+		if swing > 0.0:
+			swing = maxf(0.0, swing - dt / float(MELEE[mode]))
+			if not _swung and k > 0.3:
+				_swung = true
+				_melee_hit()
 	elif mode == "rangefinder":
 		rf_n.transform = Transform3D(Basis.IDENTITY, Vector3(0.12, -0.14, -0.3).lerp(Vector3(0, 0, 0.05), aim))
 		rf_n.visible = aim < 0.95

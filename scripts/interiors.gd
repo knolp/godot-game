@@ -48,7 +48,7 @@ var night := 0.0
 var watchers: Array = []           # the cave's robed figures: they turn when you're not looking
 var steam: Array = []              # löyly puffs {mi, t}
 var bartender: Avatar
-var _mat: StandardMaterial3D
+var _mat: ShaderMaterial
 var _emat: StandardMaterial3D
 var _star_mat: StandardMaterial3D
 
@@ -61,7 +61,8 @@ static func add_door(p: Vector3, out: Vector3, kind: String, name: String, sign 
 static func door_mesh(P: GeoBuilder, base: Vector3, out: Vector3, c: Color, ground := -1e9, w := 1.05, h := 2.15) -> void:
 	var right := out.cross(Vector3.UP).normalized()
 	var b := base + out * 0.06
-	var fr := Color(0.92, 0.91, 0.88)
+	var fr := City.finish(Color(0.92, 0.91, 0.88), "wood")
+	c = City.finish(c, "wood")
 	var q := func(cx: float, y0: float, hw: float, y1: float, d: float, col: Color) -> void:
 		var o := b + out * d
 		P.face([o + right * (cx - hw) + Vector3(0, y0, 0), o + right * (cx + hw) + Vector3(0, y0, 0), o + right * (cx + hw) + Vector3(0, y1, 0), o + right * (cx - hw) + Vector3(0, y1, 0)], out, col)
@@ -82,9 +83,9 @@ static func door_mesh(P: GeoBuilder, base: Vector3, out: Vector3, c: Color, grou
 		var a1 := base + out * d1
 		var hw := w * 0.5 + 0.35
 		P.face([a0 - right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0), a0 + right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0),
-			a1 + right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0), a1 - right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0)], Vector3.UP, Color(0.55, 0.54, 0.52))
+			a1 + right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0), a1 - right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0)], Vector3.UP, City.finish(Color(0.55, 0.54, 0.52), "rock"))
 		P.face([a1 - right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0), a1 + right * hw + Vector3(0, y, 0) - Vector3(0, base.y, 0),
-			a1 + right * hw + Vector3(0, y - (top - bot) / n - 0.05, 0) - Vector3(0, base.y, 0), a1 - right * hw + Vector3(0, y - (top - bot) / n - 0.05, 0) - Vector3(0, base.y, 0)], out, Color(0.48, 0.47, 0.45))
+			a1 + right * hw + Vector3(0, y - (top - bot) / n - 0.05, 0) - Vector3(0, base.y, 0), a1 - right * hw + Vector3(0, y - (top - bot) / n - 0.05, 0) - Vector3(0, base.y, 0)], out, City.finish(Color(0.48, 0.47, 0.45), "stone"))
 
 ## A rough rock: a squashed, jittered octahedron with a flattened top, flat-shaded.
 static func rock(P: GeoBuilder, c: Vector3, s: Vector3, yaw: float, colr: Color, R: RandomNumberGenerator) -> void:
@@ -116,9 +117,12 @@ func setup(collision: CityCollision) -> void:
 	col = collision
 	_rng.seed = 6661
 	var t0 := Time.get_ticks_msec()
-	_mat = StandardMaterial3D.new()
-	_mat.vertex_color_use_as_albedo = true
-	_mat.roughness = 0.78
+	# the city's own shader, so the rooms get its surfaces: floorboards, plaster, brick, tiles,
+	# wood grain, rock (City.finish picks them through the vertex colour's alpha)
+	_mat = ShaderMaterial.new()
+	_mat.shader = preload("res://shaders/city.gdshader")
+	_mat.set_shader_parameter("grime_mode", 2)
+	_mat.set_shader_parameter("roughness", 0.8)
 	_emat = StandardMaterial3D.new()
 	_emat.vertex_color_use_as_albedo = true
 	_emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -459,7 +463,7 @@ func _shell(W: float, D: float, h: float, floor_c: Color, wall_c: Color, ceil_c:
 	_wall_z(0.0, 0.0, D, h, wall_c)
 	_wall_z(W, 0.0, D, h, wall_c)
 	# the door you came in by, shut behind you
-	_b(ex - 0.55, 0.0, 0.08, ex + 0.55, 2.12, 0.13, door_c, false)
+	_b(ex - 0.55, 0.0, 0.08, ex + 0.55, 2.12, 0.13, City.finish(door_c, "wood"), false)
 	_b(ex + 0.32, 1.0, 0.13, ex + 0.42, 1.06, 0.18, Color(0.8, 0.7, 0.4), false)
 	_r.exit = _O + Vector3(ex, 0, 0.6)
 	_r.spawn = _O + Vector3(ex, 0.02, 1.1)
@@ -537,19 +541,12 @@ func _flat(v: int) -> void:
 	var W := 12.0
 	var D := 9.0
 	var h := 2.9
-	var floor_c := Color(0.5, 0.33, 0.2) if v == 0 else Color(0.42, 0.42, 0.44)
-	var wall := Color(0.88, 0.84, 0.74) if v == 0 else Color(0.82, 0.83, 0.84)
+	var floor_c := City.finish(Color(0.5, 0.33, 0.2) if v == 0 else Color(0.45, 0.4, 0.36), "planks")
+	var wall := City.finish(Color(0.88, 0.84, 0.74) if v == 0 else Color(0.82, 0.83, 0.84), "render")
 	_shell(W, D, h, floor_c, wall, Color(0.92, 0.92, 0.9), 1.0)
-	# the floorboards
-	for k in int(W / 0.18):
-		_b(k * 0.18, 0.0, 0.0, k * 0.18 + 0.005, 0.004, D, floor_c.darkened(0.25), false)
 	if v == 1:
 		# exposed brick along the living room's long wall
-		for row in int(h / 0.075):
-			for k in int(9.0 / 0.25):
-				var off := 0.125 if row % 2 else 0.0
-				var c := Color(0.55, 0.25, 0.18).lerp(Color(0.42, 0.18, 0.13), _rng.randf())
-				_b(0.09, row * 0.075, k * 0.25 + off, 0.12, row * 0.075 + 0.068, k * 0.25 + off + 0.23, c, false)
+		_b(0.09, 0.0, 0.0, 0.12, h, D, City.finish(Color(0.52, 0.24, 0.17), "brick"), false)
 	# the inner walls: the bedroom and the bathroom off the living room, through doorways
 	_wall_z(7.5, 0.0, D, h, wall, [[2.0, 3.0], [6.5, 7.4]])
 	_wall_x(5.5, 7.5, W, h, wall)
@@ -566,11 +563,11 @@ func _flat(v: int) -> void:
 	for k in 3: _b(2.4 + k * 1.15, 0.45, 3.6, 3.4 + k * 1.15, 0.55, 4.1, sofa.lightened(0.06), false)
 	_b(2.6, 0.55, 3.95, 3.0, 0.9, 4.1, Color(0.85, 0.6, 0.2), false)              # a cushion
 	_rug(2.4, 1.2, 5.6, 3.3, [Color(0.6, 0.15, 0.12), Color(0.85, 0.75, 0.55), Color(0.2, 0.25, 0.4)])
-	_b(3.2, 0.0, 1.9, 4.8, 0.42, 2.7, Color(0.35, 0.22, 0.12))
+	_b(3.2, 0.0, 1.9, 4.8, 0.42, 2.7, City.finish(Color(0.42, 0.27, 0.15), "wood"))
 	_b(3.5, 0.42, 2.1, 3.8, 0.45, 2.35, Color(0.9, 0.9, 0.85), false)            # a magazine
 	_b(4.3, 0.42, 2.2, 4.4, 0.52, 2.3, Color(0.95, 0.95, 0.95), false)          # a mug
 	# the bookcase along the side wall, full
-	_b(0.1, 0.0, 1.8, 0.45, 2.0, 4.2, Color(0.4, 0.26, 0.15))
+	_b(0.1, 0.0, 1.8, 0.45, 2.0, 4.2, City.finish(Color(0.45, 0.3, 0.17), "wood"))
 	for sh in 5:
 		_b(0.45, 0.05 + sh * 0.4, 1.8, 0.46, 0.07 + sh * 0.4, 4.2, Color(0.35, 0.22, 0.12), false)
 		_books(1.85, 4.15, 0.08 + sh * 0.4, 0.5, 0.75, false)
@@ -588,7 +585,8 @@ func _flat(v: int) -> void:
 	# the kitchen along the back wall: cabinets, the worktop, the stove, the sink, the fridge
 	var cab := Color(0.85, 0.82, 0.75) if v == 0 else Color(0.2, 0.3, 0.32)
 	_b(0.2, 0.0, 8.35, 5.8, 0.88, 9.0, cab)
-	_b(0.15, 0.88, 8.3, 5.85, 0.93, 9.0, Color(0.3, 0.3, 0.32) if v == 0 else Color(0.75, 0.6, 0.42), false)
+	_b(0.15, 0.88, 8.3, 5.85, 0.93, 9.0, Color(0.3, 0.3, 0.32) if v == 0 else City.finish(Color(0.75, 0.6, 0.42), "wood"), false)
+	_b(0.2, 0.93, 8.92, 5.8, 1.5, 8.95, City.finish(Color(0.9, 0.9, 0.88) if v == 0 else Color(0.25, 0.32, 0.3), "tiles"), false)    # the splashback
 	for k in 7: _b(0.25 + k * 0.8, 0.1, 8.33, 0.95 + k * 0.8, 0.8, 8.35, cab.darkened(0.08), false)
 	_b(0.2, 1.5, 8.65, 5.8, 2.2, 9.0, cab)
 	_b(2.2, 0.93, 8.45, 2.8, 0.95, 8.95, Color(0.1, 0.1, 0.1), false)              # the hob
@@ -602,7 +600,7 @@ func _flat(v: int) -> void:
 	_b(6.2, 1.3, 8.24, 6.45, 1.5, 8.25, Color(1.0, 0.95, 0.5), false)            # a note under a magnet
 	_read(6.4, 7.8, "a note on the fridge", ["RENT DUE 1st. Super says the boiler's 'fine'.\nDeli on the corner does a good egg-and-cheese.\nCall Mom.", "Plant guy Thursday.\nThe roof door's open again — tell 4A.\nDon't forget: Mike's birthday, the bar downstairs, 9pm."][v], ["— M.", "— J."][v])
 	# the table and its chairs, a pendant lamp over it
-	_b(1.5, 0.72, 6.1, 3.1, 0.77, 7.1, Color(0.45, 0.3, 0.18))
+	_b(1.5, 0.72, 6.1, 3.1, 0.77, 7.1, City.finish(Color(0.5, 0.33, 0.2), "wood"))
 	for lx in [1.6, 3.0]:
 		for lz in [6.2, 7.0]: _b(lx - 0.03, 0.0, lz - 0.03, lx + 0.03, 0.72, lz + 0.03, Color(0.35, 0.22, 0.12))
 	for cx in [1.9, 2.7]:
@@ -632,9 +630,8 @@ func _flat(v: int) -> void:
 	_e(8.2, 1.3, 0.09, 9.2, 2.3, 0.1, [Color(0.9, 0.45, 0.2), Color(0.25, 0.6, 0.65)][v])     # a poster
 	_light(9.8, 2.6, 2.8, Color(1.0, 0.9, 0.8), 0.6, 6.0, false)
 	# the bathroom: tub, toilet, basin and mirror, tiles
-	for row in 10:
-		for k in int(4.5 / 0.3):
-			_b(7.6 + k * 0.3, row * 0.15, 8.9, 7.6 + k * 0.3 + 0.28, row * 0.15 + 0.13, 8.92, Color(0.92, 0.95, 0.96), false)
+	_b(7.6, 0.0, 8.88, W - 0.1, 1.6, 8.92, City.finish(Color(0.9, 0.94, 0.96), "tiles"), false)
+	_b(7.6, 0.0, 5.6, W - 0.1, 0.005, 8.9, City.finish(Color(0.75, 0.78, 0.8), "tiles"), false)
 	_b(9.7, 0.0, 7.9, 11.9, 0.55, 8.9, Color(0.97, 0.97, 0.97))
 	_b(9.8, 0.4, 8.0, 11.8, 0.5, 8.8, Color(0.55, 0.75, 0.85), false)
 	_b(8.0, 0.0, 8.3, 8.45, 0.42, 8.9, Color(0.97, 0.97, 0.97))
@@ -652,16 +649,16 @@ func _bar() -> void:
 	var W := 14.0
 	var D := 11.0
 	var h := 3.4
-	_shell(W, D, h, Color(0.15, 0.12, 0.1), Color(0.25, 0.12, 0.1), Color(0.1, 0.09, 0.08), 1.0, Color(0.5, 0.1, 0.1))
+	_shell(W, D, h, Color(0.15, 0.12, 0.1), City.finish(Color(0.42, 0.2, 0.14), "brick"), Color(0.1, 0.09, 0.08), 1.0, Color(0.5, 0.1, 0.1))
 	# the floor: black and white tiles
 	for i in int(W / 0.6):
 		for j in int(D / 0.6):
 			if (i + j) % 2 == 0: _b(i * 0.6, 0.0, j * 0.6, i * 0.6 + 0.6, 0.005, j * 0.6 + 0.6, Color(0.75, 0.72, 0.65), false)
 	# wainscoting
-	_b(0.09, 0.0, 0.0, 0.13, 1.1, D, Color(0.25, 0.15, 0.08), false)
-	_b(0.0, 0.0, D - 0.13, W, 1.1, D - 0.09, Color(0.25, 0.15, 0.08), false)
+	_b(0.09, 0.0, 0.0, 0.13, 1.1, D, City.finish(Color(0.3, 0.18, 0.1), "wood"), false)
+	_b(0.0, 0.0, D - 0.13, W, 1.1, D - 0.09, City.finish(Color(0.3, 0.18, 0.1), "wood"), false)
 	# the bar: a long counter, a brass rail, stools; the back bar's bottles lit from below
-	var wood := Color(0.28, 0.14, 0.07)
+	var wood := City.finish(Color(0.32, 0.16, 0.08), "wood")
 	_b(10.0, 0.0, 1.6, 10.8, 1.1, 9.2, wood)
 	_b(9.85, 1.1, 1.5, 10.9, 1.16, 9.3, Color(0.2, 0.1, 0.05))
 	_b(9.75, 0.2, 1.6, 9.8, 0.24, 9.2, Color(0.8, 0.65, 0.3), false)
@@ -759,10 +756,9 @@ func _villa(v: int) -> void:
 	var W := 11.0
 	var D := 8.5
 	var h := 2.55
-	var pine := Color(0.82, 0.66, 0.45)
-	var white := Color(0.95, 0.94, 0.9)
+	var pine := City.finish(Color(0.82, 0.66, 0.45), "planks")
+	var white := City.finish(Color(0.95, 0.94, 0.9), "render")
 	_shell(W, D, h, pine, white, Color(0.97, 0.97, 0.95), 1.0, [Color(0.15, 0.3, 0.22), Color(0.55, 0.45, 0.32)][v])
-	for k in int(D / 0.2): _b(0.0, 0.0, k * 0.2, W, 0.004, k * 0.2 + 0.005, pine.darkened(0.18), false)
 	# the hall: the shoe rack and the hat shelf (hatthylla) by the door, a rag rug (trasmatta)
 	_b(2.0, 0.0, 0.1, 3.0, 0.35, 0.45, Color(0.6, 0.45, 0.3))
 	for k in 4: _b(2.05 + k * 0.24, 0.35, 0.15, 2.25 + k * 0.24, 0.45, 0.42, [Color(0.1, 0.1, 0.1), Color(0.5, 0.25, 0.1), Color(0.2, 0.3, 0.6), Color(0.85, 0.85, 0.85)][k], false)
@@ -799,14 +795,14 @@ func _villa(v: int) -> void:
 	_b(5.4, 0.83, 0.1, 5.7, 1.2, 0.25, Color(0.2, 0.5, 0.2), false)
 	# the kitchen: white fronts, a wooden worktop, the coffee maker, a round table, a PH-ish lamp
 	_b(0.1, 0.0, 5.9, 0.75, 0.9, 8.4, white)
-	_b(0.1, 0.9, 5.85, 0.8, 0.94, 8.4, Color(0.65, 0.45, 0.25), false)
+	_b(0.1, 0.9, 5.85, 0.8, 0.94, 8.4, City.finish(Color(0.65, 0.45, 0.25), "wood"), false)
 	_b(0.1, 1.45, 5.9, 0.45, 2.15, 8.4, white)
 	_b(0.3, 0.94, 6.3, 0.55, 1.3, 6.55, Color(0.1, 0.1, 0.12), false)          # the Moccamaster
 	_b(0.35, 0.94, 6.6, 0.5, 1.05, 6.75, Color(0.95, 0.95, 0.95), false)
 	_b(0.2, 0.94, 7.3, 0.6, 0.97, 7.7, Color(0.9, 0.85, 0.75), false)
 	for k in 5: _b(0.25 + (k % 3) * 0.12, 0.97, 7.35 + (k / 3) * 0.15, 0.35 + (k % 3) * 0.12, 1.02, 7.45 + (k / 3) * 0.15, Color(0.6, 0.38, 0.15), false)    # kanelbullar
 	_b(0.8, 0.0, 8.0, 1.6, 1.85, 8.45, Color(0.95, 0.95, 0.95))                # the fridge
-	_b(2.0, 0.72, 6.3, 3.2, 0.76, 7.5, Color(0.92, 0.9, 0.85))
+	_b(2.0, 0.72, 6.3, 3.2, 0.76, 7.5, City.finish(Color(0.85, 0.75, 0.6), "wood"))
 	_b(2.55, 0.0, 6.85, 2.65, 0.72, 6.95, Color(0.92, 0.9, 0.85), false)
 	for cz in [[2.6, 5.9, 1.0], [2.6, 7.9, -1.0]]: _chair(cz[0], cz[1], cz[2], Color(0.85, 0.75, 0.55))
 	_e(2.4, 1.7, 6.7, 2.8, 1.85, 7.1, Color(1.0, 0.85, 0.6))
@@ -815,7 +811,7 @@ func _villa(v: int) -> void:
 	_read(1.2, 7.4, "a note on the fridge", ["Glöm inte: soppåsen ut på tisdag!\nFika hos mormor på söndag kl 15.\nRing om valpen.\n\n(Don't forget: the rubbish out Tuesday!\nFika at Gran's on Sunday, 3pm. Call about the puppy.)", "Tvättstugan: torsdag 18–21.\nGlöm inte att boka!\n\n(The laundry room: Thursday 6–9pm. Don't forget to book!)\n— and in different handwriting: \"Någon har tagit min tvättid IGEN.\""][v], "— Anna")
 	if v == 0:
 		# the stairs up (the upstairs isn't built yet: a stair gate)
-		for k in 10: _b(9.2, k * 0.24, 6.0 + k * 0.24, 10.9, k * 0.24 + 0.24, 8.4, pine.darkened(0.08))
+		for k in 10: _b(9.2, k * 0.24, 6.0 + k * 0.24, 10.9, k * 0.24 + 0.24, 8.4, City.finish(Color(0.75, 0.6, 0.4), "wood"))
 		_b(9.15, 0.0, 5.92, 10.95, 0.75, 5.98, Color(0.95, 0.95, 0.95))
 	else:
 		# a balcony door and a bike in the hall instead
@@ -836,12 +832,12 @@ func _sauna() -> void:
 	var W := 10.0
 	var D := 8.0
 	var h := 2.6
-	var birch := Color(0.88, 0.78, 0.6)
-	var wall := Color(0.93, 0.93, 0.9)
-	_shell(W, D, h, Color(0.75, 0.62, 0.45), wall, Color(0.96, 0.96, 0.95), 1.0, Color(0.6, 0.48, 0.3))
+	var birch := City.finish(Color(0.88, 0.78, 0.6), "wood")
+	var wall := City.finish(Color(0.93, 0.93, 0.9), "render")
+	_shell(W, D, h, City.finish(Color(0.75, 0.62, 0.45), "planks"), wall, Color(0.96, 0.96, 0.95), 1.0, Color(0.6, 0.48, 0.3))
 	# the sauna, in the far corner behind a glass door: pale wood everywhere, two benches (lauteet),
 	# the stove (kiuas) with its stones, a bucket and ladle, a thermometer
-	var aspen := Color(0.9, 0.8, 0.6)
+	var aspen := City.finish(Color(0.9, 0.8, 0.6), "wood")
 	_wall_z(7.0, 5.0, D, h, aspen, [[5.4, 6.2]])
 	_wall_x(5.0, 7.0, W, h, aspen)
 	_b(7.08, 0.0, 5.08, W - 0.08, 0.02, D - 0.08, aspen.darkened(0.1), false)
@@ -862,8 +858,8 @@ func _sauna() -> void:
 	_read(7.4, 5.6, "the sauna's door", "Saunavuoro: tiistai 19–20.\n(Your sauna turn: Tuesday 7–8pm.)\n\nThe thermometer by the door reads 82°C. F at the stove throws water on the stones: löyly.", "")
 	# the washroom beside it: tiles and a shower
 	_wall_z(7.0, 0.0, 5.0, h, wall, [[3.2, 4.0]])
-	for row in 12:
-		for k in 10: _b(7.1 + k * 0.29, row * 0.2, 0.1, 7.1 + k * 0.29 + 0.27, row * 0.2 + 0.18, 0.12, Color(0.85, 0.9, 0.93), false)
+	_b(7.1, 0.0, 0.09, W - 0.1, 2.4, 0.12, City.finish(Color(0.85, 0.9, 0.93), "tiles"), false)
+	_b(7.1, 0.0, 0.1, W - 0.1, 0.006, 5.0, City.finish(Color(0.6, 0.62, 0.64), "tiles"), false)
 	_b(9.0, 1.8, 0.4, 9.3, 1.85, 0.7, Color(0.7, 0.7, 0.72), false)
 	_b(9.1, 1.85, 0.12, 9.2, 2.0, 0.5, Color(0.7, 0.7, 0.72), false)
 	_light(8.5, 2.5, 2.5, Color(0.9, 0.95, 1.0), 0.6, 5.0, false)
@@ -925,7 +921,7 @@ func _cave() -> void:
 	_r.exit = _O + Vector3(0, 0, 0.4)
 	_r.spawn = _O + Vector3(0, 0.02, 1.6)
 	_r.yaw = PI
-	var rock := func() -> Color: return Color(0.24, 0.22, 0.2).lerp(Color(0.36, 0.33, 0.3), _rng.randf())
+	var rock := func() -> Color: return City.finish(Color(0.3, 0.28, 0.26).lerp(Color(0.42, 0.39, 0.35), _rng.randf()), "rock")
 	# the tunnel's walls and roof: rings of rock along the path, rough
 	var rings: Array = []
 	for k in path.size():
@@ -955,7 +951,7 @@ func _cave() -> void:
 		var f1: Vector3 = rings[k][8]
 		var g0: Vector3 = rings[k + 1][0]
 		var g1: Vector3 = rings[k + 1][8]
-		_P.face([Vector3(f0.x, Y - 0.02, f0.z), Vector3(f1.x, Y - 0.02, f1.z), Vector3(g1.x, Y - 0.02, g1.z), Vector3(g0.x, Y - 0.02, g0.z)], Vector3.UP, Color(0.2, 0.18, 0.16).lerp(Color(0.3, 0.27, 0.24), _rng.randf()))
+		_P.face([Vector3(f0.x, Y - 0.02, f0.z), Vector3(f1.x, Y - 0.02, f1.z), Vector3(g1.x, Y - 0.02, g1.z), Vector3(g0.x, Y - 0.02, g0.z)], Vector3.UP, City.finish(Color(0.24, 0.22, 0.2).lerp(Color(0.34, 0.31, 0.28), _rng.randf()), "rock"))
 	# the mouth behind you: daylight through the opening
 	var r0: Array = rings[0]
 	for a in 8:
@@ -1013,7 +1009,7 @@ func _cave() -> void:
 		for j in 10:
 			var x0 := cc.x - R + i * 2.0 * R / 10.0
 			var z0 := cc.y - R + j * 2.0 * R / 10.0
-			_P.top(_O.x + x0, _O.z + z0, _O.x + x0 + 2.0 * R / 10.0, _O.z + z0 + 2.0 * R / 10.0, Y - 0.02, Color(0.17, 0.15, 0.14).lerp(Color(0.24, 0.21, 0.19), _rng.randf()))
+			_P.top(_O.x + x0, _O.z + z0, _O.x + x0 + 2.0 * R / 10.0, _O.z + z0 + 2.0 * R / 10.0, Y - 0.02, City.finish(Color(0.2, 0.18, 0.17).lerp(Color(0.28, 0.25, 0.23), _rng.randf()), "rock"))
 	# the pentagram: a circle and the star, glowing red, set into the floor
 	var star := GeoBuilder.new()
 	var rc := 3.3
@@ -1048,7 +1044,7 @@ func _cave() -> void:
 	var sd := Vector2(fwd.y, -fwd.x)
 	var ac := cc + fwd * 6.4
 	var ayaw := atan2(sd.x, sd.y)
-	var stone := Color(0.14, 0.13, 0.13)
+	var stone := City.finish(Color(0.2, 0.19, 0.18), "rock")
 	_obox(_O + Vector3(ac.x, 0.5, ac.y), Vector3(1.2, 0.5, 0.55), ayaw, stone)
 	col.add_room_box(_O.x + ac.x - 1.2, _O.z + ac.y - 1.2, _O.x + ac.x + 1.2, _O.z + ac.y + 1.2, Y, Y + 1.0)
 	_obox(_O + Vector3(ac.x, 1.03, ac.y), Vector3(1.3, 0.03, 0.62), ayaw, Color(0.35, 0.05, 0.05))   # a red cloth

@@ -276,7 +276,11 @@ func set_playing(on: bool) -> void:
 	intro.visible = not on
 	for c in [hint, time_btn, dot]: c.visible = on
 
+## The yellow pop-ups: off unless they're switched on in the settings (they break the spell).
+var messages := false
+
 func show_toast(text: String) -> void:
+	if not messages: return
 	toast.text = text
 	toast.reset_size()
 	toast.offset_left = -toast.size.x / 2

@@ -41,6 +41,7 @@ The city is generated at startup from a fixed seed, so it is the same every run.
 | I | Backpack |
 | 1 2 3 4 5 | Take out / put away the rod, rifle, rangefinder, wind meter, rävjakt receiver |
 | 6 7 | Take out / put away the semi-auto rifle, the pistol |
+| 8 | Something to swing: the bat, the hockey stick, the crowbar in turn, then away |
 | E (or F) at a door | Go in (and out again) |
 | E in freefall | Wingsuit: spread its wings (E again folds them) |
 | C | Crouch |
@@ -501,6 +502,15 @@ you are the faster it sinks (from 8 km to the ground in about 20 s), easing off 
   and shakes the camera if you're close. Flying it in yourself, the camera stands off and circles
   the wreck for a few seconds before it's towed back. Gentle crashes are still just towed back.
 
+## Norway's frame rate
+
+Norway's forested hillsides were the slowest place in the game to draw: mostly the sun's shadows
+(the trees' shadow stand-ins went into every shadow cascade in 250 m chunks), and very dense woods.
+The stand-ins now come in 80 m cells (each cascade draws only what it covers), the forest is about
+a third thinner, and while you're in Norway the shadows reach a little less far, in two cascades,
+on a smaller, more cheaply filtered shadow map. About a third off the frame time there in testing.
+`--perfab` times the frame here with each kind of thing hidden in turn.
+
 ## The wingsuit
 
 **E in freefall** spreads the wingsuit's wings (between your arms and body, and between your legs),
@@ -520,6 +530,29 @@ red dot's two rings (1.6×) or along the pistol's three-dot sights (1.25×). Lef
 per click, as fast as you can click, with a muzzle flash; R reloads. Their bullets are flown for real
 like the hunting rifle's (gear.gd, ballistics.gd), the pistol's fat, slow 9 mm losing its speed far
 faster. `--gearwing [shots] [wing]` fires both and flies the wingsuit.
+
+## Things lying about
+
+Here and there something hovers a hand's breadth off the floor, turning slowly in a soft glowing
+ring, the old Vice City way (pickups.gd): walk into it and it's yours, with a chime. A **baseball
+bat** in The Ninth Circle, an **ice hockey stick** in the Åbo flat, a **crowbar** outside
+Svartholet, a box of 9 mm under the bed in the Midtown attic flat, .308 rounds in the Fyrisstad
+villa, and a **pistol** in the middle of the cave's circle for whoever gets that far. They come back
+a few minutes after you take them (a weapon you already have is left where it is). **8** takes out
+what you have to swing; left mouse swings it: it thuds off walls and will put down a hare.
+
+## Surfaces
+
+The city shader draws more surfaces now (City.finish): Midtown's pavements are concrete flags
+with joints, cracks and old chewing gum; floors have boards, bathrooms and kitchens tiles, the bar
+and the flats brick and plaster, doors, counters, furniture and the sauna wood grain, and the cave
+and the rocks round its mouth are real-looking rock. It's all worked out in the shader from where
+the pixel is (a few sums, no extra textures to load), so it costs next to nothing.
+
+## Messages
+
+The yellow pop-up messages are off by default now; Settings → "Show info messages" brings them
+back. The small line at the bottom still says what the keys do where you are.
 
 ## Going inside
 
