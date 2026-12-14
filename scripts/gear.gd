@@ -35,6 +35,7 @@ extends Node3D
 signal toast(text: String)
 signal shot_fired(at: Vector3)                     # every shot is heard far off
 signal hit(result: Dictionary)                     # something was hit (main sorts out what)
+signal heart_used                                   # left mouse with the Demon Heart in hand
 
 const MAG := 5
 ## The guns: magazine, muzzle velocity, drag next to the 6.5's, time between shots, scatter aimed
@@ -85,6 +86,9 @@ var flash_t := 0.0
 var mags := {"rifle": 0, "carbine": 0, "pistol": 0}
 const MELEE := {"bat": 0.55, "klubba": 0.5, "kofot": 0.45}   # time a swing takes
 var melee_n := {}                  # kind -> model
+var heart_n: Node3D                # the Demon Heart in your hand
+var heart_l: OmniLight3D
+var _ht := 0.0
 var swing := 0.0                   # 1 at the start of a swing, down to 0
 var _swung := false
 var bolt_n: Node3D
@@ -109,6 +113,13 @@ func setup(c: Camera3D, p: Player, collision: CityCollision, i: Inventory) -> vo
 	wm_n = _windmeter_model()
 	carbine_n = _carbine_model()
 	pistol_n = _pistol_model()
+	heart_n = Demon.heart_model()
+	heart_n.visible = false
+	cam.add_child(heart_n)
+	heart_l = OmniLight3D.new()
+	heart_l.light_color = Color(1.0, 0.2, 0.05)
+	heart_l.omni_range = 2.0
+	heart_n.add_child(heart_l)
 	for k in MELEE:
 		melee_n[k] = _melee_model(k)
 		(melee_n[k] as Node3D).visible = false
@@ -316,6 +327,7 @@ func set_mode(m: String) -> void:
 	carbine_n.visible = m == "carbine"
 	pistol_n.visible = m == "pistol"
 	for k in melee_n: (melee_n[k] as Node3D).visible = m == k
+	heart_n.visible = m == "demon_heart"
 	rf_n.visible = m == "rangefinder"
 	wm_n.visible = m == "windmeter"
 	if GUNS.has(m):
@@ -346,6 +358,9 @@ func press(button: int, down: bool) -> void:
 		if mode in ["rifle", "rangefinder", "carbine", "pistol"]: aiming = down
 		return
 	if button == MOUSE_BUTTON_LEFT and down:
+		if mode == "demon_heart":
+			heart_used.emit()
+			return
 		if is_melee() and swing <= 0.0:
 			swing = 1.0
 			_swung = false
@@ -589,6 +604,12 @@ func update(dt: float, moving: float) -> void:
 	elif mode == "pistol":
 		pistol_n.transform = Transform3D(Basis.from_euler(Vector3(kick * 0.45, 0, 0)), Vector3(0.16, -0.17, -0.34).lerp(Vector3(0, -0.04, -0.55), aim) + Vector3(0, kick * 0.02, kick * 0.03))
 		slide_n.position.z = 0.03 * clampf(cycle / 0.09, 0.0, 1.0)
+	elif mode == "demon_heart":
+		# held out in front, beating
+		_ht += dt
+		var hb := pow(maxf(0.0, sin(_ht * TAU * 1.1)), 12.0)
+		heart_n.transform = Transform3D(Basis.from_euler(Vector3(0.2, _ht * 0.3, 0.1)).scaled(Vector3.ONE * 0.75 * (1.0 + hb * 0.12)), Vector3(0.13, -0.15, -0.42))
+		heart_l.light_energy = 0.3 + hb * 1.5
 	elif is_melee():
 		# held up over the right shoulder; a swing comes round and down across to the left
 		var n: Node3D = melee_n[mode]

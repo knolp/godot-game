@@ -12,6 +12,7 @@ const SPECS := {
 	"pistol": {"name": "a pistol (and 17 rounds)", "add": 1, "with": ["ammo9", 17]},
 	"ammo9": {"name": "a box of 9 mm rounds", "add": 34},
 	"ammo308": {"name": "a box of .308 rounds", "add": 20},
+	"demon_heart": {"name": "the Demon Heart", "add": 1},
 }
 
 var list: Array = []             # {kind, p, room, node, gone}
@@ -60,11 +61,15 @@ func add(kind: String, p: Vector3, room := "") -> void:
 	q.size = Vector2(1.1, 1.1)
 	ring.mesh = q
 	ring.material_override = _ring_mat
+	if kind == "demon_heart":
+		var rm := _ring_mat.duplicate() as ShaderMaterial
+		rm.set_shader_parameter("tint", Color(1.0, 0.12, 0.05))
+		ring.material_override = rm
 	ring.position = Vector3(0, 0.5, 0)
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(ring)
 	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.85, 0.55)
+	l.light_color = Color(1.0, 0.15, 0.05) if kind == "demon_heart" else Color(1.0, 0.85, 0.55)
 	l.light_energy = 0.35
 	l.omni_range = 1.8
 	l.position = Vector3(0, 0.5, 0)
@@ -155,6 +160,8 @@ func _model(kind: String) -> Node3D:
 		"pistol":
 			_box(r, Vector3(0.03, 0.12, 0.05), Vector3(0, -0.05, 0.03), _m(Color(0.07, 0.07, 0.08)), Vector3(-0.28, 0, 0))
 			_box(r, Vector3(0.03, 0.035, 0.19), Vector3(0, 0.03, -0.04), _m(Color(0.16, 0.16, 0.17), 0.35, 0.8))
+		"demon_heart":
+			r.add_child(Demon.heart_model())
 		"ammo9", "ammo308":
 			var green := Color(0.25, 0.4, 0.2) if kind == "ammo308" else Color(0.6, 0.15, 0.1)
 			_box(r, Vector3(0.16, 0.1, 0.1), Vector3.ZERO, _m(green))

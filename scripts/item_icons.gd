@@ -189,6 +189,19 @@ static func _paint(id: String, P: Painter) -> void:
 			P.line(11, 4, 12, 10, Color(0.6, 0.3, 0.15))
 			P.rect(10, 4, 12, 4, dark)
 			P.rect(7, 5, 9, 5, dark)
+		"demon_heart":
+			var blk := Color(0.25, 0.03, 0.04)
+			P.circle(5.5, 6.0, 3.6, blk)
+			P.circle(10.5, 6.0, 3.6, blk)
+			for y in range(6, 15):
+				var hw := int((14 - y) * 0.95)
+				P.rect(8 - hw, y, 7 + hw, y, blk)
+			P.line(5, 5, 8, 9, Color(1.0, 0.4, 0.05))
+			P.line(8, 9, 11, 6, Color(1.0, 0.4, 0.05))
+			P.line(8, 9, 8, 12, Color(0.95, 0.25, 0.02))
+			P.px(4, 4, Color(0.6, 0.15, 0.15))
+			P.px(8, 2, Color(0.3, 0.05, 0.05))
+			P.px(8, 3, Color(0.3, 0.05, 0.05))
 		"crown":
 			P.circle(8.0, 8.0, 6.0, Color(0.62, 0.64, 0.66))
 			P.circle(8.0, 8.0, 4.6, Color(0.72, 0.74, 0.76))

@@ -25,6 +25,7 @@ const ITEMS := {
 	"bat": ["Baseball bat", "Ash, 34 inches, somebody's initials carved in the handle. Hold it (from the action bar) and click to swing.", true, 0],
 	"klubba": ["Ice hockey stick", "A Finnish composite stick, taped. Hold it (from the action bar) and click to swing.", true, 0],
 	"kofot": ["Crowbar", "A red crowbar, old mine stock. Hold it (from the action bar) and click to swing.", true, 0],
+	"demon_heart": ["Demon Heart", "Black and wet and still beating, warm in your hand, from the middle of the circle in Svartholet. Hold it and click: for a minute you are the demon. It needs a minute to beat itself back to life after.", true, 0],
 	"rangefinder": ["Laser rangefinder", "7× and a laser: hold it (3), aim, click, and it gives the distance and the angle.", true, 0],
 	"receiver": ["Rävjakt receiver", "Masten radioklubb's handheld receiver, with a three-element Yagi for 2 m and 70 cm and a ferrite loop for 80 m. Hold it (5), raise the aerial (right mouse) and turn: loudest where the signal's coming from. Click to take a bearing; they go on your map.", true, 0],
 	"windmeter": ["Wind meter", "A pocket anemometer. Hold it (4) up: it gives the wind's speed and where it's coming from, across your line of sight.", true, 0],

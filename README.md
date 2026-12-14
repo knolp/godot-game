@@ -548,7 +548,7 @@ Here and there something hovers a hand's breadth off the floor, turning slowly i
 ring, the old Vice City way (pickups.gd): walk into it and it's yours, with a chime. A **baseball
 bat** in The Ninth Circle, an **ice hockey stick** in the Åbo flat, a **crowbar** outside
 Svartholet, a box of 9 mm under the bed in the Midtown attic flat, .308 rounds in the Fyrisstad
-villa, and a **pistol** in the middle of the cave's circle for whoever gets that far. They come back
+villa, and in the middle of the cave's circle, in a red glow, **the Demon Heart** (see below). They come back
 a few minutes after you take them (a weapon you already have is left where it is). **8** takes out
 what you have to swing; left mouse swings it: it thuds off walls and will put down a hare.
 
@@ -564,6 +564,19 @@ the pixel is (a few sums, no extra textures to load), so it costs next to nothin
 
 The yellow pop-up messages are off by default now; Settings → "Show info messages" brings them
 back. The small line at the bottom still says what the keys do where you are.
+
+## The Demon Heart
+
+In the middle of the pentagram in Svartholet, in a red glow, lies the Demon Heart (demon.gd). Take it
+and hold it (it goes on your action bar): it beats in your hand. Left mouse and it takes you, for
+a minute: horns, eyes like coals, black claws, your skin gone dark red, the screen's edges bleeding
+red, and wings. **Space** beats the wings and throws you up off the ground; hold it and you keep
+climbing. Let go and you glide, sinking slowly, flying wherever you look: **W** for speed, look
+down to dive (it picks up a lot of speed), look up to trade the speed for height, **A/D** to slide.
+Fly into the ground to land. **Left mouse** rakes with the claws (anything in front of you, out to
+2.6 m). The camera stands back so you can see the wings. When the minute's up the wings wither: if
+you're still high up, you fall (you've a parachute), and the Heart needs a minute to beat itself
+back to life before it'll take you again. `--demontest [shots]` flies it down 8th Avenue.
 
 ## Going inside
 

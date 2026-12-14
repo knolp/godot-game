@@ -12,6 +12,17 @@ var facing := 0.0                  # which way the body points (vehicle-style ya
 var _phase := 0.0
 var _lean := 0.0
 var _air := 0.0
+# the Demon Heart's form (demon.gd sets these): horns, burning eyes, claws, wings
+var demon := false
+var fly := false                   # in the air in it
+var wing := 0.0                    # 0 folded .. 1 spread
+var flap := 0.0                    # > 0 while beating them
+var swipe := 0.0                   # a claw swipe, 1 .. 0
+var _skin: StandardMaterial3D
+var _jacket: StandardMaterial3D
+var _demon_n: Array = []
+var wings: Array = []              # [pivot, side]
+var _wt := 0.0
 
 const JACKET := Color(0.16, 0.28, 0.5)
 const JEANS := Color(0.17, 0.2, 0.3)
@@ -47,8 +58,10 @@ func _pivot(parent: Node3D, nm: String, at: Vector3) -> Node3D:
 
 func _build() -> void:
 	var jacket := _m(JACKET)
+	_jacket = jacket
 	var jeans := _m(JEANS)
 	var skin := _m(SKIN)
+	_skin = skin
 	var hair := _m(HAIR)
 	var shoe := _m(SHOE)
 	var dark := _m(Color(0.1, 0.1, 0.12))
@@ -83,8 +96,88 @@ func _build() -> void:
 		var shin := _pivot(thigh, "shin_" + side, Vector3(0, -0.44, 0))
 		_box(shin, Vector3(0.14, 0.42, 0.15), Vector3(0, -0.21, 0), jeans)
 		_box(shin, Vector3(0.13, 0.09, 0.28), Vector3(0, -0.45, 0.05), shoe)
+	_build_demon()
 	for c in find_children("*", "MeshInstance3D", true, false):
 		(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## The demon's parts, hidden until the form takes you: two curling horns, eyes like coals, three
+## black claws to each hand, and the wings, bat-like on long finger bones, folded on your back.
+func _build_demon() -> void:
+	var horn := _m(Color(0.12, 0.08, 0.07))
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(1.0, 0.45, 0.05)
+	glow.emission_enabled = true
+	glow.emission = Color(1.0, 0.35, 0.0)
+	glow.emission_energy_multiplier = 4.0
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var d := Node3D.new()
+	head.add_child(d)
+	_demon_n.append(d)
+	for sx in [-1.0, 1.0]:
+		for k in 5:
+			var t := float(k) / 4.0
+			var sz := 0.07 * (1.0 - t * 0.7)
+			var b := _box(d, Vector3(sz, sz, sz), Vector3(sx * (0.09 + t * 0.12), 0.33 + t * 0.14 - t * t * 0.05, 0.02 - t * t * 0.14), horn)
+			b.rotation = Vector3(-t * 0.8, 0, sx * t * 0.6)
+		_box(d, Vector3(0.045, 0.03, 0.012), Vector3(sx * 0.055, 0.23, 0.135), glow)
+	for side in ["l", "r"]:
+		var c := Node3D.new()
+		limbs["fore_" + side].add_child(c)
+		_demon_n.append(c)
+		for k in 3:
+			var cl := _box(c, Vector3(0.018, 0.16, 0.018), Vector3((k - 1) * 0.03, -0.42, 0.03), horn)
+			cl.rotation.x = 0.4
+	var mem := StandardMaterial3D.new()
+	mem.albedo_color = Color(0.32, 0.05, 0.05)
+	mem.roughness = 0.6
+	mem.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mem.backlight_enabled = true
+	mem.backlight = Color(0.6, 0.08, 0.02)
+	for sx in [-1.0, 1.0]:
+		var piv := Node3D.new()
+		piv.position = Vector3(sx * 0.1, 0.48, -0.15)
+		torso.add_child(piv)
+		_demon_n.append(piv)
+		wings.append([piv, sx])
+		var g := GeoBuilder.new()
+		var root := Vector3.ZERO
+		var elbow := Vector3(sx * 0.62, 0.28, -0.05)
+		var tips := [Vector3(sx * 1.55, 0.55, -0.1), Vector3(sx * 1.7, -0.05, -0.12), Vector3(sx * 1.3, -0.55, -0.1), Vector3(sx * 0.75, -0.75, -0.06), Vector3(sx * 0.05, -0.55, 0.0)]
+		var bone := Color(0.13, 0.08, 0.07)
+		var bones := [[root, elbow]]
+		for k in 4: bones.append([elbow, tips[k]])
+		for bb in bones:
+			var a: Vector3 = bb[0]
+			var e: Vector3 = bb[1]
+			var dd := (e - a).normalized()
+			var n := dd.cross(Vector3.BACK).normalized() * 0.025
+			g.face([a - n, a + n, e + n * 0.4, e - n * 0.4], Vector3.BACK, bone)
+		var pts := [elbow] + tips
+		for k in range(1, pts.size() - 1):
+			# the membrane between each pair of fingers, scalloped in a little between the tips
+			var a: Vector3 = pts[k]
+			var b: Vector3 = pts[k + 1]
+			var mid := (a + b) * 0.5 + (elbow - (a + b) * 0.5) * 0.18
+			g.face([elbow, a, mid], Vector3.BACK, Color(1, 1, 1))
+			g.face([elbow, mid, b], Vector3.BACK, Color(1, 1, 1))
+		g.face([elbow, tips[4], root], Vector3.BACK, Color(1, 1, 1))
+		var mi := MeshInstance3D.new()
+		mi.mesh = g.to_mesh()
+		var wm := mem.duplicate() as StandardMaterial3D
+		wm.vertex_color_use_as_albedo = true
+		wm.albedo_color = Color(0.36, 0.06, 0.05)
+		mi.material_override = wm
+		piv.add_child(mi)
+	for n in _demon_n: (n as Node3D).visible = false
+
+func set_demon(on: bool) -> void:
+	demon = on
+	for n in _demon_n: (n as Node3D).visible = on
+	_skin.albedo_color = Color(0.45, 0.1, 0.08) if on else SKIN
+	_jacket.albedo_color = Color(0.12, 0.05, 0.06) if on else JACKET
+	if not on:
+		fly = false
+		wing = 0.0
 
 ## Pose from the motion: horizontal velocity v (m/s), on the ground or not, crouching, swimming,
 ## or swinging (then rope is the direction up the web, in world space).
@@ -98,7 +191,13 @@ func animate(dt: float, pos: Vector3, v: Vector3, ground: bool, crouch: bool, sw
 	var hip_y := 0.95
 	var body_pitch := 0.0
 	_air = move_toward(_air, 0.0 if ground else 1.0, dt * 6.0)
-	if rope != Vector3.ZERO:
+	if demon and fly:
+		# flying: stretched out along the way you're going, legs trailing, arms back
+		want = {"arm_l": Vector3(0.3, 0, 0.5), "arm_r": Vector3(0.3, 0, -0.5), "fore_l": Vector3(0, 0, 0), "fore_r": Vector3(0, 0, 0),
+			"thigh_l": Vector3(0.15, 0, 0.06), "thigh_r": Vector3(0.25, 0, -0.06), "shin_l": Vector3(0.3, 0, 0), "shin_r": Vector3(0.4, 0, 0)}
+		body_pitch = clampf(atan2(sp, maxf(-v.y, 0.0) * 0.4 + 2.0), 0.4, 1.35) if sp > 3.0 else 0.25
+		if v.y < -6.0: body_pitch = clampf(body_pitch + 0.25, 0.0, 1.55)
+	elif rope != Vector3.ZERO:
 		# on the web: one arm up the line, legs together, the body hanging along it
 		want = {"arm_r": Vector3(-2.9, 0, -0.15), "fore_r": Vector3(0, 0, 0), "arm_l": Vector3(-0.6, 0, 0.5), "fore_l": Vector3(-1.2, 0, 0),
 			"thigh_l": Vector3(0.25, 0, 0.05), "thigh_r": Vector3(-0.35, 0, -0.05), "shin_l": Vector3(0.6, 0, 0), "shin_r": Vector3(0.3, 0, 0)}
@@ -138,9 +237,27 @@ func animate(dt: float, pos: Vector3, v: Vector3, ground: bool, crouch: bool, sw
 			# standing: breathing
 			_phase = 0.0
 			tor = Vector3(0.02 + 0.015 * sin(Time.get_ticks_msec() * 0.002), 0, 0)
+	if swipe > 0.0:
+		# a claw swipe: the right arm comes round and down across
+		var k2 := 1.0 - swipe
+		want["arm_r"] = Vector3(-2.2 + 2.6 * k2, 0.0, -0.9 + 1.4 * k2)
+		want["fore_r"] = Vector3(-0.3, 0, 0)
+		swipe = maxf(0.0, swipe - dt * 3.2)
 	for k in limbs:
 		var l: Node3D = limbs[k]
-		l.rotation = l.rotation.lerp(want.get(k, Vector3.ZERO), minf(1.0, dt * 12.0))
+		l.rotation = l.rotation.lerp(want.get(k, Vector3.ZERO), minf(1.0, dt * (22.0 if swipe > 0.0 and k.ends_with("_r") else 12.0)))
+	if demon:
+		# the wings: folded down your back, spread to glide, beating when you climb
+		_wt += dt * (9.0 if flap > 0.0 else 2.0)
+		for w in wings:
+			var piv: Node3D = w[0]
+			var sx: float = w[1]
+			var beat := sin(_wt) * 0.75 * clampf(flap, 0.0, 1.0)
+			var glide := sin(_wt * 0.5) * 0.04 * wing
+			var fold := Vector3(0.2, sx * 1.25, sx * -0.9)
+			var open := Vector3(-0.15, sx * 0.15, sx * (beat + glide - 0.1))
+			piv.rotation = fold.lerp(open, wing)
+			piv.scale = Vector3.ONE * lerpf(0.55, 1.0, wing)
 	torso.rotation = torso.rotation.lerp(tor, minf(1.0, dt * 8.0))
 	hips.position.y = lerpf(hips.position.y, hip_y, minf(1.0, dt * 10.0))
 	_lean = lerpf(_lean, body_pitch, minf(1.0, dt * 6.0))

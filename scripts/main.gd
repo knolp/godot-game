@@ -54,6 +54,7 @@ var skydiving := false
 var avatar: Avatar                  # you, seen from outside (V on foot)
 var third := false                  # third-person on foot
 var web: WebSlinger                 # Q on foot: web-swinging
+var demon: Demon                    # the Demon Heart's form (demon.gd)
 var _q_prev := false
 var _dev_q := -1                    # (tests: hold Q down without a keyboard)
 var _orbit := 3.8                   # how far back the third-person camera sits (the wheel sets it)
@@ -360,6 +361,13 @@ func _ready() -> void:
 	web = WebSlinger.new()
 	add_child(web)
 	web.setup(col)
+	demon = Demon.new()
+	add_child(demon)
+	var veil_l := CanvasLayer.new()
+	veil_l.layer = 0
+	add_child(veil_l)
+	demon.setup(col, veil_l)
+	gear.heart_used.connect(_demon_begin)
 	for v in [heli, plane, jumbo, jet, rocket]: v.exploded.connect(_on_exploded)
 	# you and what's in your hands are seen inside the rooms too; the rooms only from inside
 	Interiors.tag_me(cam)
@@ -1217,6 +1225,56 @@ func _dev_args() -> void:
 		_exit_air()
 		for f in 10: await get_tree().process_frame
 		printerr("boattest: flying %s, skydiving %s, swimming %s, player y %.1f" % [flying, skydiving, player.swimming, player.y])
+		get_tree().quit()
+		return
+	var dmt := args.find("--demontest")
+	if dmt >= 0:
+		var dm_dir := path.get_base_dir()
+		var dm_wait := func(sec: float) -> void:
+			var t0 := 0.0
+			while t0 < sec:
+				await get_tree().process_frame
+				t0 += get_process_delta_time()
+		var dm_shot := func(nm: String) -> void:
+			if not args.has("shots"): return
+			var im := get_viewport().get_texture().get_image()
+			if im: im.save_png(dm_dir.path_join(nm + ".png"))
+		inv.add("demon_heart")
+		player.x = City.ave_x(3) + 6.0; player.z = City.st_z(5) + 2.0; player.y = City.CURB
+		player.yaw = PI; player.pitch = -0.05
+		inv.hold("demon_heart")
+		await dm_wait.call(0.6)
+		await dm_shot.call("demon_hold")
+		gear.press(MOUSE_BUTTON_LEFT, true)
+		await dm_wait.call(0.8)
+		printerr("demontest: active %s, held '%s', t %.0f" % [demon.active, inv.held, demon.t_left])
+		await dm_shot.call("demon_ground")
+		Input.action_press("jump")
+		await dm_wait.call(3.0)
+		printerr("demontest climb: flying %s, y %.1f, vy %.1f" % [demon.flying, player.y, demon.vel.y])
+		await dm_shot.call("demon_climb")
+		Input.action_release("jump")
+		Input.action_press("forward")
+		player.pitch = 0.0
+		await dm_wait.call(3.0)
+		printerr("demontest glide: y %.1f, vy %.1f, speed %.1f" % [player.y, demon.vel.y, Vector2(demon.vel.x, demon.vel.z).length()])
+		await dm_shot.call("demon_glide")
+		player.pitch = -0.7
+		await dm_wait.call(1.5)
+		printerr("demontest dive: y %.1f, speed %.1f" % [player.y, demon.vel.length()])
+		player.pitch = 0.6
+		await dm_wait.call(1.2)
+		printerr("demontest pull up: y %.1f, vy %.1f" % [player.y, demon.vel.y])
+		Input.action_release("forward")
+		player.pitch = 0.0
+		_demon_claw()
+		await dm_wait.call(0.15)
+		await dm_shot.call("demon_claw")
+		demon.t_left = 0.05
+		Input.action_press("jump")
+		await dm_wait.call(0.3)
+		Input.action_release("jump")
+		printerr("demontest end: active %s, skydiving %s, heart recharge %.0f, y %.1f" % [demon.active, skydiving, demon.recharge, player.y])
 		get_tree().quit()
 		return
 	var ivt := args.find("--invtest")
@@ -2632,6 +2690,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		fishing.press(event.pressed)
 		return
+	if on_foot and demon.active and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_demon_claw()
+		return
 	if on_foot and gear.mode != "" and event is InputEventMouseButton and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		gear.press(event.button_index, event.pressed)
 		return
@@ -2685,6 +2746,76 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("time"):
 		_next_time()
 
+## The Heart takes you: the hands go empty (claws now), the wings and horns come.
+func _demon_begin() -> void:
+	if not demon.ready_to_use(): return
+	inv.hold("")
+	demon.begin()
+	avatar.set_demon(true)
+	avatar.facing = player.yaw + PI
+	_note = "The Heart takes you. Space to take to the air."
+	_note_t = 2.5
+
+## The minute's up (or you got into something): the wings wither. Up in the air, you fall, and
+## your parachute's still on your back.
+func _demon_end(timed_out: bool) -> void:
+	var was_flying := demon.flying
+	var v := demon.vel
+	demon.end()
+	avatar.set_demon(false)
+	if was_flying and timed_out:
+		var p := Vector3(player.x, player.y, player.z)
+		if p.y - col.floor_y(p.x, p.z, p.y) > 12.0 and interiors.inside == "":
+			sky.start_freefall(p, v, player.yaw + PI)
+			skydiving = true
+			drive_look = 0.0
+			player.pitch = 0.0
+			_note = "The wings wither. You fall. (Space: the parachute.)"
+			_note_t = 3.0
+			return
+	player.vx = v.x; player.vz = v.z; player.vy = minf(v.y, 0.0)
+	player.ground = false
+
+## In the air on the demon's wings (demon.gd does the flying).
+func _demon_fly(dt: float, space: bool) -> void:
+	var p := Vector3(player.x, player.y, player.z)
+	if not demon.flying: demon.take_off(p, Vector3(player.vx, 0, player.vz))
+	var np := demon.fly(dt, p, _look_dir(), Input.get_axis("back", "forward"), Input.get_axis("left", "right"), space)
+	player.x = np.x; player.y = np.y; player.z = np.z
+	player.vx = demon.vel.x; player.vy = demon.vel.y; player.vz = demon.vel.z
+	player.ground = not demon.flying
+	if player.ground: player.vy = 0.0
+	cam.position = Vector3(player.x, player.y + Player.EYE, player.z)
+	cam.rotation = Vector3(player.pitch, player.yaw, 0)
+	player.fov = lerpf(player.fov, player.base_fov + clampf((demon.vel.length() - 12.0) * 0.5, 0.0, 24.0), minf(1.0, dt * 3.0))
+
+## The claws: a rake at whatever's in front of you, out to 2.6 m.
+func _demon_claw() -> void:
+	if avatar.swipe > 0.2: return
+	avatar.swipe = 1.0
+	demon.synth.play("tock")
+	var f := Vector3(sin(avatar.facing), 0, cos(avatar.facing))
+	var lf := _look_dir()
+	if Vector2(lf.x, lf.z).length() > 0.1: f = Vector3(lf.x, lf.y * 0.5, lf.z).normalized()
+	var p := Vector3(player.x, player.y + 1.3, player.z)
+	avatar.facing = atan2(f.x, f.z)
+	for k in 9:
+		var a := p + f * (0.3 + k * 0.26)
+		var b := a + f * 0.26
+		var r: Dictionary = gear.hit_fn.call(a, b) if gear.hit_fn.is_valid() else {}
+		if not r.is_empty() and r.get("kind", "") == "animal":
+			var at := a.lerp(b, r.t)
+			r["point"] = at; r["dist"] = at.distance_to(p); r["v"] = 30.0; r["tof"] = 0.0
+			gear.last_shot = {"from": p, "gun": "claws"}
+			demon.synth.play("thwack")
+			gear._impact(at, "animal")
+			gear.hit.emit(r)
+			return
+		if col.solid_at(b.x, b.y, b.z):
+			demon.synth.play("thunk")
+			gear._impact(b, "ground")
+			return
+
 ## Where you're looking, on foot.
 func _look_dir() -> Vector3:
 	var cp := cos(player.pitch)
@@ -2711,7 +2842,7 @@ func _web_swing(dt: float, q: bool, jump_tap: bool) -> void:
 ## back to your own eyes.
 func _third_cam(dt: float) -> void:
 	var swinging := web.active()
-	var on := (third or swinging) and gear.mode == "" and not fishing.holding and not receiver.on and player.zoom <= 1.01
+	var on := (third or swinging or demon.active) and gear.mode == "" and not fishing.holding and not receiver.on and player.zoom <= 1.01
 	if on and not avatar.visible: avatar.facing = player.yaw + PI
 	avatar.visible = on
 	if not on: return
@@ -2722,7 +2853,11 @@ func _third_cam(dt: float) -> void:
 	if web.state == WebSlinger.SWING: web.draw_line(avatar.hand())
 	var look := _look_dir()
 	var right := Vector3(cos(player.yaw), 0, -sin(player.yaw))
-	var dist := _orbit * (1.6 if swinging else 1.0)
+	var dist := _orbit * (1.6 if swinging or demon.flying else (1.25 if demon.active else 1.0))
+	if demon.active:
+		avatar.fly = demon.flying
+		avatar.wing = move_toward(avatar.wing, 1.0 if demon.flying else 0.0, dt * 3.0)
+		avatar.flap = 1.0 if demon.flying and Input.is_action_pressed("jump") else maxf(0.0, avatar.flap - dt * 2.0)
 	var head := Vector3(player.x, player.y + (1.25 if player.crouch else 1.65), player.z)
 	var want := head - look * dist + right * 0.55 + Vector3(0, 0.3, 0)
 	# pull in in front of walls (and keep out of the ground)
@@ -3065,7 +3200,7 @@ func _drive(dt: float) -> void:
 func _inv_changed() -> void:
 	var on_foot: bool = driving == null and not flying and not on_ferry
 	fishing.set_holding(inv.held == "rod" and on_foot)
-	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot"] and on_foot else "")
+	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot", "demon_heart"] and on_foot else "")
 	gear.hunter_level = inv.level("hunting")
 	fishing.skill = inv.level("angling")
 	Stuga.refresh(inv)
@@ -3329,7 +3464,7 @@ func _place_pickups() -> void:
 	var pth: PackedVector2Array = R.cave.path
 	var lastp := pth[pth.size() - 1]
 	var dirc := (Vector2(ch.x, ch.z) - lastp).normalized()
-	pickups.add("pistol", Vector3(ch.x, Interiors.Y, ch.z) + Vector3(dirc.x, 0, dirc.y) * 4.6 + Vector3(dirc.y, 0, -dirc.x) * 1.8, "cave")
+	pickups.add("demon_heart", Vector3(ch.x, Interiors.Y, ch.z) + Vector3(dirc.x, 0, dirc.y) * 4.6 + Vector3(dirc.y, 0, -dirc.x) * 1.8, "cave")
 	if cave_at != Vector3.INF:
 		var d: Dictionary = Interiors.doors.filter(func(e): return e.kind == "cave")[0]
 		var cp: Vector3 = (d.p as Vector3) + (d.out as Vector3) * 1.4 + (d.out as Vector3).cross(Vector3.UP) * 1.6
@@ -3806,6 +3941,7 @@ func _process(delta: float) -> void:
 		if driving != null or flying or on_ferry or skydiving:
 			avatar.visible = false
 			if web.active(): web.stop()
+			if demon.active: _demon_end(false)
 		else:
 			var space := Input.is_action_pressed("jump")
 			var q := Input.is_physical_key_pressed(KEY_Q) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -3817,6 +3953,8 @@ func _process(delta: float) -> void:
 					if web.lines_shot == 1: hud.show_toast("Thwip! Hold Q to swing, W to pump, let go at the bottom to fly. Space: let go with a jump. Q again in the air for the next line.")
 			if web.active():
 				_web_swing(dt, q, space and not _space_prev)
+			elif demon.active and (demon.flying or (space and not _space_prev)):
+				_demon_fly(dt, space)
 			else:
 				player.update(dt, Input.get_axis("back", "forward"), Input.get_axis("left", "right"),
 						Input.is_action_pressed("run"), space and not _space_prev, cam)
@@ -3824,7 +3962,7 @@ func _process(delta: float) -> void:
 			_q_prev = q
 			_third_cam(dt)
 			# off something high: that's a freefall now (and you've a parachute)
-			if not web.active() and not player.ground and player.vy < -20.0:
+			if not web.active() and not demon.active and not player.ground and player.vy < -20.0:
 				sky.start_freefall(Vector3(player.x, player.y, player.z), Vector3(player.vx, player.vy, player.vz), player.yaw + PI)
 				skydiving = true
 				drive_look = 0.0
@@ -3843,7 +3981,7 @@ func _process(delta: float) -> void:
 				if _frame % 60 == 0: hud.show_toast("Locked. The sign by the path says it's for sale.")
 		var free_hands := driving == null and not flying and not on_ferry and not skydiving
 		fishing.set_holding(inv.held == "rod" and free_hands)
-		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot"] and free_hands else "")
+		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot", "demon_heart"] and free_hands else "")
 		receiver.set_on(inv.held == "receiver" and free_hands)
 		foxhunt.night = {"Night": 1.0, "Dusk": 0.5}.get(tod.current_name(), 0.0)
 		_tk("player")
@@ -3874,6 +4012,8 @@ func _process(delta: float) -> void:
 	tod.step(dt)
 	_tk("time of day")
 	interiors.night = tod.night
+	demon.tick(dt, inv.held == "demon_heart")
+	if demon.active and demon.t_left <= 0.0: _demon_end(true)
 	if driving == null and not flying and not skydiving and not on_ferry:
 		var got := pickups.update(dt, Vector3(player.x, player.y, player.z), interiors.inside, inv)
 		if got != "":
@@ -3947,6 +4087,12 @@ func _update_hint() -> void:
 	var t: String
 	if _note_t > 0.0:
 		hud.set_hint(_note)
+		return
+	if demon.active:
+		hud.set_hint(demon.hint())
+		return
+	if gear.mode == "demon_heart":
+		hud.set_hint("Left mouse: let the Heart take you (a minute as the demon)" if demon.ready_to_use() else "The Heart is gathering itself: %d s" % ceili(demon.recharge))
 		return
 	if interiors.inside != "" and gear.is_melee():
 		hud.set_hint("Left mouse: swing  ·  " + interiors.hint(Vector3(player.x, player.y, player.z)))

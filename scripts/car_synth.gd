@@ -158,6 +158,14 @@ func _oneshot(kind: String, a: float, noise: float) -> float:
 			return noise * exp(-a * 80.0) * 1.5 + sin(a * TAU * (95.0 - a * 40.0)) * exp(-a * 9.0) * 0.6 + _lp[2] * exp(-a * 4.0) * 1.6
 		"pop":
 			return noise * exp(-a * 110.0) * 1.2 + sin(a * TAU * 160.0) * exp(-a * 25.0) * 0.5
+		# the demon: a beat of big wings (a soft low whump of air), and the roar when it takes you
+		"flap":
+			_lp[5] += (noise - _lp[5]) * 0.03
+			return _lp[5] * sin(clampf(a / 0.28, 0.0, 1.0) * PI) * 2.6 + sin(a * TAU * 55.0) * exp(-a * 12.0) * 0.3
+		"roar":
+			_lp[5] += (noise - _lp[5]) * 0.08
+			var env := sin(clampf(a / 1.1, 0.0, 1.0) * PI)
+			return (_lp[5] * 1.8 + sin(a * TAU * (70.0 + 25.0 * sin(a * 23.0))) * 0.6 + _saw(a * (46.0 - a * 10.0)) * 0.35) * env
 		"ding": return (sin(a * TAU * 1240.0) * 0.5 + sin(a * TAU * 1870.0) * 0.3 + sin(a * TAU * 2610.0) * 0.15) * exp(-a * 3.5) * 0.35
 		"thwack": return (noise * 0.6 + sin(a * TAU * 120.0)) * exp(-a * 45.0) * 0.55
 		"chime":
