@@ -101,7 +101,16 @@ static func hull_mesh(L: float, B: float, Hs: float, top_c: Color, bottom_c: Col
 	quad.call(s[3], s[0], s[1], s[1], top_c)
 	quad.call(s[3], s[1], s[2], s[4], top_c)
 	st.generate_normals()
+	# (the hull's colours are in its vertices: without this every hull came out plain white)
+	if _hull_mat == null:
+		_hull_mat = StandardMaterial3D.new()
+		_hull_mat.vertex_color_use_as_albedo = true
+		_hull_mat.vertex_color_is_srgb = true
+		_hull_mat.roughness = 0.6
+	st.set_material(_hull_mat)
 	return st.commit()
+
+static var _hull_mat: StandardMaterial3D
 
 func _mat(hex: int, rough := 0.5, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

@@ -11,7 +11,7 @@ uniform float wave = 1.0;
 // the ocean takes over; the waves are the ocean's, and move with it while you're out at sea
 uniform mat4 chart_xi = mat4(1.0);
 uniform vec2 wave_off = vec2(0.0);
-uniform vec3 cap = vec3(-300.0, 300.0, 4600.0);
+uniform vec3 cap = vec3(-2430.0, 1780.0, 7300.0);
 
 varying vec3 wpos;
 varying vec3 wup;

@@ -37,6 +37,13 @@ func setup(collision: CityCollision) -> void:
 	n += _herds("sheep", Rect2(1800, 1550, 900, 1300), 3, 8, Callable(self, "_ok_sheep"))
 	n += _herds("cow", Rect2(-1350, 2080, 2550, 760), 4, 6, Callable(self, "_ok_cow"))
 	n += _herds("reindeer", Rect2(-850, -2550, 2200, 900), 3, 7, Callable(self, "_ok_reindeer"))
+	# Denmark: cows on the pastures of Jylland, Fyn and Sjælland, sheep on the small islands, Møn
+	# and Bornholm
+	n += _herds("cow", Rect2(-7100, 700, 1700, 4800), 6, 7, Callable(self, "_ok_dk_cow"))
+	n += _herds("cow", Rect2(-5300, 2450, 2200, 1100), 4, 6, Callable(self, "_ok_dk_cow"))
+	n += _herds("sheep", Rect2(-5200, 3450, 1200, 700), 3, 8, Callable(self, "_ok_dk_sheep"))
+	n += _herds("sheep", Rect2(-2550, 3600, 600, 320), 2, 8, Callable(self, "_ok_dk_sheep"))
+	n += _herds("sheep", Rect2(420, 3960, 800, 800), 2, 9, Callable(self, "_ok_dk_sheep"))
 	print("  herds: %d animals" % n)
 
 ## Place `count` herds of `size` animals in the rect, each on open, dry, fairly flat ground.
@@ -75,6 +82,18 @@ func _ok_sheep(x: float, z: float) -> bool:
 func _ok_cow(x: float, z: float) -> bool:
 	return World.farm(x, z) > 0.8 and not Racetrack.inside(x, z, 30.0) and City.south != null \
 		and City.south.contains(x, z) and not (City.south.mask_at(x, z) & NorwayLand.M_ROAD) and City.south.lake_at(x, z).is_empty()
+
+func _ok_dk_cow(x: float, z: float) -> bool:
+	var dk: DenmarkLand = City.denmark
+	if dk == null or not dk.contains(x, z) or dk.mask_at(x, z) & (NorwayLand.M_ROAD | NorwayLand.M_CLEAR): return false
+	var k := dk.kind_at(x, z)
+	return (k == DenmarkLand.K_PASTURE or k == DenmarkLand.K_MARSH) and dk.lake_at(x, z).is_empty()
+
+func _ok_dk_sheep(x: float, z: float) -> bool:
+	var dk: DenmarkLand = City.denmark
+	if dk == null or not dk.contains(x, z) or dk.mask_at(x, z) & (NorwayLand.M_ROAD | NorwayLand.M_CLEAR): return false
+	var k := dk.kind_at(x, z)
+	return k == DenmarkLand.K_PASTURE or k == DenmarkLand.K_HEATH or k == DenmarkLand.K_FIELD
 
 func _ok_reindeer(x: float, z: float) -> bool:
 	return City.north != null and City.north.contains(x, z) and World.winter(x, z) > 0.6 and City.north.lake_q(x, z) > 1.3 \

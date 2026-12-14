@@ -26,6 +26,7 @@ var interior: CarInterior
 var north: NorthLand
 var norway: NorwayLand
 var south: SouthLand
+var denmark: DenmarkLand
 var nordic: NordicTraffic           # cars on the roads out of town (nordic_traffic.gd)
 var interiors: Interiors            # the rooms behind the doors, and Svartholet (interiors.gd)
 var _door := -1
@@ -156,11 +157,17 @@ func _ready() -> void:
 	City.south = south
 	city.parked.append_array(south.parked)
 	north.pumps.append_array(south.pumps)
+	denmark = DenmarkLand.new(self, col, arch, "Danmark")
+	denmark.water_mat = city.water_mat
+	await _load_step("Building Denmark: Copenhagen, the islands, the bridges", 0.66)
+	denmark.build()
+	City.denmark = denmark
+	city.parked.append_array(denmark.parked)
 	await _load_step("Laying the railway, parking the cars", 0.8)
 	rail.build(self, col)
 	nordic = NordicTraffic.new()
 	add_child(nordic)
-	for rr in [north.roads, norway.roads, south.roads]: nordic.add_roads(rr)
+	for rr in [north.roads, norway.roads, south.roads, denmark.roads]: nordic.add_roads(rr)
 	nordic.build()
 	landmarks = Landmarks.new()
 	landmarks.build(self, col)
@@ -1235,6 +1242,64 @@ func _dev_args() -> void:
 		for tz in range(-1600, -1240, 20): tl.append("%d:%.1f/%.1f" % [tz, City.land_y(1200.0, tz), City.ground_y(1200.0, tz)])
 		printerr("transect x=1200: ", " ".join(tl))
 		printerr("abo box: ", City.north.town.box if City.north.town else null)
+		get_tree().quit()
+		return
+	var dkv := args.find("--dkviews")
+	if dkv >= 0:
+		# views of Denmark for checking: --dkviews DIR FIRST LAST [FRAMES]
+		var dkv_dir: String = args[dkv + 1]
+		var dkv_names: PackedStringArray = String(args[dkv + 2]).split(",")
+		var dkv_n := int(args[dkv + 3]) if args.size() > dkv + 3 and args[dkv + 3].is_valid_int() else 14
+		hud.visible = false
+		cam.far = 4500.0
+		var dkv_list := [
+			["oresund", Vector3(-1625, 34, 2540), Vector3(-1560, 12, 2640)],
+			["nyhavn", Vector3(-2166, 6.5, 2556), Vector3(-2250, 5.0, 2561)],
+			["cph_air", Vector3(-1960, 140, 2380), Vector3(-2300, 0, 2640)],
+			["stroget", Vector3(-2296, 4.4, 2592), Vector3(-2352, 5.5, 2630)],
+			["fyn_cycle", Vector3(-4875, 0, 3232), Vector3(-4965, 0, 3335)],
+			["skagen", Vector3(-5500, 35, 300), Vector3(-5660, 0, 500)],
+			["storebaelt", Vector3(-3880, 45, 2790), Vector3(-3910, 12, 2925)],
+			["funen_isles", Vector3(-4480, 45, 3660), Vector3(-4660, 0, 3860)],
+			["mons_klint", Vector3(-1880, 25, 3760), Vector3(-2040, 15, 3760)],
+			["tivoli", Vector3(-2400, 45, 2830), Vector3(-2462, 5, 2745)],
+			["copenhill", Vector3(-1880, 60, 2620), Vector3(-1965, 40, 2525)],
+			["westcoast", Vector3(-7180, 25, 2400), Vector3(-7050, 5, 2600)],
+			["odense", Vector3(-4740, 60, 2930), Vector3(-4800, 0, 3030)],
+			["roskilde_fields", Vector3(-2760, 22, 2600), Vector3(-2900, 5, 2520)],
+			["bornholm", Vector3(470, 70, 3950), Vector3(600, 20, 4100)],
+			["vesterbro", Vector3(-2640, 0, 2694), Vector3(-2560, 0, 2686)],
+			["midtown", Vector3(City.ave_x(4) - 6.0, 0, City.st_z(5) + 2.0), Vector3(City.ave_x(4) - 6.0, 0, City.st_z(5) - 80.0)],
+			["farm", Vector3(0, 0, 0), Vector3(0, 0, 0)],
+			["kronborg", Vector3(-2140, 30, 1700), Vector3(-2215, 10, 1745)],
+			["romo", Vector3(-7050, 25, 4650), Vector3(-7250, 3, 4725)],
+			["aarhus", Vector3(-5520, 45, 2120), Vector3(-5620, 5, 2200)],
+			["summer", Vector3(0, 0, 0), Vector3(0, 0, 0)],
+		]
+		for dkv_v: Array in dkv_list:
+			if not dkv_v[0] in dkv_names and dkv_names[0] != "all": continue
+			if dkv_v[0] == "farm" or dkv_v[0] == "summer":
+				# look at the first farm / summer house from 40 m off
+				for f in denmark.D.features:
+					if f.k == ("farm" if dkv_v[0] == "farm" else "summerhouse"):
+						dkv_v[2] = Vector3(f.x, 0, f.z)
+						dkv_v[1] = Vector3(f.x + 45.0, 18.0, f.z + 35.0)
+						break
+			var dkv_p: Vector3 = dkv_v[1]
+			var dkv_t: Vector3 = dkv_v[2]
+			if dkv_p.y < 1.0: dkv_p.y = City.ground_y(dkv_p.x, dkv_p.z) + 2.2
+			if dkv_t.y < 1.0: dkv_t.y = City.ground_y(dkv_t.x, dkv_t.z) + 1.0
+			if dkv_v[0] == "map": cam.far = 6000.0
+			free_cam = Transform3D(Basis.looking_at(dkv_t - dkv_p, Vector3.UP), dkv_p)
+			player.x = dkv_p.x; player.z = dkv_p.z; player.y = City.ground_y(dkv_p.x, dkv_p.z) + 0.1
+			var dkv_t0 := 0
+			for dkv_f in dkv_n:
+				if dkv_f == dkv_n - 4: dkv_t0 = Time.get_ticks_msec()
+				await get_tree().process_frame
+			print("  view %s: %.0f ms a frame" % [dkv_v[0], (Time.get_ticks_msec() - dkv_t0) / 4.0])
+			var dkv_img := get_viewport().get_texture().get_image()
+			if dkv_img: dkv_img.save_png(dkv_dir.path_join("dk_%s.png" % dkv_v[0]))
+			print("  view ", dkv_v[0], " saved")
 		get_tree().quit()
 		return
 	var lk := args.find("--looks")
@@ -3752,7 +3817,7 @@ func _on_delivered(c: Dictionary) -> void:
 func _water_at(x: float, z: float) -> Array:
 	# lakes first (frozen ones you can stand on)
 	if north.contains(x, z) and north.lake_q(x, z) < 0.98: return [NorthLand.ICE_Y, "ice", "Kuusijärvi"]
-	for R in [norway, south]:
+	for R in [norway, south, denmark]:
 		if R.contains(x, z):
 			var l: Dictionary = R.lake_at(x, z)
 			if not l.is_empty(): return [l.level, "ice" if l.frozen else "lake", l.name]
@@ -3762,6 +3827,7 @@ func _water_at(x: float, z: float) -> Array:
 	if norway.contains(x, z): return [City.WATER_Y, "fjord", "the fjord"]
 	if south.contains(x, z): return [City.WATER_Y, "sea", "Gotland" if south.on_gotland(x, z) else "the Skåne coast"]
 	if north.contains(x, z): return [City.WATER_Y, "sea", "the Pohjola coast"]
+	if denmark.contains(x, z): return [City.WATER_Y, "harbour" if denmark.in_cph(x, z) else "sea", "Københavns Havn" if denmark.in_cph(x, z) else "the Danish waters"]
 	var dc := Vector2(maxf(maxf(City.XMIN - x, x - City.XMAX), 0.0), maxf(maxf(City.ZMIN - z, z - City.ZMAX), 0.0)).length()
 	if dc < 220.0: return [City.WATER_Y, "harbour", "Midtown harbour"]
 	return [City.WATER_Y, "sea", "the archipelago"]
@@ -3932,10 +3998,10 @@ func _world_map_image() -> Image:
 	# keyed on the contents of the scripts that shape the land, so a copy drawn before shipping
 	# (maps/worldmap_<key>.mapcache) is used as long as none of them has changed
 	var key := ""
-	for f in ["city", "north", "archipelago", "norway", "south", "world", "map_art", "railway"]:
+	for f in ["city", "north", "archipelago", "norway", "south", "denmark", "dk_build", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
+	for f in ["data/denmark.json", "data/denmark.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -3987,6 +4053,7 @@ func _process(delta: float) -> void:
 		arch.animate(dt)
 		norway.animate(dt, clock)
 		south.animate(dt, clock)
+		denmark.animate(dt, clock)
 		_tk("regions animate")
 		herds.update(dt, alien, cam.global_position)
 		_tk("herds")

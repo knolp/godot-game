@@ -26,8 +26,8 @@ extends Node3D
 signal recentered(D: Transform3D)      # old chart -> new chart; main carries its local things with it
 signal toast(text: String)
 
-const C := Vector2(-300.0, 300.0)       # the middle of the map
-const D0 := 4600.0                       # the flat circle the map lies in
+const C := Vector2(-2430.0, 1780.0)     # the middle of the map (Denmark made it bigger)
+const D0 := 7300.0                       # the flat circle the map lies in
 const R := 60000.0                       # the planet's curvature beyond it
 const SEA := -1.6                        # sea level (City.WATER_Y)
 const RECENTER := 100.0

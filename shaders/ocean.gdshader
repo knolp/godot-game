@@ -10,7 +10,7 @@ render_mode diffuse_lambert, specular_schlick_ggx, cull_disabled;
 
 uniform vec3 albedo : source_color = vec3(0.11, 0.29, 0.40);
 uniform bool lay = false;
-uniform vec4 cap = vec4(-300.0, 300.0, 4600.0, 60000.0);     // C.x, C.y, D0, R
+uniform vec4 cap = vec4(-2430.0, 1780.0, 7300.0, 60000.0);     // C.x, C.y, D0, R
 uniform mat4 chart_x;           // true -> chart
 uniform mat4 chart_xi;          // chart -> true
 uniform vec3 cam_ground;        // the surface under the camera (chart)

@@ -92,3 +92,4 @@ func step(dt: float, snap := false) -> void:
 	if City.arch: City.arch.set_night(emis)
 	if City.norway: City.norway.set_night(emis)
 	if City.south: City.south.set_night(emis)
+	if City.denmark: City.denmark.set_night(emis)

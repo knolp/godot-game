@@ -4,7 +4,7 @@
 
 Every sign is a 512 x 128 cell (4:1) in an 8 x 16 grid. All the names are made up (generic
 trades and invented shop names, no real brands). Sets: midtown (English), sweden, norway,
-finland (Finnish / Swedish pairs, as in Åbo), plus a few that read in any of them. Some signs are
+finland (Finnish / Swedish pairs, as in Åbo), denmark, plus a few that read in any of them. Some signs are
 'letters' only: the background is transparent, so they read as letters mounted on the wall.
 
 Fonts: DejaVu (free licence), Liberation (OFL), Poppins and Lora (OFL), from the system.
@@ -16,7 +16,7 @@ import random
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 512, 128
-COLS, ROWS = 8, 16
+COLS, ROWS = 8, 18
 SS = 2
 HERE = os.path.dirname(__file__)
 ROOT = os.path.join(HERE, "..", "..")
@@ -51,6 +51,9 @@ SETS = {
                 "Kukkakauppa | Blomsterhandel", "Ravintola | Restaurang", "Parturi | Frisör",
                 "Lelukauppa | Leksaker", "Kenkäkauppa | Skoaffär", "Optikko | Optiker",
                 "Kauppahalli | Saluhall", "Kello | Ur", "Grilli", "Pizzeria", "Sauna & Spa", "Kirpputori"],
+    "denmark": ["Bageri", "Konditori", "Smørrebrød", "Kaffebar", "Café Havnen", "Frisør", "Apotek", "Boghandel",
+                "Blomster", "Cykler", "Vinhandel", "Isbutik", "Pølsevogn", "Bodega", "Fiskehandler", "Brugsen",
+                "Antikvariat", "Guldsmed", "Optiker", "Kiosk", "Ostebutik", "Slagter", "Legetøj", "Hotel Ankeret"],
 }
 
 # background, text, border (None for none)

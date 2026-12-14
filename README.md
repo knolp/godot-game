@@ -1065,12 +1065,70 @@ The E4 leaves the south end of 7th Ave straight into Småland.
   fields, willow rows along the roads, white half-timbered farms with thatched roofs
   (skånelängor), windmills, a row of wind turbines with red lights at night, a red-brick castle,
   and **Österby** on the south coast with half-timbered houses, a stepped-gable church, a
-  harbour and beach huts on the sand. Väg 9 runs west to **Västerhamn**, where the bridge to
-  Denmark will start.
+  harbour and beach huts on the sand. Väg 9 runs west to **Västerhamn**, where the Öresund
+  bridge leaves for Denmark.
 - **Gotland**, out to the south-east (by boat or plane): **Visby** on its west cliff inside the
   ring wall, with the cathedral and its black towers and a church ruin; sheep behind stone
   walls, wooden windmills, juniper heath, a grass airstrip (the Cessna can land there) and
   limestone sea stacks (raukar) round **Fårö**.
+
+## Denmark
+
+Across the Öresund from Skåne (Väg 9 runs onto the bridge at Västerhamn), the whole of Denmark
+in miniature, about as big again as everything that was there before:
+
+- **Öresundsbron**: a cable-stayed bridge on two tall pylons, harp cables fanned down to the deck,
+  down onto Peberholm and a low bridge to Amager, straight into Copenhagen.
+- **København**: the old town's crooked streets and the boulevards, five- and six-storey blocks
+  round green courtyards (mansard roofs with dormers, chimneys, the odd copper corner spire),
+  shops along the ground floors with Danish signs, slab pavements and cycle tracks, lamps hung on
+  wires over the middle of the street. **Nyhavn**: narrow gabled houses in every colour along
+  both quays, old wooden sailing ships moored between them, café tables in the sun. Strøget,
+  Kongens Nytorv, Rådhuspladsen with the City Hall's tower, **Tivoli** (the gate, the pagoda,
+  the old wooden roller coaster, a carousel and the star flyer turning, lights strung over the
+  paths), **Christiansborg** on its island with Børsen's dragon-tail spire, the Marble Church's
+  copper dome, **Amalienborg** with its guards, the Round Tower, Rosenborg in the King's Garden,
+  **Kastellet**'s star-shaped moat, the Lakes, Christianshavn's canal and **Vor Frelsers Kirke**'s
+  gold spiral stair, the **Opera** with its great flat roof, **CopenHill** (a power plant with a
+  ski slope on its roof and steam rings from its chimney), the Silo at Nordhavn, the harbour bath
+  at Islands Brygge, Amager Strand, Trekroner fort and the Middelgrunden turbines out at sea.
+  Granite quays line every canal. It's busy: people on every pavement, bikes everywhere, traffic,
+  canal tour boats and the yellow harbour bus going up and down.
+- **Sjælland**: Roskilde (the cathedral's twin spires, Viking ships moored at the museum),
+  Helsingør and **Kronborg** on its point, Køge, Korsør, Stevns Klint with Højerup's church on the
+  cliff edge, the north coast's summer houses, beech woods and lakes.
+- **Storebæltsbroen**: a suspension bridge over the Great Belt to Sprogø (and its lighthouse), a
+  low bridge on to Fyn. **Fyn**: Odense (the cathedral, H.C. Andersen's yellow house), Nyborg,
+  Middelfart, **Egeskov** standing in its lake, Svendborg and the bridges on to Tåsinge and
+  Langeland, and the **South Funen islands** with Ærøskøbing, red boathouses and boats among the
+  holms. **Lillebæltsbroen**: the old steel truss bridge over to Jylland.
+- **Jylland**: Aarhus, Aalborg (over the Limfjord), Vejle, Kolding, Esbjerg and **Ribe**,
+  Silkeborg's lakes, the heath and the pine plantations, wind turbines in rows; the **west
+  coast**'s long beaches and dunes with WWII bunkers half in the sand, summer houses tucked in
+  behind, lighthouses (Rubjerg Knude on its sand cliff), Ringkøbing Fjord behind its barrier and
+  Hvide Sande; the Horns Rev turbines out at sea; **Skagen**'s yellow houses with white-edged red
+  roofs, the Grey Lighthouse, the church tower half buried in sand, Råbjerg Mile and **Grenen**,
+  where the two seas meet; **Rømø** over its causeway; Klodshuset, a house of stacked toy bricks,
+  in Billund; the E45 south to the border (Germany: later).
+- **Lolland-Falster** over the Farø bridges (Rødby, where the Fehmarn link will go), **Møn** with
+  Stege and the white chalk of **Møns Klint**, and **Bornholm** far out east: Rønne, Gudhjem,
+  Svaneke, Hammershus' ruin on the cliffs and the round church at Østerlars.
+- Everywhere: a patchwork of wheat, barley, rapeseed, grass and beet in fields of their own
+  shapes and directions, hedgerows, white village churches with stepped gables, four-winged
+  farms (half-timbered, thatched or tiled) and modern ones with steel barns and silos, windmills,
+  dolmens, a Dannebrog on every flagpole, poppies and cornflowers along the verges, cows on the
+  pastures and sheep on the islands, white centre lines on the roads, bathing jetties and
+  lifeguard towers on the beaches, and ferries: Svendborg to Ærø, Esbjerg to Fanø, and the big
+  one out to Bornholm. Fast travel has the main places.
+
+It's made offline: `python3 tools/denmark_gen.py` (with tools/denmark_plan.py; needs numpy,
+scipy, scikit-image and shapely) draws the coasts, fjords, hills, dunes and cliffs, the fields
+and woods, then plans the roads, bridges, Copenhagen's streets and blocks, the towns, villages,
+farms and landmarks, and writes data/denmark.bin, data/denmark_plan.bin and data/denmark.json.
+In the game denmark.gd lays it out with Norway's terrain and road code, dk_build.gd puts up the
+buildings (their windows are a painted facade texture, so a block of flats is a few quads),
+landmarks, bridges and quays, dk_life.gd runs the boats. The world (and the planet's flat
+circle) grew to fit it. `--dkviews DIR names [frames]` takes the pictures.
 
 ## Fyrisstad
 
@@ -1413,6 +1471,9 @@ scripts/player.gd       walking, running, jumping
 scripts/vehicle.gd      one car's state
 scripts/abo.gd          Åbo: the Turku-like town on Finland's coast (extends the Fyrisstad builder; data/abo.json)
 scripts/fyrisstad.gd    Fyrisstad: the town built from data/fyrisstad.json (ground, river, lake, streets, buildings, trees, map)
+scripts/denmark.gd      Denmark: the land, roads and bridges from data/denmark.* (extends SouthLand)
+scripts/dk_build.gd     Denmark's buildings, landmarks, farms, mills, turbines, lighthouses, bridges, quays, streets
+scripts/dk_life.gd      Denmark's boats: canal tours, the harbour bus, sailing boats, ferries
 scripts/model_lib.gd    bakes the Quaternius models (assets/quaternius) into single vertex-coloured meshes
 scripts/car_fleet.gd    all cars as MultiMeshes, plus the driving model (pedals, gears, grip, slides)
 scripts/car_interior.gd the cabin, its controls and gauges, and the car's systems

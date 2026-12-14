@@ -244,14 +244,34 @@ func _collect() -> void:
 			var z1 := City.block_z(j) + City.D - 1.6
 			_add_route(PackedVector2Array([Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1), Vector2(x0, z0)]), gy, false, false, 9.0)
 	# the streets of the towns and villages: both pavements, and a cycle line on the carriageway
-	for reg in [City.norway, City.south]:
+	for reg in [City.norway, City.south, City.denmark]:
 		if reg == null: continue
+		var dk: bool = reg == City.denmark
 		for r in reg.roads:
+			if r.kind == "walk":
+				# pedestrian streets and quays: busy, both ways
+				_add_route(offset_line(r.pts, r.w * 0.45), gy, false, false, 9.0)
+				_add_route(offset_line(r.pts, -r.w * 0.45), gy, false, false, 9.0)
+				continue
+			if r.kind == "cycle":
+				_add_route(offset_line(r.pts, r.w * 0.4), gy, true)
+				_add_route(offset_line(r.pts, -r.w * 0.4), gy, true)
+				continue
 			if r.kind != "street": continue
 			var w: float = r.w
+			if dk and City.denmark.in_cph(r.pts[0].x, r.pts[0].y):
+				# Copenhagen: pavements to the building line, a cycle track each side, bikes everywhere
+				_add_route(offset_line(r.pts, w + (5.0 if w >= 3.4 else 3.0)), gy, false, false, 12.0)
+				_add_route(offset_line(r.pts, -(w + (5.0 if w >= 3.4 else 3.0))), gy, false, false, 12.0)
+				_add_route(offset_line(r.pts, w + 0.9 if w >= 3.4 else w * 0.6), gy, true, false, 14.0)
+				_add_route(offset_line(r.pts, -(w + 0.9) if w >= 3.4 else -w * 0.6), gy, true, false, 14.0)
+				continue
 			_add_route(offset_line(r.pts, w + 1.3), gy)
 			_add_route(offset_line(r.pts, -(w + 1.3)), gy)
 			_add_route(offset_line(r.pts, w * 0.6), gy, true)
+	if City.denmark:
+		for line in City.denmark.walk_routes:
+			_add_route(line, gy, false, false, 10.0)
 	# hikers on the mountain trails
 	for tr in Props.TRAILS:
 		_add_route(tr[0], tr[1], false, false, 22.0)

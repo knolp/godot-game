@@ -78,6 +78,13 @@ func _on_road(x: float, z: float) -> bool:
 	# the range's lane is kept mown, so you can see the plates from the bench
 	if absf(x - Jaktbod.F.x) < Jaktbod.HW + 2.0 and z < Jaktbod.F.y + 3.0 and z > Jaktbod.F.y - Jaktbod.LANE - 10.0: return true
 	if City.south and City.south.contains(x, z): return City.south.mask_at(x, z) & NorwayLand.M_ROAD != 0 or City.south.deck_y(x, z) > -90.0
+	if City.denmark and City.denmark.contains(x, z):
+		var dk: DenmarkLand = City.denmark
+		if dk.mask_at(x, z) & NorwayLand.M_ROAD or dk.deck_y(x, z) > -90.0: return true
+		var pl := dk.plan_at(x, z)
+		if pl == 1 or pl == 2 or pl == 4 or pl == 6: return true
+		var kk := dk.kind_at(x, z)
+		return kk == DenmarkLand.K_BEACH or (kk == DenmarkLand.K_CITY and pl != 3 and pl != 5)
 	return false
 
 func _build(key: Vector2i) -> Node3D:

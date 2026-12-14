@@ -38,7 +38,7 @@ func _lit(c: Color, e: float) -> StandardMaterial3D:
 func add_roads(list: Array) -> void:
 	for r in list:
 		if not (r is Dictionary) or not r.has("pts") or not r.has("h"): continue
-		if r.get("kind", "") in ["track", "path"] or r.get("path", false): continue
+		if r.get("kind", "") in ["track", "path", "walk", "cycle"] or r.get("path", false): continue
 		var pts: PackedVector2Array = r.pts
 		var h: PackedFloat32Array = r.h
 		if pts.size() < 2 or h.size() != pts.size(): continue
@@ -49,7 +49,7 @@ func add_roads(list: Array) -> void:
 		if L < 180.0: continue
 		var street: bool = r.get("street", false) or r.get("kind", "") == "street"
 		var main: bool = r.get("main", false) or r.get("kind", "") == "main"
-		roads.append({"pts": pts, "h": h, "cum": cum, "w": float(r.get("w", 3.5)), "street": street, "main": main, "L": L})
+		roads.append({"pts": pts, "h": h, "cum": cum, "w": float(r.get("w", 3.5)), "street": street, "main": main, "L": L, "dense": r.get("dense", false)})
 
 func build() -> void:
 	var t0 := Time.get_ticks_msec()
@@ -57,6 +57,7 @@ func build() -> void:
 	for ri in roads.size():
 		var r: Dictionary = roads[ri]
 		var per := 200.0 if r.street else (330.0 if r.main else 480.0)
+		if r.dense: per = 95.0          # (Copenhagen's streets are busy)
 		var n := clampi(int(r.L / per), 1, 14)
 		var top := 13.0 if r.street else (24.0 if r.main else 20.0)
 		for k in n:

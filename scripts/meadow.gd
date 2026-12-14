@@ -13,13 +13,15 @@ const LUPIN_COLS := [0x6a48a8, 0x6a48a8, 0x7a58b8, 0x5a4aa0, 0xc06a9e, 0xd690bc,
 
 static var _meshes: Array = []
 static var _mat: ShaderMaterial
+## Denmark's verges: red poppies and blue cornflowers along the field edges instead of lupins.
+static var poppies := false
 
 ## Flowers along the verges of every road of a region (NorwayLand or SouthLand), where it isn't
 ## winter, built under its root. Returns how many clumps went in.
 static func verges(L) -> int:
 	var segs := []
 	for r in L.roads:
-		if r.kind == "street": continue
+		if r.kind == "street" or r.kind == "walk": continue
 		var pts: PackedVector2Array = r.pts
 		for k in range(1, pts.size()): segs.append([pts[k - 1], pts[k], r.w])
 	var town_ref = L.get("town")
@@ -64,6 +66,7 @@ static func along(segs: Array, ok: Callable, ground: Callable, root: Node) -> in
 					elif roll < 0.55: kind = BUTTERCUP
 				elif roll < 0.12: kind = PARSLEY
 				if kind < 0 or not ok.call(q): continue
+				if poppies and kind == LUPIN: kind = BUTTERCUP
 				_put(cells, ground, q, kind, hs)
 				n += 1
 			t += 0.9
@@ -109,7 +112,11 @@ static func _put(cells: Dictionary, ground: Callable, q: Vector2, kind: int, hs:
 			var hx: int = LUPIN_COLS[patch % LUPIN_COLS.size()] if (hs / 3) % 4 else LUPIN_COLS[(hs / 11) % LUPIN_COLS.size()]
 			col = City.col(hx)
 		PARSLEY: col = City.col(0xf2f0e6)
-		_: col = City.col(0xf2c81e)
+		_:
+			col = City.col(0xf2c81e)
+			if poppies:
+				var pr := (hs / 53) % 10
+				col = City.col(0xd8241a) if pr < 7 else (City.col(0x3a62d8) if pr < 9 else col)
 	cells[cell][kind].append([xf, col])
 
 static func _build(cells: Dictionary, root: Node) -> void:

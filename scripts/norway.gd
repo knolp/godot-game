@@ -507,6 +507,10 @@ func _carve_roads() -> void:
 
 func _lake_area() -> String: return "Norge"
 
+## The paint down the middle of the country roads (Norway's is yellow).
+func centre_paint() -> Color: return City.col(0xe0b020)
+var moose := true                # moose warning signs (none in Denmark)
+
 ## The ground a road is laid along (a region can lift it over a river: a bridge).
 func _road_ground(x: float, z: float) -> float:
 	return terrain(x, z)
@@ -592,7 +596,7 @@ func _details() -> void:
 func _direction_signs() -> void:
 	var n := 0
 	for r in roads:
-		if r.kind == "street" or r.kind == "track": continue
+		if r.kind in ["street", "track", "walk", "cycle"]: continue
 		var pts: PackedVector2Array = r.pts
 		var L := 0.0
 		for k in range(1, pts.size()): L += pts[k].distance_to(pts[k - 1])
@@ -822,6 +826,7 @@ func _road_meshes() -> void:
 		var last_pole := -99.0
 		var last_power := -99.0
 		var prev_power := Vector3.INF
+		var quiet: bool = r.kind in ["street", "track", "walk", "cycle"]
 		for k in pts.size() - 1:
 			var a := pts[k]
 			var b := pts[k + 1]
@@ -838,6 +843,8 @@ func _road_meshes() -> void:
 			var winter := smoothstep(0.3, 0.7, winter_at(a.x, a.y))
 			var surf := asphalt.lerp(snowroad, winter)
 			if r.kind == "track": surf = City.col(0x8a8070).lerp(snowroad, winter)
+			elif r.kind == "walk": surf = City.finish(City.col(0xb0aa9e), "slabs")
+			elif r.kind == "cycle": surf = City.col(0x6a5c58)
 			var A0 := a + na * w; var A1 := a - na * w
 			var B0 := b + nb * w; var B1 := b - nb * w
 			B.face([Vector3(A0.x, ya, A0.y), Vector3(B0.x, yb, B0.y), Vector3(B1.x, yb, B1.y), Vector3(A1.x, ya, A1.y)], Vector3.UP, surf)
@@ -851,9 +858,9 @@ func _road_meshes() -> void:
 				B.face([Vector3(ea.x, ya, ea.y), Vector3(eb.x, yb, eb.y), Vector3(ob.x, terrain(ob.x, ob.y) - 0.05, ob.y), Vector3(oa.x, terrain(oa.x, oa.y) - 0.05, oa.y)], Vector3.UP, bank_g.lerp(bank_w, winter))
 			# Norwegian paint: yellow centre dashes, white edges (none on the tracks or under snow)
 			# (mitred like the road and following its slope; none where another road crosses or joins)
-			if r.kind != "track" and winter < 0.6 and not _at_junction(a, r) and not _at_junction(b, r):
-				var cut: bool = r.kind == "street"
-				if not cut and int(dist / 4.5) % 2 == 0: _strip2(B, a, b, na, nb, 0.0, 0.07, ya + 0.035, yb + 0.035, yellow)
+			if not quiet and winter < 0.6 and not _at_junction(a, r) and not _at_junction(b, r):
+				var cut := false
+				if not cut and int(dist / 4.5) % 2 == 0: _strip2(B, a, b, na, nb, 0.0, 0.07, ya + 0.035, yb + 0.035, centre_paint())
 				if not cut:
 					_strip2(B, a, b, na, nb, w - 0.3, 0.07, ya + 0.035, yb + 0.035, white)
 					_strip2(B, a, b, na, nb, -(w - 0.3), 0.07, ya + 0.035, yb + 0.035, white)
@@ -869,7 +876,7 @@ func _road_meshes() -> void:
 					if dist - last_rail[si] > 3.8: last_rail[si] = dist
 			# edge posts (kantstolpar) along the country roads in summer: white with a black band and
 			# a reflector, every 50 m, both sides
-			if winter <= 0.5 and r.kind != "street" and r.kind != "track" and dist - last_pole > 50.0 and not _at_junction(a, r):
+			if winter <= 0.5 and not quiet and dist - last_pole > 50.0 and not _at_junction(a, r):
 				last_pole = dist
 				for sd in [1.0, -1.0]:
 					var q: Vector2 = a + na * (w + 0.9) * sd
@@ -902,14 +909,15 @@ func _road_meshes() -> void:
 				else:
 					prev_power = Vector3.INF
 			# road signs now and then on the country roads: the speed limit, moose warnings in the woods
-			if winter <= 0.5 and r.kind != "street" and r.kind != "track" and k % 40 == 20 and not _at_junction(a, r):
+			if winter <= 0.5 and not quiet and k % 40 == 20 and not _at_junction(a, r):
 				var hs := absi(hash(Vector2i(int(a.x), int(a.y))))
 				var sd := 1.0 if hs % 2 == 0 else -1.0
 				var q: Vector2 = a + na * (w + 1.6) * sd
-				if not mask_at(q.x, q.y) & M_ROAD:
+				if not mask_at(q.x, q.y) & M_ROAD and terrain(q.x, q.y) > ya - 2.0:
 					var facing := Vector3(dir.x, 0, dir.y) * (-1.0 if sd > 0 else 1.0)
 					var kind := "speed_70" if hs % 5 < 2 else ("speed_90" if hs % 5 == 2 else "warn_moose")
 					if r.kind == "pass" and hs % 5 < 3: kind = "speed_50"
+					if kind == "warn_moose" and not moose: kind = "speed_90"
 					Signs.road_sign(Vector3(q.x, terrain(q.x, q.y), q.y), facing, kind, B)
 			# snow poles along the winter roads, orange tips so the plough finds the road
 			if winter > 0.5 and dist - last_pole > 28.0:

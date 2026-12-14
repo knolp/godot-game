@@ -51,6 +51,10 @@ static func draw(k := 4.0) -> Image:
 				gh = City.south.terrain(x, z)
 				c = City.south.map_color(x, z)
 				if c != null and (City.south.mask_at(x, z) & NorwayLand.M_ROAD or not City.south.lake_at(x, z).is_empty()): kd = 2
+			elif City.denmark and City.denmark.contains(x, z):
+				gh = City.denmark.terrain(x, z)
+				c = City.denmark.map_color(x, z)
+				if c != null and (City.denmark.mask_at(x, z) & NorwayLand.M_ROAD or City.denmark.plan_at(x, z) == 1 or not City.denmark.lake_at(x, z).is_empty()): kd = 2
 			elif City.arch and City.arch.contains(x, z):
 				gh = City.arch.terrain(x, z)
 				c = City.arch.map_color(x, z)
