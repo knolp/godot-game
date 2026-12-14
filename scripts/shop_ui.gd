@@ -14,11 +14,16 @@ const STOCK := {
 	"licence": [350, "", true],
 	"rifle": [6500, "licence", true],
 	"ammo": [450, "rifle", false],
+	"carbine": [14900, "licence", true],
+	"ammo308": [520, "carbine", false],
+	"pistol": [8900, "licence", true],
+	"ammo9": [390, "pistol", false],
 	"rangefinder": [2400, "", true],
 	"windmeter": [700, "", true],
 	"rod": [600, "", true],
 }
 const AMMO_BOX := 20
+const BOXES := {"ammo": 20, "ammo308": 20, "ammo9": 50}
 ## Fish, kronor per kilo
 const FISH_PRICE := {"stromming": 40, "abborre": 120, "gadda": 60, "torsk": 90, "havsoring": 160, "flundra": 70, "storgadda": 70,
 	"sei": 60, "makrell": 70, "hyse": 80, "laks": 200, "mort": 15, "gos": 220, "braxen": 20, "al": 300, "roding": 250, "sik": 150, "harr": 120}
@@ -122,7 +127,7 @@ func refresh() -> void:
 		var owned: bool = s[2] and inv.has(id)
 		var need: String = s[1]
 		var can: bool = not owned and inv.money >= s[0] and (need == "" or inv.has(need))
-		var what: String = spec[0] + (" (box of %d)" % AMMO_BOX if id == "ammo" else "")
+		var what: String = spec[0] + (" (box of %d)" % BOXES[id] if BOXES.has(id) else "")
 		var why := ""
 		if owned: why = "You have one."
 		elif need != "" and not inv.has(need): why = "Needs: %s first." % Inventory.ITEMS[need][0]
@@ -180,9 +185,9 @@ static func _kr(n: int) -> String:
 func _buy(id: String) -> void:
 	var s: Array = STOCK[id]
 	if not inv.pay(s[0]): return
-	inv.add(id, AMMO_BOX if id == "ammo" else 1)
-	if id == "rifle":
-		inv.add("ammo", AMMO_BOX)          # a box comes with it
+	inv.add(id, BOXES.get(id, 1))
+	var with: String = {"rifle": "ammo", "carbine": "ammo308", "pistol": "ammo9"}.get(id, "")
+	if with != "": inv.add(with, BOXES[with])          # a box comes with it
 	refresh()
 	bought.emit(id)
 

@@ -152,6 +152,12 @@ func _oneshot(kind: String, a: float, noise: float) -> float:
 			var boom := sin(a * TAU * (70.0 - a * 30.0)) * exp(-a * 6.0) * 0.9
 			_lp[2] += (noise - _lp[2]) * 0.04
 			return crack + boom + _lp[2] * exp(-a * 2.5) * 2.2
+		# the semi-auto .308: a sharper, flatter crack; the 9 mm: a short hard pop
+		"crack":
+			_lp[2] += (noise - _lp[2]) * 0.05
+			return noise * exp(-a * 80.0) * 1.5 + sin(a * TAU * (95.0 - a * 40.0)) * exp(-a * 9.0) * 0.6 + _lp[2] * exp(-a * 4.0) * 1.6
+		"pop":
+			return noise * exp(-a * 110.0) * 1.2 + sin(a * TAU * 160.0) * exp(-a * 25.0) * 0.5
 		"ding": return (sin(a * TAU * 1240.0) * 0.5 + sin(a * TAU * 1870.0) * 0.3 + sin(a * TAU * 2610.0) * 0.15) * exp(-a * 3.5) * 0.35
 		"thwack": return (noise * 0.6 + sin(a * TAU * 120.0)) * exp(-a * 45.0) * 0.55
 		"chime":

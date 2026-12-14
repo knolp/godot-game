@@ -27,6 +27,10 @@ var north: NorthLand
 var norway: NorwayLand
 var south: SouthLand
 var nordic: NordicTraffic           # cars on the roads out of town (nordic_traffic.gd)
+var interiors: Interiors            # the rooms behind the doors, and Svartholet (interiors.gd)
+var _door := -1
+var cave_at := Vector3.INF
+var _fog_was := -1
 var sleds: Array = []
 var rail: Railway
 var train: Train
@@ -153,6 +157,10 @@ func _ready() -> void:
 	nordic.build()
 	landmarks = Landmarks.new()
 	landmarks.build(self, col)
+	_place_cave()
+	interiors = Interiors.new()
+	add_child(interiors)
+	interiors.setup(col)
 	fleet = CarFleet.new(self, col, city.parked, city.R)
 	if Racetrack.ready:
 		var rs := Racetrack.C + Racetrack.SPAWN_LOCAL
@@ -251,6 +259,8 @@ func _ready() -> void:
 			"windmeter": "Press 4 to hold it up: the wind's speed and how much of it is across your line. Dial it (←→) or hold off.",
 			"rod": "Press 1 to take the rod out, then click at water to cast.",
 			"ammo": "Another box of 20.",
+			"carbine": "The semi-auto and a box of 20. Press 6. Right mouse puts the red dot up; the range out the back has plates.",
+			"pistol": "The pistol and a box of 50. Press 7.",
 		}.get(id, "")
 		if tip != "": hud.show_toast(tip))
 	inv.money_changed.connect(func(d: int): if absi(d) > 0: hud.show_toast(("+" if d > 0 else "−") + ShopUI._kr(absi(d)) + " kr   ·   " + ShopUI._kr(inv.money) + " kr"))
@@ -341,6 +351,13 @@ func _ready() -> void:
 	add_child(web)
 	web.setup(col)
 	for v in [heli, plane, jumbo, jet, rocket]: v.exploded.connect(_on_exploded)
+	# you and what's in your hands are seen inside the rooms too; the rooms only from inside
+	Interiors.tag_me(cam)
+	Interiors.tag_me(avatar)
+	Interiors.tag_me(web)
+	interiors.make_lamp(cam)
+	cam.cull_mask = 0xFFFFF & ~Interiors.LAYER
+	($Sun as DirectionalLight3D).light_cull_mask = 0xFFFFF & ~Interiors.LAYER
 	menu = PauseMenu.new()
 	add_child(menu)
 	menu.map_tex = hud.map.tex
@@ -1190,6 +1207,151 @@ func _dev_args() -> void:
 		_exit_air()
 		for f in 10: await get_tree().process_frame
 		printerr("boattest: flying %s, skydiving %s, swimming %s, player y %.1f" % [flying, skydiving, player.swimming, player.y])
+		get_tree().quit()
+		return
+	var gw := args.find("--gearwing")
+	if gw >= 0:
+		var g_dir := path.get_base_dir()
+		var g_wait := func(sec: float) -> void:
+			var t0 := 0.0
+			while t0 < sec:
+				await get_tree().process_frame
+				t0 += get_process_delta_time()
+		var g_shot := func(nm: String) -> void:
+			if not args.has("shots"): return
+			var im := get_viewport().get_texture().get_image()
+			if im: im.save_png(g_dir.path_join(nm + ".png"))
+		inv.add("licence"); inv.add("carbine"); inv.add("ammo308", 40); inv.add("pistol"); inv.add("ammo9", 50)
+		player.x = City.ave_x(3) + 5.0; player.z = City.st_z(4) + 3.0; player.y = City.CURB
+		player.yaw = PI * 0.5; player.pitch = 0.05
+		var g_hits := []
+		gear.hit.connect(func(r: Dictionary): g_hits.append([r.get("kind", ""), snappedf(r.get("dist", 0.0), 0.1)]))
+		for gun in ([] if args.has("wing") else ["carbine", "pistol"]):
+			inv.hold(gun)
+			await g_wait.call(0.5)
+			await g_shot.call("gun_%s_hip" % gun)
+			gear.aiming = true
+			await g_wait.call(0.6)
+			await g_shot.call("gun_%s_aim" % gun)
+			for k in 6:
+				gear.press(MOUSE_BUTTON_LEFT, true)
+				await g_wait.call(0.15)
+				if k == 0: await g_shot.call("gun_%s_fire" % gun)
+			await g_wait.call(0.6)
+			printerr("gearwing %s: mag %d, hits %s, hint '%s'" % [gun, gear.mag, g_hits, ""])
+			g_hits.clear()
+			gear.aiming = false
+			gear.key(KEY_R)
+			await g_wait.call(2.0)
+			printerr("gearwing %s reloaded: mag %d, box %d" % [gun, gear.mag, inv.count(Gear.GUNS[gun].ammo)])
+		inv.hold("")
+		await g_wait.call(0.3)
+		# the wingsuit: out at 2500 m over Norway, wings out, hands off, then a dive and a swoop
+		var wp := Vector3(-1800.0, 2500.0, -400.0)
+		sky.start_freefall(wp, Vector3(0, -10, 0), PI * 0.5)
+		skydiving = true
+		await g_wait.call(2.0)
+		sky.toggle_wings()
+		await g_wait.call(6.0)
+		await g_shot.call("wingsuit_glide")
+		var a0 := sky.pos
+		await g_wait.call(8.0)
+		var a1 := sky.pos
+		var hd := Vector2(a1.x - a0.x, a1.z - a0.z).length()
+		printerr("gearwing wingsuit glide: %.0f m across, %.0f m down in 8 s: %.2f:1, %d km/h" % [hd, a0.y - a1.y, hd / maxf(a0.y - a1.y, 0.1), int(sky.vel.length() * 3.6)])
+		Input.action_press("forward")
+		await g_wait.call(5.0)
+		Input.action_release("forward")
+		await g_shot.call("wingsuit_dive")
+		printerr("gearwing wingsuit dive: %d km/h, sink %d km/h" % [int(sky.vel.length() * 3.6), int(-sky.vel.y * 3.6)])
+		Input.action_press("back")
+		await g_wait.call(3.0)
+		Input.action_release("back")
+		printerr("gearwing wingsuit swoop: %d km/h, climbing %.1f m/s, alt %d m" % [int(sky.vel.length() * 3.6), sky.vel.y, int(sky.agl())])
+		sky.pull()
+		await g_wait.call(4.0)
+		printerr("gearwing pulled: state %d, %d km/h" % [sky.state, int(sky.vel.length() * 3.6)])
+		get_tree().quit()
+		return
+	var rt := args.find("--roomtest")
+	if rt >= 0:
+		# every room: in by a door of its kind, a look round, a walk, out again
+		var r_dir := path.get_base_dir()
+		var r_counts := {}
+		for d in Interiors.doors: r_counts[d.kind] = r_counts.get(d.kind, 0) + 1
+		printerr("roomtest: doors %s, cave at %s" % [r_counts, cave_at.round()])
+		var r_only: String = args[rt + 1] if rt + 1 < args.size() and not args[rt + 1].begins_with("--") else ""
+		var r_wait := func(sec: float) -> void:
+			var t0 := 0.0
+			while t0 < sec:
+				await get_tree().process_frame
+				t0 += get_process_delta_time()
+		var r_views := {"flat0": [[1.0, 1.4, PI + 0.35, -0.1], [6.0, 7.5, PI * 0.5 + 0.4, -0.15]], "flat1": [[1.2, 1.2, PI + 0.5, -0.12]],
+			"bar": [[1.5, 1.5, PI + 0.6, -0.08], [7.5, 9.5, 0.4, -0.1]], "villa0": [[1.2, 1.2, PI + 0.55, -0.12], [3.5, 4.5, PI * 1.5 - 0.3, -0.1]],
+			"villa1": [[1.2, 1.4, PI + 0.6, -0.1]], "sauna": [[3.0, 2.5, PI + 0.9, -0.1], [7.6, 6.0, PI * 0.5 + 0.2, -0.3]], "cave": [[0.0, 1.6, PI, -0.05]]}
+		for kind in ["flat0", "flat1", "bar", "villa0", "villa1", "sauna", "cave"]:
+			if r_only != "" and kind not in r_only.split(","): continue
+			var di := -1
+			for r_i in Interiors.doors.size():
+				if Interiors.doors[r_i].kind == kind: di = r_i; break
+			if di < 0:
+				printerr("roomtest: no door for ", kind)
+				continue
+			var dd: Dictionary = Interiors.doors[di]
+			if args.has("shots") and kind in ["bar", "villa0", "sauna", "cave"]:
+				var bk: Vector3 = (dd.p as Vector3) + (dd.out as Vector3) * (6.0 if kind == "cave" else 3.5)
+				player.x = bk.x; player.z = bk.z; player.y = col.floor_y(bk.x, bk.z, dd.p.y + 2.0)
+				player.yaw = atan2((dd.out as Vector3).x, (dd.out as Vector3).z)
+				player.pitch = 0.08
+				await r_wait.call(1.2)
+				var dim := get_viewport().get_texture().get_image()
+				if dim: dim.save_png(r_dir.path_join("door_%s.png" % kind))
+			player.x = dd.p.x; player.z = dd.p.z; player.y = col.floor_y(dd.p.x, dd.p.z, dd.p.y + 1.5)
+			await r_wait.call(0.2)
+			var r_near := interiors.door_near(Vector3(player.x, player.y, player.z))
+			_door = di
+			_interact("door", Vector3(player.x, player.y, player.z))
+			await r_wait.call(0.6)
+			var rr: Dictionary = interiors.rooms[kind]
+			var o: Vector3 = rr.o
+			var r_k := 0
+			for vw in r_views[kind]:
+				if kind == "cave":
+					# walk the tunnel to the chamber: put you near its end, looking in
+					var cpt: Vector3 = rr.chamber
+					var pth: PackedVector2Array = rr.path
+					var last: Vector2 = pth[pth.size() - 3]
+					player.x = last.x; player.z = last.y
+					player.yaw = atan2(-(cpt.x - last.x), -(cpt.z - last.y))
+					player.pitch = -0.12
+				else:
+					player.x = o.x + vw[0]; player.z = o.z + vw[1]
+					player.yaw = vw[2]; player.pitch = vw[3]
+				player.y = col.floor_y(player.x, player.z, o.y + 1.0)
+				await r_wait.call(0.5)
+				if rt + 2 < args.size() and args.has("shots"):
+					var im := get_viewport().get_texture().get_image()
+					if im: im.save_png(r_dir.path_join("room_%s_%d.png" % [kind, r_k]))
+				r_k += 1
+			# walk straight ahead for a second: the walls must hold
+			var p0 := Vector3(player.x, player.y, player.z)
+			Input.action_press("forward")
+			await r_wait.call(1.5)
+			Input.action_release("forward")
+			var p1 := Vector3(player.x, player.y, player.z)
+			var inside_ok: bool = absf(p1.y - o.y) < 1.5
+			printerr("roomtest %s: door seen %s, in at %s, walked %.1f m, still inside %s, hint '%s'" % [kind, r_near == di, (p0 - o).round(), p0.distance_to(p1), inside_ok, interiors.hint(p1)])
+			if kind == "cave":
+				var rd: Dictionary = interiors.rooms["cave"].reads[1]
+				player.x = rd.p.x; player.z = rd.p.z
+				var r_w := _interaction(Vector3(player.x, player.y, player.z))
+				printerr("roomtest cave: by the altar F does '%s'" % r_w)
+			var ex: Vector3 = rr.exit
+			player.x = ex.x; player.z = ex.z
+			var w2 := _interaction(Vector3(player.x, player.y, player.z))
+			_interact(w2, Vector3(player.x, player.y, player.z))
+			await r_wait.call(0.3)
+			printerr("roomtest %s: '%s' -> outside at %s (door %s), inside '%s', cull %d" % [kind, w2, Vector3(player.x, player.y, player.z).round(), (dd.p as Vector3).round(), interiors.inside, cam.cull_mask])
 		get_tree().quit()
 		return
 	var nt := args.find("--nordictest")
@@ -2300,6 +2462,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_V:
 			sky.toggle_view()
 			return
+		if event.physical_keycode == KEY_E:
+			sky.toggle_wings()
+			return
 	if note_ui.visible:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_F, KEY_ENTER, KEY_SPACE, KEY_ESCAPE, KEY_KP_ENTER]:
 			note_ui.close()
@@ -2315,19 +2480,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_I:
 			inv_ui.open()
 			return
-		var slot := {KEY_1: "rod", KEY_2: "rifle", KEY_3: "rangefinder", KEY_4: "windmeter", KEY_5: "receiver"}
+		var slot := {KEY_1: "rod", KEY_2: "rifle", KEY_3: "rangefinder", KEY_4: "windmeter", KEY_5: "receiver", KEY_6: "carbine", KEY_7: "pistol"}
 		if slot.has(event.physical_keycode):
 			var id: String = slot[event.physical_keycode]
 			if inv.has(id): inv.hold("" if inv.held == id else id)
 			else: hud.show_toast({"rod": "You've no rod yet. There's one on the pier at Österby harbour, or buy one at Jakt & Fiske in Ekeby.",
 				"rifle": "No rifle. Jakt & Fiske in Ekeby sells them (with a hunting licence).",
 				"rangefinder": "No rangefinder. Jakt & Fiske in Ekeby has them.", "windmeter": "No wind meter. Jakt & Fiske in Ekeby has them.",
-				"receiver": "No receiver yet. Masten radioklubb have one for you; their letter will come."}[id])
+				"receiver": "No receiver yet. Masten radioklubb have one for you; their letter will come.",
+				"carbine": "No semi-auto rifle. Jakt & Fiske in Ekeby sells them (with a hunting licence).",
+				"pistol": "No pistol. Jakt & Fiske in Ekeby sells them (with a hunting licence)."}[id])
 			return
 		if event.physical_keycode == KEY_C:
 			player.crouch = not player.crouch
 			return
-		if gear.mode == "rifle" and gear.key(event.physical_keycode):
+		if event.physical_keycode == KEY_E:
+			# E: the door (or whatever's to hand, inside)
+			var ew := _interaction(Vector3(player.x, player.y, player.z))
+			if ew != "" and (interiors.inside != "" or ew == "door"):
+				_interact(ew, Vector3(player.x, player.y, player.z))
+				return
+		if gear.mode in ["rifle", "carbine", "pistol"] and gear.key(event.physical_keycode):
 			return
 		if receiver.on and receiver.key(event.physical_keycode):
 			return
@@ -2457,6 +2630,10 @@ func _look(dx: float, dy: float, k: float) -> void:
 # ---------- cars ----------
 func _toggle_car() -> void:
 	if skydiving: return
+	if interiors.inside != "":
+		var w := _interaction(Vector3(player.x, player.y, player.z))
+		if w != "": _interact(w, Vector3(player.x, player.y, player.z))
+		return
 	if driving:
 		_exit_car()
 		return
@@ -2764,7 +2941,7 @@ func _drive(dt: float) -> void:
 func _inv_changed() -> void:
 	var on_foot: bool = driving == null and not flying and not on_ferry
 	fishing.set_holding(inv.held == "rod" and on_foot)
-	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and on_foot else "")
+	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol"] and on_foot else "")
 	gear.hunter_level = inv.level("hunting")
 	fishing.skill = inv.level("angling")
 	Stuga.refresh(inv)
@@ -2887,7 +3064,134 @@ func _letter() -> void:
 	hud.show_toast("A letter from your great-aunt Signe's lawyer: 11 000 kr, and a note in her hand: \"Go and see Ture at Jakt & Fiske in Ekeby. And buy the cabin by Åsnen if you ever can.\"")
 
 ## What's here to use with F, on foot: "carcass", "counter", "board", "sign", "bed" or "".
+## Svartholet: the mouth of an old mine in a steep Norwegian hillside, a little way up from a
+## road, so you see it driving by. The hill rises behind it; it faces down to the road.
+func _place_cave() -> void:
+	var best_s := 0.0
+	var n_cand := 0
+	var mouth := Vector2.ZERO
+	var out2 := Vector2.ZERO
+	for r in norway.roads:
+		if not (r is Dictionary) or not r.has("pts") or r.get("kind", "") in ["street", "track"]: continue
+		var pts: PackedVector2Array = r.pts
+		for k in range(2, pts.size() - 2, 5):
+			var q := pts[k]
+			if not norway.contains(q.x, q.y) or south.contains(q.x, q.y): continue
+			var h0 := City.ground_y(q.x, q.y)
+			if h0 < 25.0: continue
+			var d := (pts[k + 1] - pts[k - 1]).normalized()
+			var n := Vector2(-d.y, d.x)
+			for e in [-1.0, 1.0]:
+				for off in [14.0, 20.0, 28.0, 38.0]:
+					var c: Vector2 = q + n * e * off
+					var hc := City.ground_y(c.x, c.y)
+					var hb := City.ground_y(c.x + n.x * e * 8.0, c.y + n.y * e * 8.0)
+					var slope := (hb - hc) / 8.0
+					if hc - h0 < 0.3 or hc - h0 > 20.0 or norway.mask_at(c.x, c.y) & NorwayLand.M_ROAD: continue
+					# a level apron to stand on in front, the rock rising behind
+					var hf := City.ground_y(c.x - n.x * e * 3.0, c.y - n.y * e * 3.0)
+					if absf(hf - hc) > 0.9: continue
+					slope = minf(slope, 2.5)
+					n_cand += 1
+					if slope > best_s:
+						best_s = slope
+						mouth = c
+						out2 = -n * e
+	if best_s <= 0.15:
+		print("  Svartholet: no hillside found (%d candidates, best %.2f, %d roads)" % [n_cand, best_s, norway.roads.size()])
+		return
+	var gy := City.ground_y(mouth.x, mouth.y)
+	var out := Vector3(out2.x, 0, out2.y)
+	var right := out.cross(Vector3.UP).normalized()
+	var m := Vector3(mouth.x, gy, mouth.y)
+	cave_at = m
+	var g := GeoBuilder.new()
+	var e := GeoBuilder.new()
+	var R := RandomNumberGenerator.new()
+	R.seed = 666
+	# the dark inside: the arch's opening and a short dark throat back into the hill
+	for k in 8:
+		var a0 := PI * k / 8.0
+		var a1 := PI * (k + 1) / 8.0
+		var A := m + right * cos(a0) * 1.6 + Vector3(0, sin(a0) * 2.9, 0) - out * 0.2
+		var B := m + right * cos(a1) * 1.6 + Vector3(0, sin(a1) * 2.9, 0) - out * 0.2
+		e.face([A, B, m - out * 0.2 + Vector3(0, 0.6, 0)], out, Color(0.015, 0.012, 0.01))
+		g.face([A, B, B - out * 6.0, A - out * 6.0], -(A + B) * 0.5 + (m + Vector3(0, 1.2, 0)) * 1.0, Color(0.07, 0.065, 0.06))
+	e.face([m - right * 1.6 - out * 0.2 + Vector3(0, 0.02, 0), m + right * 1.6 - out * 0.2 + Vector3(0, 0.02, 0), m + right * 1.6 - out * 6.0 + Vector3(0, 0.02, 0), m - right * 1.6 - out * 6.0 + Vector3(0, 0.02, 0)], Vector3.UP, Color(0.03, 0.025, 0.02))
+	# a rocky outcrop round it: big rough rocks piled up the slope and over the mouth
+	for k in 34:
+		var a := R.randf_range(-0.25, PI + 0.25)
+		var rr := R.randf_range(2.2, 4.2)
+		var c := m + right * cos(a) * rr * 1.1 + Vector3(0, sin(a) * rr * 1.15 - 0.3, 0) - out * R.randf_range(0.3, 2.5)
+		var sz := R.randf_range(0.8, 1.9)
+		Interiors.rock(g, c, Vector3(sz * R.randf_range(0.9, 1.4), sz * R.randf_range(0.6, 0.9), sz), R.randf() * TAU, Color(0.2, 0.19, 0.18).lerp(Color(0.3, 0.28, 0.26), R.randf()), R)
+	for k in 14:
+		var c := m - out * R.randf_range(3.0, 7.0) + right * R.randf_range(-6.0, 6.0) + Vector3(0, R.randf_range(3.0, 6.0), 0)
+		var sz := R.randf_range(1.5, 2.8)
+		Interiors.rock(g, c, Vector3(sz * 1.3, sz, sz * 1.1), R.randf() * TAU, Color(0.19, 0.18, 0.17).lerp(Color(0.28, 0.27, 0.25), R.randf()), R)
+	# a red mark painted on the rock beside it: an inverted star in a ring
+	var mc := m - right * 2.9 + Vector3(0, 1.9, 0) + out * 0.9
+	var mline := func(a: Vector2, b: Vector2) -> void:
+		var A: Vector3 = mc + right * a.x * 0.55 + Vector3(0, a.y * 0.55, 0)
+		var B: Vector3 = mc + right * b.x * 0.55 + Vector3(0, b.y * 0.55, 0)
+		var w: Vector3 = (B - A).cross(out).normalized() * 0.035
+		e.face([A - w, A + w, B + w, B - w], out, Color(0.38, 0.03, 0.02))
+	for k in 20: mline.call(Vector2(sin(TAU * k / 20.0), cos(TAU * k / 20.0)), Vector2(sin(TAU * (k + 1) / 20.0), cos(TAU * (k + 1) / 20.0)))
+	for k in 5:
+		var a0 := PI + TAU * k / 5.0
+		var a1 := PI + TAU * (k + 2) / 5.0
+		mline.call(Vector2(sin(a0), cos(a0)), Vector2(sin(a1), cos(a1)))
+	# the old timber frame, a half-open iron gate, a warning sign; a red mark on the rock
+	var wood := Color(0.28, 0.2, 0.13)
+	for sx in [-1.35, 1.35]:
+		var p: Vector3 = m + right * sx + out * 0.1
+		g.box(p.x - 0.13, gy, p.z - 0.13, p.x + 0.13, gy + 2.7, p.z + 0.13, wood)
+	var l0 := m - right * 1.6 + out * 0.1 + Vector3(0, 2.7, 0)
+	var l1 := m + right * 1.6 + out * 0.1 + Vector3(0, 2.7, 0)
+	g.face([l0, l1, l1 + Vector3(0, 0.25, 0), l0 + Vector3(0, 0.25, 0)], out, wood)
+	g.face([l0 + Vector3(0, 0.25, 0), l1 + Vector3(0, 0.25, 0), l1 + Vector3(0, 0.25, 0) - out * 0.3, l0 + Vector3(0, 0.25, 0) - out * 0.3], Vector3.UP, wood)
+	var hinge := m - right * 1.3 + out * 0.15
+	var gdir := (right * 0.5 + out * 0.85).normalized()
+	for k in 7:
+		var b := hinge + gdir * (0.15 + k * 0.2)
+		g.box(b.x - 0.025, gy, b.z - 0.025, b.x + 0.025, gy + 2.1, b.z + 0.025, Color(0.35, 0.18, 0.1))
+	var sp := m + right * 2.8 + out * 1.6
+	g.box(sp.x - 0.05, gy, sp.z - 0.05, sp.x + 0.05, gy + 1.5, sp.z + 0.05, wood)
+	var sb := sp + out * 0.07 + Vector3(0, gy - sp.y, 0)
+	g.face([sb - right * 0.55 + Vector3(0, 1.38, 0), sb + right * 0.55 + Vector3(0, 1.38, 0), sb + right * 0.55 + Vector3(0, 1.92, 0), sb - right * 0.55 + Vector3(0, 1.92, 0)], out, Color(0.12, 0.1, 0.08))
+	var mi := MeshInstance3D.new()
+	mi.mesh = g.to_mesh()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.95
+	mi.material_override = mat
+	add_child(mi)
+	var dm := MeshInstance3D.new()
+	dm.mesh = e.to_mesh()
+	var dmat := StandardMaterial3D.new()
+	dmat.vertex_color_use_as_albedo = true
+	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.material_override = dmat
+	add_child(dm)
+	var sign := Label3D.new()
+	sign.text = "INGEN ADGANG\nFare for ras"
+	sign.font_size = 48
+	sign.pixel_size = 0.005
+	sign.modulate = Color(0.95, 0.9, 0.2)
+	sign.outline_modulate = Color(0.1, 0.05, 0.0)
+	sign.outline_size = 10
+	add_child(sign)
+	sign.global_position = sp + Vector3(0, gy + 1.65 - sp.y, 0) + out * 0.1
+	sign.look_at(sign.global_position - out, Vector3.UP)
+	for sx in [-1.0, 1.0]:
+		var c: Vector3 = m + right * sx * 2.4 - out * 0.4
+		col.add_box(c.x - 0.9, c.z - 0.9, c.x + 0.9, c.z + 0.9, gy - 1.0, gy + 4.0)
+	var dq := m + out * 0.95
+	Interiors.add_door(Vector3(m.x, City.ground_y(dq.x, dq.z), m.z) + out * 0.2, out, "cave", "Svartholet, an old mine")
+	print("  Svartholet: at %s (slope %.1f)" % [m.round(), best_s])
+
 func _interaction(me: Vector3) -> String:
+	if interiors.inside != "": return interiors.interaction(me)
 	_carcass = wildlife.carcass_near(me)
 	if not _carcass.is_empty(): return "carcass"
 	if Jaktbod.counter != Vector3.INF and me.distance_to(Jaktbod.counter) < 2.6: return "counter"
@@ -2898,9 +3202,28 @@ func _interaction(me: Vector3) -> String:
 	if not _tower.is_empty(): return "tower_" + _tower[1]
 	_fox = foxhunt.near(me)
 	if not _fox.is_empty(): return "fox"
+	_door = interiors.door_near(me)
+	if _door >= 0: return "door"
 	return ""
 
 func _interact(what: String, me: Vector3) -> void:
+	if what == "door":
+		third = false
+		_fog_was = 1 if env.fog_enabled else 0
+		interiors.enter(_door, player, cam)
+		hud.show_toast(interiors.rooms[interiors.inside].name + (". It's cold, and it smells of wax and old smoke. Your head torch comes on." if interiors.inside == "cave" else "."))
+		return
+	if what == "exit":
+		interiors.leave(player, cam)
+		return
+	if what.begins_with("read:"):
+		var rd := interiors.read(int(what.substr(5)))
+		note_ui.show_note(rd.title.capitalize(), rd.body, rd.sig)
+		return
+	if what == "loyly":
+		interiors.loyly()
+		hud.show_toast("Löylyä! The steam rolls up off the stones and hits you like a wall.")
+		return
 	match what:
 		"carcass":
 			var info := wildlife.dress(_carcass, 1.0 + 0.03 * (inv.level("hunting") - 1))
@@ -3330,7 +3653,7 @@ func _process(delta: float) -> void:
 			var space := Input.is_action_pressed("jump")
 			var q := Input.is_physical_key_pressed(KEY_Q) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 			if _dev_q >= 0: q = _dev_q == 1
-			var hands_free := gear.mode == "" and not fishing.holding and not receiver.on
+			var hands_free := gear.mode == "" and not fishing.holding and not receiver.on and interiors.inside == ""
 			if not web.active() and q and not _q_prev and hands_free and not player.swimming:
 				if web.fire(Vector3(player.x, player.y, player.z), Vector3(player.vx, maxf(player.vy, 0.0), player.vz), _look_dir()):
 					player.ground = false
@@ -3363,7 +3686,7 @@ func _process(delta: float) -> void:
 				if _frame % 60 == 0: hud.show_toast("Locked. The sign by the path says it's for sale.")
 		var free_hands := driving == null and not flying and not on_ferry and not skydiving
 		fishing.set_holding(inv.held == "rod" and free_hands)
-		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter"] and free_hands else "")
+		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol"] and free_hands else "")
 		receiver.set_on(inv.held == "receiver" and free_hands)
 		foxhunt.night = {"Night": 1.0, "Dusk": 0.5}.get(tod.current_name(), 0.0)
 		_tk("player")
@@ -3393,6 +3716,14 @@ func _process(delta: float) -> void:
 	_tk("signals")
 	tod.step(dt)
 	_tk("time of day")
+	interiors.night = tod.night
+	interiors.update(dt, cam, Vector3(player.x, player.y, player.z))
+	if interiors.inside != "":
+		env.ambient_light_energy = 0.04 if interiors.inside == "cave" else 0.14
+		env.fog_enabled = false
+	elif _fog_was != -1:
+		env.fog_enabled = _fog_was == 1
+		_fog_was = -1
 	planet.update(dt, Vector3(player.x, player.y, player.z) if free_cam == null else free_cam.origin, cam)
 	_tk("planet")
 	_roll_runaways(dt)
@@ -3442,12 +3773,21 @@ func _process(delta: float) -> void:
 				var arc := 2.0 * Planet.R * asin(clampf(chord / (2.0 * Planet.R), 0.0, 1.0))
 				rd.append([Vector2(tcp.x, tcp.z), tg[0], arc / 1000.0])
 			hud.map.radar = rd
-		hud.update_signs(player.x, player.z, player.yaw, extra)
+		if interiors.inside != "":
+			hud.update_signs(interiors.came_from.p.x, interiors.came_from.p.z, player.yaw, extra)
+		else:
+			hud.update_signs(player.x, player.z, player.yaw, extra)
 		_update_hint()
 	_tk("hud")
 
 func _update_hint() -> void:
 	var t: String
+	if interiors.inside != "":
+		t = interiors.hint(Vector3(player.x, player.y, player.z))
+		if gear.mode in ["carbine", "pistol"]:
+			t = "Right mouse: sights · left: fire · R reload · %d+%d" % [gear.mag, inv.count(Gear.GUNS[gear.mode].ammo)] + "  ·  " + t
+		hud.set_hint(t)
+		return
 	if skydiving:
 		t = sky.hint()
 	elif on_ferry:
@@ -3472,6 +3812,7 @@ func _update_hint() -> void:
 		var w := _interaction(Vector3(player.x, player.y, player.z))
 		match w:
 			"carcass": t = "F: field-dress the %s" % Wildlife.SPECIES[_carcass.sp].name.split(" (")[0].to_lower()
+			"door": t = interiors.door_hint(_door)
 			"counter": t = "F: Jakt & Fiske, the counter (buy, sell)"
 			"board": t = "F: the noticeboard (jobs)"
 			"sign": t = "F: buy the cabin, %s kr (you have %s)" % [ShopUI._kr(Stuga.PRICE), ShopUI._kr(inv.money)]
@@ -3481,6 +3822,8 @@ func _update_hint() -> void:
 			"tower_down": t = "F: climb down"
 	elif gear.mode == "rifle":
 		t = "Right mouse: scope (wheel: power) · left: fire · C crouch · Shift hold breath · ↑↓ elevation, ←→ windage (0 zero) · R reload · %d+%d" % [gear.mag, inv.count("ammo")]
+	elif gear.mode in ["carbine", "pistol"]:
+		t = "Right mouse: sights · left: fire · R reload · %d+%d" % [gear.mag, inv.count(Gear.GUNS[gear.mode].ammo)]
 	elif gear.mode == "rangefinder":
 		t = "Right mouse: look through it · left: range"
 	elif gear.mode == "windmeter":

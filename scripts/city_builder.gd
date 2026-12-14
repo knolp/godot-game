@@ -202,7 +202,16 @@ func _shop_signs(x0: float, z0: float, x1: float, z1: float) -> void:
 		var n := maxi(1, int(L / 9.0))
 		for k in n:
 			var hs := absi(hash(Vector3i(int(start.x * 3.0), int(start.z * 3.0), k)))
-			if hs % 7 == 0: continue                      # an empty unit, a door to the flats
+			if hs % 7 == 0:
+				# an empty unit: a door to the flats upstairs (or, now and then, a bar), one you can open
+				var dt := (k + 0.5) * L / n
+				var base := start + right * dt + Vector3(0, y, 0)
+				var bar := (hs / 7) % 14 == 0
+				var dc: Color = [Color(0.12, 0.2, 0.15), Color(0.08, 0.08, 0.09), Color(0.45, 0.1, 0.08), Color(0.3, 0.2, 0.12)][(hs / 5) % 4]
+				Interiors.door_mesh(P, base, out, Color(0.4, 0.06, 0.06) if bar else dc)
+				Interiors.add_door(base, out, "bar" if bar else ("flat0" if (hs / 3) % 2 == 0 else "flat1"),
+					"The Ninth Circle, a bar" if bar else "the flats upstairs", "BAR" if bar else "")
+				continue
 			var t := (k + 0.5) * L / n
 			var c := start + right * t + Vector3(0, y + 3.75, 0) + out * 0.04
 			var w := 3.2 + float(hs % 17) / 10.0

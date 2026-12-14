@@ -501,6 +501,7 @@ func _house(A, B: GeoBuilder, col: CityCollision, k: String, era: int, poly: Pac
 						B.face([_v(bq[0], by + 1.0), _v(bq[1], by + 1.0), _v(bq[2], by + 1.0), _v(bq[3], by + 1.0)], Vector3.UP, wall.lightened(0.15))
 						_balcony_life(A, bc, f[1], side, by + 1.0, absi(hash(Vector3i(idx, fl, t))))
 	_shopfronts(A, k, f, W, floor_y, idx)
+	_door(A, k, f, W, floor_y, g.x, idx)
 	_solid(col, f, y0, top)
 	# the gardens round the villas and cottages: grill, patio set, trampoline, bikes...
 	if k in ["villa", "villa_old", "cottage", "wood_old", "rintama", "radhus"] and not snow_roofs:
@@ -593,6 +594,30 @@ func _shopfronts(A, k: String, f: Array, W: float, floor_y: float, idx: int) -> 
 			Signs.add(Vector3(p.x, floor_y + at, p.y), right, out, w, w / 4.0, Signs.pick(sign_set, h2 / 3), 0.6)
 			if (h2 / 5) % 4 == 0:
 				Signs.blade(Vector3(p.x, floor_y + at - 0.6, p.y) + right * (w * 0.5 + 0.5), right, out, Signs.pick(sign_set, h2 / 11), A.P)
+
+## A front door you can open (interiors.gd) on some of the houses and blocks of flats: on the
+## long side toward the street, with a step or two down to the ground. In Åbo, every flat has
+## its own sauna.
+func _door(A, k: String, f: Array, W: float, floor_y: float, ground: float, idx: int) -> void:
+	var houses := ["villa", "villa_old", "wood_old", "radhus", "rintama", "wood", "cottage", "farm"]
+	var flats := ["stone", "flats_low", "lamell", "punkthus", "flats"]
+	if k not in houses and k not in flats: return
+	var hs := absi(hash(idx * 17 + 3))
+	if hs % (3 if k in houses else 2) != 0: return
+	var n: Vector2 = f[2]
+	var side := 1.0
+	var q1: Vector2 = f[0] + n * (W + 7.0)
+	var q2: Vector2 = f[0] - n * (W + 7.0)
+	if S.mask_at(q2.x, q2.y) & S.M_ROAD and not (S.mask_at(q1.x, q1.y) & S.M_ROAD): side = -1.0
+	var out2: Vector2 = n * side
+	var along: Vector2 = f[1]
+	var dp: Vector2 = f[0] + out2 * (W + 0.02) + along * (float(f[3]) * 0.25 * (1.0 if hs % 2 else -1.0) if k in flats else 0.0)
+	var out := Vector3(out2.x, 0, out2.y)
+	var cols := [Color(0.15, 0.3, 0.22), Color(0.2, 0.3, 0.5), Color(0.5, 0.12, 0.1), Color(0.55, 0.42, 0.28), Color(0.9, 0.9, 0.88)]
+	Interiors.door_mesh(A.P, Vector3(dp.x, floor_y, dp.y), out, cols[(hs / 7) % cols.size()], ground)
+	var kind := "sauna" if area == "Åbo" else ("villa0" if k in houses else "villa1")
+	var nm := "a flat, with a sauna" if area == "Åbo" else ("a house" if k in houses else "the flats")
+	Interiors.add_door(Vector3(dp.x, floor_y, dp.y), out, kind, nm)
 
 ## Collision for a building: a box when it is square to the axes, otherwise circles along it.
 static func _solid(col: CityCollision, f: Array, y0: float, y1: float) -> void:

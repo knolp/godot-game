@@ -9,11 +9,19 @@ extends Node3D
 ## altimeter beeps as you get low; if you're still in freefall at 230 m the AAD fires your reserve.
 ## Bailing out of a car at speed is a tumble down the road instead.
 ##
+## The wingsuit: E in freefall spreads its wings (arms to body, between the legs) and you fly. It
+## glides about 2.6 to 1 at 160 km/h, sinking 60 km/h; W pitches down for speed (230 km/h and
+## more), S pitches up and trades the speed for height (a swoop; hold it and you'll stall). A/D
+## bank and turn. Near the ground or a mountainside a proximity readout counts down the gap.
+## E again folds it back to freefall, Space pulls from flight.
+##
 ## Positions are the chart's, like yours on foot (planet_move carries it when the chart moves).
 
 signal toast(text: String)
 
-enum { OFF, SEAT, FREEFALL, DEPLOY, CANOPY, TUMBLE, DOWN }
+enum { OFF, SEAT, FREEFALL, DEPLOY, CANOPY, TUMBLE, DOWN, WINGSUIT }
+const WS_V := 45.0                  # the wingsuit's best-glide airspeed, m/s
+const WS_GAMMA := 0.37              # and its glide angle (2.6:1)
 const G := 9.8
 const TRIM := 11.0                  # canopy airspeed, hands off
 const SINK := 4.6
@@ -60,6 +68,11 @@ var _peak := 0.0                    # the fastest you fell
 var _t_total := 0.0
 var _look_h := 0.0
 var _look_p := 0.0
+var wings: Node3D                   # the wingsuit's membranes (shown flying it)
+var _pitch := 0.0                   # the wingsuit's pitch input, smoothed (-1 up .. 1 down)
+var _gap := 1e9                     # how near the ground or the hill ahead is (proximity)
+var best_glide := 0.0
+var _ws_dist := 0.0                 # how far you've flown it
 
 const SUIT := Color(0.95, 0.42, 0.08)
 const SUIT2 := Color(0.12, 0.2, 0.35)
@@ -160,6 +173,7 @@ func update(dt: float, cam: Camera3D, look: float, pitch: float, base_fov: float
 	match state:
 		SEAT: _seat_phys(dt)
 		FREEFALL: _freefall(dt, f, s)
+		WINGSUIT: _wingsuit(dt, f, s)
 		DEPLOY: _deploy(dt, f, s)
 		CANOPY: _canopy(dt, f, s)
 		TUMBLE: _tumble(dt)
@@ -172,8 +186,65 @@ func update(dt: float, cam: Camera3D, look: float, pitch: float, base_fov: float
 	_sound(dt)
 
 func pull() -> void:
-	if state == FREEFALL:
+	if state == FREEFALL or state == WINGSUIT:
+		if state == WINGSUIT: wings.visible = false
 		_start_deploy()
+
+## E: the wingsuit's wings out (or folded again).
+func toggle_wings() -> void:
+	if state == FREEFALL:
+		state = WINGSUIT
+		wings.visible = true
+		_pitch = 0.0
+		_ws_dist = 0.0
+		synth.play("thunk")
+		toast.emit("Wings out! W down for speed, S up (swoop, but watch the stall), A/D bank. E folds, Space pulls.")
+	elif state == WINGSUIT:
+		state = FREEFALL
+		wings.visible = false
+
+## The wingsuit: a glider whose glide angle you set with its pitch. Flying along direction d
+## at airspeed v, drag k·v² balances gravity's pull along the path at best glide; pitch down and
+## the speed builds, pitch up and it bleeds off into height. Its wings only turn the flight path
+## as fast as there's airspeed to do it, so slow and nose-up it stalls and drops.
+func _wingsuit(dt: float, f: float, s: float) -> void:
+	var air := Wind.at(pos.x, pos.z)
+	var rel := vel - air
+	var v := maxf(rel.length(), 0.1)
+	var dir := rel / v
+	_pitch = move_toward(_pitch, f, dt * 1.6)
+	var gamma := WS_GAMMA + (_pitch * 0.55 if _pitch > 0.0 else _pitch * 0.6)
+	var fwd := Vector3(sin(yaw), 0, cos(yaw))
+	var want := (fwd * cos(gamma) + Vector3.DOWN * sin(gamma)).normalized()
+	var auth := clampf(v / 30.0, 0.0, 1.4)
+	dir = dir.slerp(want, minf(1.0, auth * 1.6 * dt))
+	var k := G * sin(WS_GAMMA) / (WS_V * WS_V)
+	v += (-G * dir.y - k * v * v) * dt
+	v = maxf(v, 2.0)
+	rel = dir * v
+	# under 22 m/s the wings lose their bite: you sag (a stall)
+	if v < 22.0: rel.y -= G * (1.0 - v / 22.0) * dt * 1.4
+	vel = rel + air
+	yaw -= s * 1.1 * clampf(v / WS_V, 0.3, 1.4) * dt
+	_bank = lerpf(_bank, -s * 0.7, minf(1.0, dt * 3.0))
+	_ws_dist += Vector2(vel.x, vel.z).length() * dt
+	var vs := maxf(-vel.y, 0.5)
+	best_glide = maxf(best_glide, Vector2(vel.x, vel.z).length() / vs)
+	# proximity: the gap below, and to the hill ahead along where you're going
+	var gap := agl()
+	var hv := Vector3(vel.x, 0, vel.z)
+	if hv.length() > 1.0:
+		for tt in [0.6, 1.2, 2.0]:
+			var q: Vector3 = pos + vel * tt
+			var gq := q.y - _floor(q)
+			gap = minf(gap, maxf(gq, 0.0) + hv.length() * tt * 0.15)
+	_gap = gap
+	_move(dt)
+
+## How the flight's going, for the bottom line.
+func wingsuit_text() -> String:
+	var hs := Vector2(vel.x, vel.z).length()
+	return "%d km/h · glide %.1f:1 · %.1f km flown" % [int(hs * 3.6), hs / maxf(-vel.y, 0.5), _ws_dist / 1000.0]
 
 func toggle_view() -> void:
 	fpv = not fpv
@@ -343,6 +414,8 @@ func _move(dt: float) -> void:
 	pos = np
 
 func _touchdown(fl: float) -> void:
+	if state == WINGSUIT:
+		wings.visible = false
 	var vs := -vel.y
 	var hs := Vector2(vel.x, vel.z).length()
 	var water := _in_water(pos)
@@ -408,6 +481,7 @@ func _finish() -> void:
 		toast.emit(_land_msg + extra)
 	state = OFF
 	done = true
+	wings.visible = false
 	rig.visible = false
 	hud.visible = false
 	synth.active = false
@@ -429,6 +503,11 @@ func _pose(dt: float) -> void:
 				"thigh_l": Vector3(lerpf(0.3, 0.0, d), 0, lerpf(0.35, 0.05, d)), "thigh_r": Vector3(lerpf(0.3, 0.0, d), 0, -lerpf(0.35, 0.05, d)),
 				"shin_l": Vector3(lerpf(1.1, 0.1, d), 0, 0), "shin_r": Vector3(lerpf(1.1, 0.1, d), 0, 0)}
 			body_rot = Vector3(PI / 2 + d * 0.9 + sin(_t_total * 9.0) * 0.03, 0, _bank)
+		WINGSUIT:
+			want = {"arm_l": Vector3(0, 0, 1.35), "arm_r": Vector3(0, 0, -1.35), "fore_l": Vector3(0, 0, 0.05), "fore_r": Vector3(0, 0, -0.05),
+				"thigh_l": Vector3(0, 0, 0.22), "thigh_r": Vector3(0, 0, -0.22), "shin_l": Vector3(0.05, 0, 0), "shin_r": Vector3(0.05, 0, 0)}
+			var gm := atan2(-vel.y, maxf(Vector2(vel.x, vel.z).length(), 0.1))
+			body_rot = Vector3(PI / 2 + gm * 0.6 + sin(_t_total * 5.0) * 0.015, 0, _bank)
 		DEPLOY, CANOPY:
 			var up := 1.0 - (0.0 if state == CANOPY else 1.0 - _open)
 			want = {"arm_l": Vector3(0, 0, lerpf(1.45, 2.7, up)), "arm_r": Vector3(0, 0, -lerpf(1.45, 2.7, up)), "fore_l": Vector3(0, 0, 0), "fore_r": Vector3(0, 0, 0),
@@ -470,13 +549,14 @@ func _camera(dt: float, cam: Camera3D, base_fov: float) -> void:
 	_shake = maxf(0.0, _shake - dt * 1.4)
 	var buffet := 0.0
 	if state == FREEFALL or state == SEAT: buffet = clampf((sp - 25.0) / 60.0, 0.0, 1.0) * 0.25
+	if state == WINGSUIT: buffet = clampf((sp - 50.0) / 40.0, 0.0, 1.0) * 0.12 + clampf(1.0 - _gap / 30.0, 0.0, 1.0) * 0.12
 	var sh := _shake * _shake * 0.6 + buffet
 	var jitter := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * sh * 0.25
 	var target := pos + Vector3(0, 0.4, 0)
 	if state == CANOPY or state == DEPLOY: target = pos + Vector3(0, 2.2 * _open + 0.4, 0)
-	if fpv and state in [FREEFALL, SEAT, DEPLOY, CANOPY]:
-		var down := -1.05 if state == FREEFALL else -0.45
-		var eye := pos + (Vector3(sin(yaw), 0, cos(yaw)) * 1.15 + Vector3(0, 0.1, 0) if state == FREEFALL else Vector3(0, 1.0, 0.1))
+	if fpv and state in [FREEFALL, SEAT, DEPLOY, CANOPY, WINGSUIT]:
+		var down := -1.05 if state == FREEFALL else (-0.3 if state == WINGSUIT else -0.45)
+		var eye := pos + (Vector3(sin(yaw), 0, cos(yaw)) * 1.15 + Vector3(0, 0.1, 0) if state in [FREEFALL, WINGSUIT] else Vector3(0, 1.0, 0.1))
 		cam.global_transform = Transform3D(Basis.from_euler(Vector3(clampf(down + _look_p, -1.5, 1.2), yaw + PI + _look_h, -_bank * 0.6), EULER_ORDER_YXZ), eye + jitter * 0.3)
 		cam.near = 0.05
 	else:
@@ -492,9 +572,15 @@ func _camera(dt: float, cam: Camera3D, base_fov: float) -> void:
 			SEAT:
 				D = 9.0
 				el = 0.2
+			WINGSUIT:
+				D = 4.2
+				el = 0.12
 		el = clampf(el - _look_p, -0.6, 1.45)
 		var H := yaw + _look_h
 		var c := target - Vector3(sin(H) * cos(el), -sin(el), cos(H) * cos(el)) * D
+		if state == WINGSUIT and _look_h == 0.0 and _look_p == 0.0:
+			# behind you along your flight path, so the dive reads
+			c = target - vel.normalized() * D + Vector3(0, 0.9, 0)
 		var gy := City.ground_y(c.x, c.z) + 0.6
 		if c.y < gy: c.y = gy
 		cam.global_transform = Transform3D(Basis.looking_at(target - c + Vector3(0, 0.001, 0), Vector3.UP), c + jitter)
@@ -516,18 +602,23 @@ func _hud(dt: float) -> void:
 			warn = "Pull soon"
 			col_w = Color(1, 0.75, 0.2)
 	elif state == SEAT: warn = "EJECT · EJECT · EJECT"
+	elif state == WINGSUIT:
+		if a < 500.0: warn = "PULL!  (Space)"
+		elif _gap < 40.0:
+			warn = "PROXIMITY  %d m" % int(_gap)
+			col_w = Color(1, 0.75, 0.2)
 	elif state == CANOPY and a < 25.0 and a > 1.0: warn = "FLARE!  (hold S)"
 	_warn_l.text = warn
 	_warn_l.modulate = Color(col_w.r, col_w.g, col_w.b, 0.55 + 0.45 * absf(sin(_t_total * (9.0 if a < 600.0 else 4.0))))
 	_alt_l.modulate = Color(1, 0.35, 0.25) if (state == FREEFALL and a < 600.0) else Color(1, 1, 1)
-	_lines.set_meta("k", clampf((vel.length() - 20.0) / 40.0, 0.0, 1.0) if state in [FREEFALL, SEAT] else 0.0)
+	_lines.set_meta("k", clampf((vel.length() - 20.0) / 40.0, 0.0, 1.0) if state in [FREEFALL, SEAT, WINGSUIT] else 0.0)
 	_lines.set_meta("fade", _fade)
 	_fade = maxf(0.0, _fade - dt * 0.6)
 	_lines.queue_redraw()
 
 func _sound(dt: float) -> void:
 	var sp := vel.length()
-	synth.wind = clampf(sp / 60.0, 0.0, 1.4) * (1.0 if state in [FREEFALL, SEAT] else 0.35)
+	synth.wind = clampf(sp / 60.0, 0.0, 1.4) * (1.0 if state in [FREEFALL, SEAT, WINGSUIT] else 0.35)
 	if state == FREEFALL:
 		var a := agl()
 		_beep_t -= dt
@@ -622,7 +713,8 @@ func planet_move(D: Transform3D) -> void:
 func hint() -> String:
 	match state:
 		SEAT: return "Ejecting!"
-		FREEFALL: return "Freefall · Space: pull · W dive · S slow down · A/D turn · V view · mouse looks around"
+		FREEFALL: return "Freefall · Space: pull · E: wingsuit · W dive · S slow down · A/D turn · V view · mouse looks around"
+		WINGSUIT: return "Wingsuit · " + wingsuit_text() + " · W pitch down · S up · A/D bank · E fold · Space pull"
 		DEPLOY: return "Opening…"
 		CANOPY: return "Canopy · A/D steer (hold for a spiral) · S brakes and, just above the ground, flare · W front risers · V view"
 		TUMBLE: return "Tumbling…"
@@ -683,6 +775,17 @@ func _build() -> void:
 		var shin := _pivot(thigh, "shin_" + side, Vector3(0, -0.42, 0))
 		_box(shin, Vector3(0.13, 0.42, 0.14), Vector3(0, -0.21, 0), suit2)
 		_box(shin, Vector3(0.13, 0.1, 0.24), Vector3(0, -0.46, 0.04), black)
+	# the wingsuit's wings: between each arm and the body, and between the legs
+	wings = Node3D.new()
+	body.add_child(wings)
+	var wmat := _m(SUIT, 0.6)
+	var wmat2 := _m(SUIT2, 0.6)
+	for sx in [-1.0, 1.0]:
+		var w := _box(wings, Vector3(0.62, 0.72, 0.02), Vector3(0.52 * sx, 0.3, 0.0), wmat)
+		w.rotation.z = 0.0
+		_box(wings, Vector3(0.04, 0.74, 0.03), Vector3(0.84 * sx, 0.28, 0.0), wmat2)       # the wing's edge
+	_box(wings, Vector3(0.34, 0.78, 0.02), Vector3(0, -0.36, 0.0), wmat2)
+	wings.visible = false
 	canopy = _make_canopy()
 	# the pilot chute: a small dome up behind on its bridle
 	pilot = Node3D.new()

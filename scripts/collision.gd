@@ -15,6 +15,18 @@ var circles := PackedFloat32Array() # x,z,r,y0,y1 per circle
 var box_grid: Array = []
 var circ_grid: Array = []
 var car_grid: Array = []            # Vehicle objects per cell; checked as oriented rectangles
+## Inside a building (interiors.gd): the rooms are built high over the map, out of sight, and while
+## you're in one, any question asked up there is answered by that room alone: its boxes, and for
+## the cave the walkable tunnel (a path you must stay within, and round chambers).
+const ROOM_Y := 8800.0
+var room_on := false
+var room_boxes := PackedFloat32Array()  # x0,z0,x1,z1,y0,y1, every room's
+var room_i0 := 0
+var room_i1 := 0
+var room_floor := 0.0
+var room_path := PackedVector2Array()
+var room_w := 0.0
+var room_circles := PackedFloat32Array()  # x,z,r
 
 func _init() -> void:
 	box_grid.resize(gnx * gnz)
@@ -58,7 +70,56 @@ func add_circle(x: float, z: float, r: float, y0 := -2.0, y1 := 7.0) -> void:
 	circ_grid[_cj(z) * gnx + _ci(x)].append(id)
 
 ## Would a body of radius rad, standing at height y (1.8 tall), overlap anything?
+func add_room_box(x0: float, z0: float, x1: float, z1: float, y0: float, y1: float) -> void:
+	room_boxes.append_array(PackedFloat32Array([minf(x0, x1), minf(z0, z1), maxf(x0, x1), maxf(z0, z1), y0, y1]))
+
+func room_count() -> int: return room_boxes.size() / 6
+
+func set_room(r: Dictionary) -> void:
+	room_on = true
+	room_i0 = r.i0
+	room_i1 = r.i1
+	room_floor = r.floor
+	room_path = r.get("path", PackedVector2Array())
+	room_w = r.get("w", 0.0)
+	room_circles = r.get("circles", PackedFloat32Array())
+
+func clear_room() -> void:
+	room_on = false
+
+## Inside the walkable part of a tunnel (with rad to spare)?
+func _room_open(x: float, z: float, rad: float) -> bool:
+	var q := Vector2(x, z)
+	for k in range(0, room_circles.size(), 3):
+		if q.distance_to(Vector2(room_circles[k], room_circles[k + 1])) < room_circles[k + 2] - rad: return true
+	for k in room_path.size() - 1:
+		var a := room_path[k]
+		var b := room_path[k + 1]
+		var ab := b - a
+		var t := clampf((q - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
+		if q.distance_to(a + ab * t) < room_w - rad: return true
+	return false
+
+func _room_hits(x: float, z: float, y: float, rad: float) -> bool:
+	if room_path.size() > 1 and not _room_open(x, z, rad): return true
+	for id in range(room_i0, room_i1):
+		var o: int = id * 6
+		if x > room_boxes[o] - rad and x < room_boxes[o + 2] + rad and z > room_boxes[o + 1] - rad and z < room_boxes[o + 3] + rad \
+				and y < room_boxes[o + 5] - 0.25 and y + 1.8 > room_boxes[o + 4]:
+			return true
+	return false
+
+func _room_floor(x: float, z: float, y: float) -> float:
+	var g := room_floor
+	for id in range(room_i0, room_i1):
+		var o: int = id * 6
+		var t := room_boxes[o + 5]
+		if t > g and t <= y + 0.3 and x > room_boxes[o] - 0.3 and x < room_boxes[o + 2] + 0.3 and z > room_boxes[o + 1] - 0.3 and z < room_boxes[o + 3] + 0.3:
+			g = t
+	return g
+
 func hits(x: float, z: float, y: float, rad := 0.45, skip_car = null) -> bool:
+	if room_on and y > ROOM_Y: return _room_hits(x, z, y, rad)
 	if Planet.far: return Planet.solid(x, z, y, rad)    # out round the planet the map's boxes are somewhere else entirely
 	var cell := _cj(z) * gnx + _ci(x)
 	for id in box_grid[cell]:
@@ -85,6 +146,13 @@ func hits(x: float, z: float, y: float, rad := 0.45, skip_car = null) -> bool:
 
 ## Is the point (x, y, z) inside anything solid (a wall, a trunk, a car)? For bullets.
 func solid_at(x: float, y: float, z: float) -> bool:
+	if room_on and y > ROOM_Y:
+		if y < room_floor or (room_path.size() > 1 and not _room_open(x, z, 0.0)): return true
+		for id in range(room_i0, room_i1):
+			var o: int = id * 6
+			if x > room_boxes[o] and x < room_boxes[o + 2] and z > room_boxes[o + 1] and z < room_boxes[o + 3] and y > room_boxes[o + 4] and y < room_boxes[o + 5]:
+				return true
+		return false
 	if Planet.far: return Planet.solid(x, z, y, 0.0)
 	for id in box_grid[_cj(z) * gnx + _ci(x)]:
 		var o: int = id * 6
@@ -107,6 +175,7 @@ func solid_at(x: float, y: float, z: float) -> bool:
 
 ## Highest walkable surface under (x,z) that is not above y + 0.3: ground, curb, bench or car roof.
 func floor_y(x: float, z: float, y: float) -> float:
+	if room_on and y > ROOM_Y: return _room_floor(x, z, y)
 	var g := City.ground_y(x, z)
 	if Planet.far: return g
 	for id in box_grid[_cj(z) * gnx + _ci(x)]:

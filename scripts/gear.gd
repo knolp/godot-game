@@ -18,6 +18,12 @@ extends Node3D
 ## shakier while you get your breath back); after running your heart pounds for a while. Five
 ## rounds in the magazine; R reloads; the bolt takes a moment between shots.
 ##
+## The two guns from the gun shop in Fyrisstad (6 and 7): a semi-automatic .308 rifle with a
+## red-dot sight and a 20-round magazine, and a 9 mm pistol with 17. Right mouse brings the sights
+## up (no scope: 1.6× and 1.25×, so close work), left mouse fires, one shot per click as fast as
+## you can click; R reloads. Same real bullets, flown the same way (the pistol's slow, fat bullet
+## loses its speed far faster: past 100 m you're lobbing it).
+##
 ## The rangefinder: right mouse to look through it (7×), left mouse to lase: the distance to
 ## whatever's under the box, and the angle up or down.
 ## The wind meter: held up in front of you, its display gives the wind's speed and where it's
@@ -28,6 +34,13 @@ signal shot_fired(at: Vector3)                     # every shot is heard far off
 signal hit(result: Dictionary)                     # something was hit (main sorts out what)
 
 const MAG := 5
+## The guns: magazine, muzzle velocity, drag next to the 6.5's, time between shots, scatter aimed
+## and from the hip (rad), the sights' magnification, its cartridges.
+const GUNS := {
+	"rifle": {"mag": 5, "v0": 790.0, "drag": 1.0, "cycle": 1.1, "spread": 0.0001, "hip": 0.02, "zoom": 0.0, "ammo": "ammo", "kick": 1.0},
+	"carbine": {"mag": 20, "v0": 820.0, "drag": 1.05, "cycle": 0.11, "spread": 0.0006, "hip": 0.012, "zoom": 1.6, "ammo": "ammo308", "kick": 0.55},
+	"pistol": {"mag": 17, "v0": 360.0, "drag": 3.1, "cycle": 0.09, "spread": 0.0015, "hip": 0.018, "zoom": 1.25, "ammo": "ammo9", "kick": 0.7},
+}
 const ZOOM_MIN := 3.0
 const ZOOM_MAX := 12.0
 
@@ -61,6 +74,12 @@ var lased_angle := 0.0
 var lase_t := 0.0
 var last_shot := {}
 var rifle_n: Node3D
+var carbine_n: Node3D
+var pistol_n: Node3D
+var slide_n: Node3D               # the pistol's slide (back on each shot)
+var flash_n: OmniLight3D          # the muzzle flash's light
+var flash_t := 0.0
+var mags := {"rifle": 0, "carbine": 0, "pistol": 0}
 var bolt_n: Node3D
 var rf_n: Node3D
 var wm_n: Node3D
@@ -81,7 +100,15 @@ func setup(c: Camera3D, p: Player, collision: CityCollision, i: Inventory) -> vo
 	rifle_n = _rifle_model()
 	rf_n = _rangefinder_model()
 	wm_n = _windmeter_model()
-	for n in [rifle_n, rf_n, wm_n]:
+	carbine_n = _carbine_model()
+	pistol_n = _pistol_model()
+	flash_n = OmniLight3D.new()
+	flash_n.light_color = Color(1.0, 0.75, 0.4)
+	flash_n.omni_range = 9.0
+	flash_n.light_energy = 0.0
+	flash_n.shadow_enabled = false
+	cam.add_child(flash_n)
+	for n in [rifle_n, rf_n, wm_n, carbine_n, pistol_n]:
 		n.visible = false
 		cam.add_child(n)
 
@@ -178,43 +205,124 @@ func _windmeter_model() -> Node3D:
 	return r
 
 # ---------- holding ----------
+## The two new ones, pointing down -Z. The rifle: black, a pistol grip, a curved 20-round
+## magazine, a ventilated handguard, a red-dot sight on the rail (its dot lit).
+func _carbine_model() -> Node3D:
+	var r := Node3D.new()
+	var black := _m(Color(0.06, 0.06, 0.065), 0.55, 0.2)
+	var grey := _m(Color(0.2, 0.21, 0.22), 0.5, 0.5)
+	var tan := _m(Color(0.55, 0.48, 0.36), 0.7)
+	_b(r, Vector3(0.05, 0.1, 0.26), Vector3(0, -0.05, 0.26), tan)                              # stock
+	_b(r, Vector3(0.03, 0.03, 0.12), Vector3(0, -0.01, 0.12), black)                           # buffer tube
+	_b(r, Vector3(0.05, 0.075, 0.24), Vector3(0, -0.01, -0.04), black)                          # receiver
+	_b(r, Vector3(0.04, 0.1, 0.045), Vector3(0, -0.085, 0.04), tan, Vector3(-0.3, 0, 0))       # grip
+	_b(r, Vector3(0.032, 0.17, 0.06), Vector3(0, -0.12, -0.08), black, Vector3(0.25, 0, 0))    # the magazine, curved forward
+	_b(r, Vector3(0.055, 0.06, 0.32), Vector3(0, -0.005, -0.32), grey)                          # handguard
+	for k in 5: _b(r, Vector3(0.057, 0.012, 0.025), Vector3(0, 0.006, -0.22 - k * 0.05), black)
+	_b(r, Vector3(0.024, 0.012, 0.5), Vector3(0, 0.032, -0.18), black)                         # the rail
+	_c(r, 0.009, 0.008, 0.28, Vector3(0, 0.0, -0.6), black)                                    # barrel
+	_c(r, 0.013, 0.013, 0.05, Vector3(0, 0.0, -0.74), black)                                    # flash hider
+	# the red-dot: two rings on a mount (you look through it), the dot lit in the glass
+	for rz in [-0.045, -0.115]:
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.019
+		tm.outer_radius = 0.025
+		tm.rings = 20
+		tm.ring_segments = 6
+		ring.mesh = tm
+		ring.material_override = black
+		ring.rotation.x = PI / 2
+		ring.position = Vector3(0, 0.068, rz)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		r.add_child(ring)
+	_b(r, Vector3(0.03, 0.02, 0.07), Vector3(0, 0.043, -0.08), black)
+	var dot := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.0016; sm.height = 0.0032
+	dot.mesh = sm
+	var dm := StandardMaterial3D.new()
+	dm.albedo_color = Color(1.0, 0.1, 0.05)
+	dm.emission_enabled = true
+	dm.emission = Color(1.0, 0.1, 0.05)
+	dm.emission_energy_multiplier = 4.0
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dot.material_override = dm
+	dot.position = Vector3(0, 0.068, -0.115)
+	r.add_child(dot)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.5, 0.7, 0.6, 0.18)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_c(r, 0.019, 0.019, 0.002, Vector3(0, 0.068, -0.116), glass)
+	return r
+
+## The pistol: a polymer frame and grip, the steel slide (it comes back on each shot), three-dot
+## sights.
+func _pistol_model() -> Node3D:
+	var r := Node3D.new()
+	var black := _m(Color(0.07, 0.07, 0.075), 0.6)
+	var steel := _m(Color(0.16, 0.16, 0.17), 0.35, 0.8)
+	var white := _m(Color(0.95, 0.95, 0.9), 0.4)
+	_b(r, Vector3(0.03, 0.12, 0.055), Vector3(0, -0.07, 0.03), black, Vector3(-0.28, 0, 0))     # grip
+	_b(r, Vector3(0.03, 0.03, 0.17), Vector3(0, -0.012, -0.04), black)                           # frame
+	_b(r, Vector3(0.006, 0.03, 0.05), Vector3(0, -0.035, -0.02), black)                          # trigger guard
+	slide_n = Node3D.new()
+	r.add_child(slide_n)
+	_b(slide_n, Vector3(0.028, 0.032, 0.185), Vector3(0, 0.018, -0.045), steel)
+	_b(slide_n, Vector3(0.006, 0.008, 0.006), Vector3(0, 0.038, -0.13), steel)                  # front sight
+	_b(slide_n, Vector3(0.002, 0.003, 0.002), Vector3(0, 0.039, -0.1335), white)
+	_b(slide_n, Vector3(0.022, 0.008, 0.006), Vector3(0, 0.038, 0.04), steel)                   # rear sight
+	for sx in [-0.007, 0.007]: _b(slide_n, Vector3(0.002, 0.003, 0.002), Vector3(sx, 0.039, 0.0365), white)
+	return r
+
 func set_mode(m: String) -> void:
 	if m == mode: return
+	if GUNS.has(mode): mags[mode] = mag
 	mode = m
 	aiming = false
 	rifle_n.visible = m == "rifle"
+	carbine_n.visible = m == "carbine"
+	pistol_n.visible = m == "pistol"
 	rf_n.visible = m == "rangefinder"
 	wm_n.visible = m == "windmeter"
-	if m == "rifle" and mag == 0: _load(true)
+	if GUNS.has(m):
+		mag = mags[m]
+		if mag == 0: _load(true)
+
+func is_gun() -> bool: return GUNS.has(mode)
 
 func busy() -> bool: return mode != ""
 
 func _load(quiet := false) -> void:
-	var want := MAG - mag
-	var n := mini(want, inv.count("ammo"))
+	var g: Dictionary = GUNS.get(mode, GUNS.rifle)
+	var want: int = g.mag - mag
+	var n := mini(want, inv.count(g.ammo))
 	if n <= 0:
-		if not quiet: toast.emit("No cartridges left. The shop in Ekeby has them." if inv.count("ammo") == 0 else "The magazine's full.")
+		if not quiet: toast.emit("No rounds left. Jakt & Fiske in Ekeby has them." if inv.count(g.ammo) == 0 else "The magazine's full.")
 		return
-	inv.take("ammo", n)
+	inv.take(g.ammo, n)
 	mag += n
 	if not quiet:
-		reload_t = 0.5 + 0.4 * n
+		reload_t = 0.5 + 0.4 * n if mode == "rifle" else 1.6
 		synth.play("clunk")
 
 # ---------- input ----------
 func press(button: int, down: bool) -> void:
 	if mode == "": return
 	if button == MOUSE_BUTTON_RIGHT:
-		if mode in ["rifle", "rangefinder"]: aiming = down
+		if mode in ["rifle", "rangefinder", "carbine", "pistol"]: aiming = down
 		return
 	if button == MOUSE_BUTTON_LEFT and down:
-		if mode == "rifle": _fire()
+		if is_gun(): _fire()
 		elif mode == "rangefinder": _lase()
 	if mode == "rifle" and aiming and down:
 		if button == MOUSE_BUTTON_WHEEL_UP: zoom = minf(ZOOM_MAX, zoom + 1.0)
 		elif button == MOUSE_BUTTON_WHEEL_DOWN: zoom = maxf(ZOOM_MIN, zoom - 1.0)
 
 func key(code: int) -> bool:
+	if mode in ["carbine", "pistol"] and code == KEY_R:
+		_load()
+		return true
 	if mode != "rifle": return false
 	match code:
 		KEY_UP:
@@ -248,21 +356,26 @@ func _fire() -> void:
 		synth.play("click")
 		toast.emit("Click. Empty: R to reload.")
 		return
+	var g: Dictionary = GUNS[mode]
 	mag -= 1
-	cycle = 1.1
-	recoil = 1.0
+	cycle = g.cycle
+	recoil = g.kick
 	var B := cam.global_basis
 	var fwd := -B.z
 	# the bore: below the scope by its height, angled up by the zero, the dialled elevation and
 	# windage; plus the rifle's own scatter (about 0.1 mil) and, from the hip, a lot more
-	var up_mil := Ballistics.zero_angle() + elev * 0.0001
-	var right_mil := wind_c * 0.0001
-	var spread := 0.0001 if aim > 0.9 else 0.02
+	var rifle := mode == "rifle"
+	var up_mil := Ballistics.zero_angle() + elev * 0.0001 if rifle else 0.0
+	var right_mil := wind_c * 0.0001 if rifle else 0.0
+	var spread: float = g.spread if aim > 0.9 else g.hip
 	var d := fwd.rotated(B.x, up_mil + randfn(0.0, spread)).rotated(B.y, -right_mil + randfn(0.0, spread))
 	var p := cam.global_position - B.y * Ballistics.SIGHT_H
-	bullets.append({"p": p, "v": d.normalized() * Ballistics.V0, "t": 0.0, "from": p, "aim_fwd": fwd})
-	last_shot = {"from": p, "elev": elev, "wind": wind_c, "zoom": zoom}
-	synth.play("shot")
+	bullets.append({"p": p, "v": d.normalized() * float(g.v0), "t": 0.0, "from": p, "aim_fwd": fwd, "drag": g.drag})
+	last_shot = {"from": p, "elev": elev, "wind": wind_c, "zoom": zoom, "gun": mode}
+	synth.play({"rifle": "shot", "carbine": "crack", "pistol": "pop"}[mode])
+	if not rifle:
+		flash_t = 0.05
+		flash_n.position = Vector3(0.1, -0.1, -0.8) if mode == "carbine" else Vector3(0.14, -0.1, -0.45)
 	shot_fired.emit(p)
 
 func _fly_bullets(dt: float) -> void:
@@ -275,7 +388,7 @@ func _fly_bullets(dt: float) -> void:
 			left -= h
 			var p0: Vector3 = b.p
 			var w := Wind.at(p0.x, p0.z)
-			var s := Ballistics.step(p0, b.v, w, h, g)
+			var s := Ballistics.step(p0, b.v, w, h, g, float(b.get("drag", 1.0)))
 			var p1: Vector3 = s[0]
 			b.v = s[1]
 			b.t += h
@@ -330,6 +443,7 @@ func _impact(at: Vector3, kind: String) -> void:
 	puff.material_override = m
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	puff.top_level = true
+	puff.layers |= Interiors.ME
 	add_child(puff)
 	puff.global_position = at
 	puff.scale = Vector3.ONE * 0.2
@@ -375,7 +489,7 @@ func update(dt: float, moving: float) -> void:
 	else:
 		breath = minf(1.0, breath + dt * 0.25)
 		recover = maxf(0.0, recover - dt)
-	var want_aim := 1.0 if aiming and mode in ["rifle", "rangefinder"] else 0.0
+	var want_aim := 1.0 if aiming and mode in ["rifle", "rangefinder", "carbine", "pistol"] else 0.0
 	aim = move_toward(aim, want_aim, dt * 5.0)
 	# the wobble: slow breathing sway plus the pulse, halved crouching, near still holding breath
 	var A := 0.0035 * (1.0 - 0.05 * (hunter_level - 1))
@@ -391,6 +505,11 @@ func update(dt: float, moving: float) -> void:
 	# the view: the scope's magnification or the rangefinder's 7x
 	# (the rangefinder's 7x field is a little over 6°: like a 5.5x rifle scope's)
 	player.zoom = lerpf(1.0, zoom if mode == "rifle" else 3.6, aim) if mode in ["rifle", "rangefinder"] else 1.0
+	if mode in ["carbine", "pistol"]:
+		sway *= 0.6
+		player.zoom = lerpf(1.0, GUNS[mode].zoom, aim)
+	flash_t = maxf(0.0, flash_t - dt)
+	flash_n.light_energy = 6.0 if flash_t > 0.0 else 0.0
 	# the held thing's place in the view
 	var kick := recoil * recoil
 	if mode == "rifle":
@@ -402,6 +521,12 @@ func update(dt: float, moving: float) -> void:
 		bolt_n.rotation.z = open * 1.1
 		bolt_n.position.z = -0.1 + open * 0.07
 		if cycle > 0.0 and cycle - dt <= 0.55 and cycle > 0.55: synth.play("clunk")
+	elif mode == "carbine":
+		# from the hip at the right, or the red dot up to your eye (the dot's on the camera's axis)
+		carbine_n.transform = Transform3D(Basis.from_euler(Vector3(kick * 0.12, 0, 0)), Vector3(0.17, -0.19, -0.3).lerp(Vector3(0, -0.068, -0.14), aim) + Vector3(0, 0, kick * 0.05))
+	elif mode == "pistol":
+		pistol_n.transform = Transform3D(Basis.from_euler(Vector3(kick * 0.45, 0, 0)), Vector3(0.16, -0.17, -0.34).lerp(Vector3(0, -0.04, -0.55), aim) + Vector3(0, kick * 0.02, kick * 0.03))
+		slide_n.position.z = 0.03 * clampf(cycle / 0.09, 0.0, 1.0)
 	elif mode == "rangefinder":
 		rf_n.transform = Transform3D(Basis.IDENTITY, Vector3(0.12, -0.14, -0.3).lerp(Vector3(0, 0, 0.05), aim))
 		rf_n.visible = aim < 0.95

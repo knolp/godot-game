@@ -40,6 +40,9 @@ The city is generated at startup from a fixed seed, so it is the same every run.
 | Esc | Pause menu (map, settings, controls, quit) |
 | I | Backpack |
 | 1 2 3 4 5 | Take out / put away the rod, rifle, rangefinder, wind meter, rävjakt receiver |
+| 6 7 | Take out / put away the semi-auto rifle, the pistol |
+| E (or F) at a door | Go in (and out again) |
+| E in freefall | Wingsuit: spread its wings (E again folds them) |
 | C | Crouch |
 | F (on foot) | Use what's in front of you: the shop counter, the noticeboard, a carcass, a hunting tower's ladder, the cabin's sign or bed, a transmitter |
 
@@ -497,6 +500,54 @@ you are the faster it sinks (from 8 km to the ground in about 20 s), easing off 
   under a smoke column and a scorched patch left behind. The boom reaches you at the speed of sound
   and shakes the camera if you're close. Flying it in yourself, the camera stands off and circles
   the wreck for a few seconds before it's towed back. Gentle crashes are still just towed back.
+
+## The wingsuit
+
+**E in freefall** spreads the wingsuit's wings (between your arms and body, and between your legs),
+and you fly instead of falling (skydiver.gd). It glides about 2.6 to 1 at 160 km/h, sinking around
+60 km/h. W pitches down for speed (230 km/h and more), S pitches up and trades the speed for height,
+a swoop; hold S too long and it stalls and you drop. A/D bank and turn. Near the ground or a
+mountainside a PROXIMITY readout counts down the gap; under 500 m it tells you to pull. E folds the
+wings back into freefall, Space pulls straight from flight. Jump out of anything high up (F in
+flight), or walk off a Norwegian mountain, and press E.
+
+## Two more guns
+
+Jakt & Fiske in Ekeby now sells (with the hunting licence) a **semi-automatic .308 rifle** with a
+red-dot sight and a 20-round magazine (key 6, 14 900 kr), and a **9 mm pistol** with 17 rounds
+(key 7, 8 900 kr), each with a box of rounds. Right mouse puts the sights up: you look through the
+red dot's two rings (1.6×) or along the pistol's three-dot sights (1.25×). Left mouse fires one shot
+per click, as fast as you can click, with a muzzle flash; R reloads. Their bullets are flown for real
+like the hunting rifle's (gear.gd, ballistics.gd), the pistol's fat, slow 9 mm losing its speed far
+faster. `--gearwing [shots] [wing]` fires both and flies the wingsuit.
+
+## Going inside
+
+**E (or F) at a door opens it and you go in** (interiors.gd). Some of Midtown's doors between the
+shopfronts now open, onto two walk-up flats (a living room with its bookcase, telly and sofa, a
+kitchen, a bedroom, a bathroom; a note on the fridge) and, behind the red doors with BAR in neon over
+them, The Ninth Circle, a dive bar: a long bar and its stools, backlit bottles, booths, a pool table
+under its lamp, a jukebox, a chalkboard, the radio on and a bartender who won't run you a tab.
+In Fyrisstad some houses and blocks of flats open onto a Swedish villa (a kakelugn tiled stove,
+rag rugs, a Dala horse on the sill, kanelbullar by the Moccamaster, the stairs up gated off) or a
+flat; in Åbo every flat that opens has **its own sauna**: F at the stove throws water on the stones,
+löyly, in a cloud of steam. Read things with F (notes, the chalkboard).
+
+Nothing loads or unloads when you go in or come out, so it's instant both ways. The rooms are built
+once at start, high over the map and out of sight; while you're inside, the camera draws only the
+room you're in (cheap), and the collision answers from that room alone. The world outside carries on.
+`--roomtest [kinds] [shots]` goes through every kind of door.
+
+### Svartholet
+
+On a hillside above the road northwest of Midtown, on the way into Norway, there's the mouth of an
+old mine in a pile of rock: a timber frame, a rusted gate hanging open, an INGEN ADGANG sign, and a
+red star painted on the rock. Inside, your head torch comes on. Past the old pit props the tunnel
+winds on into the mountain, past red marks on the walls, bones, and a note from someone who turned
+back. At the end is a round chamber: a pentagram glowing red in the floor ringed by thirteen black
+candles, an altar with a goat's skull, a chalice and a knife, an inverted cross, and robed figures
+standing round the circle. They don't move while you're looking at them. The ledger on the altar can
+be read. It's the start of something.
 
 ## Third person and web-swinging
 

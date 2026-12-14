@@ -42,14 +42,14 @@ static func drag(v: float, y: float) -> float:
 	return 0.5 * rho * v * v * cd(v / SOUND) * 1.117e-3 / BC * 0.9
 
 ## Advance one bullet state [pos, vel] by dt (in DT steps), in wind (m/s, a vector), gravity g.
-static func step(pos: Vector3, vel: Vector3, wind: Vector3, dt: float, g := G) -> Array:
+static func step(pos: Vector3, vel: Vector3, wind: Vector3, dt: float, g := G, drag_k := 1.0) -> Array:
 	var t := 0.0
 	while t < dt - 1e-7:
 		var h := minf(DT, dt - t)
 		var rel := vel - wind
 		var v := rel.length()
 		var a := Vector3(0, -g, 0)
-		if v > 0.01: a -= rel / v * drag(v, pos.y)
+		if v > 0.01: a -= rel / v * drag(v, pos.y) * drag_k
 		vel += a * h
 		pos += vel * h
 		t += h
