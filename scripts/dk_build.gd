@@ -1750,17 +1750,23 @@ func _street_dress() -> void:
 				Props.seat(Vector3(tq.x + d.x * 0.8, y, tq.y + d.y * 0.8), atan2(-d.x, -d.y), 2)
 				Props.seat(Vector3(tq.x - d.x * 0.8, y, tq.y - d.y * 0.8), atan2(d.x, d.y), 2)
 			acc += ln
-	A._end()
-	_vis_chunk(A.cur, 900.0)
 	# Nyhavn's sunny side: strings of lights from post to post along the café quay
 	var nx := -2256.0
 	while nx < -2170.0:
 		var a3 := Vector3(nx, y + 3.6, 2541.5)
 		var b3 := Vector3(nx + 12.0, y + 3.6, 2541.5)
-		Props.string_lights(A.P, A.WIN, a3, b3, 0.5, int(nx))
+		var prev3 := a3
+		for k in 16:
+			var t := float(k) / 15.0
+			var q3 := a3.lerp(b3, t) - Vector3(0, 0.6 * 4.0 * t * (1.0 - t), 0)
+			if k > 0: Props.bar(A.P, prev3, q3, 0.008, _c(0x1a1a1a))
+			prev3 = q3
+			A.WIN.box(q3.x - 0.09, q3.y - 0.2, q3.z - 0.09, q3.x + 0.09, q3.y - 0.02, q3.z + 0.09, Color(_c(0xffd890), 1.0))
 		Props.bar(A.P, Vector3(nx, y, 2541.5), a3, 0.05, _c(0x2a2a2c))
 		col.add_circle(nx, 2541.5, 0.1, y, y + 3.6)
 		nx += 12.0
+	A._end()
+	_vis_chunk(A.cur, 900.0)
 	print("  copenhagen: %d street lamps" % nl)
 
 # ======================================================================= night, motion

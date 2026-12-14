@@ -1257,7 +1257,7 @@ func _dev_args() -> void:
 			["oresund", Vector3(-1625, 34, 2540), Vector3(-1560, 12, 2640)],
 			["nyhavn", Vector3(-2166, 6.5, 2556), Vector3(-2250, 5.0, 2561)],
 			["cph_air", Vector3(-1960, 140, 2380), Vector3(-2300, 0, 2640)],
-			["stroget", Vector3(-2318, 3.6, 2588), Vector3(-2372, 4.5, 2642)],
+			["stroget", Vector3(-2300, 3.6, 2575), Vector3(-2366, 4.5, 2600)],
 			["fyn_cycle", Vector3(-4875, 0, 3232), Vector3(-4965, 0, 3335)],
 			["skagen", Vector3(-5500, 35, 300), Vector3(-5660, 0, 500)],
 			["storebaelt", Vector3(-3880, 45, 2790), Vector3(-3910, 12, 2925)],
@@ -4086,7 +4086,7 @@ func _world_map_image() -> Image:
 	# keyed on the contents of the scripts that shape the land, so a copy drawn before shipping
 	# (maps/worldmap_<key>.mapcache) is used as long as none of them has changed
 	var key := ""
-	for f in ["city", "north", "archipelago", "norway", "south", "denmark", "dk_build", "world", "map_art", "railway"]:
+	for f in ["city", "north", "archipelago", "norway", "south", "denmark", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
 	for f in ["data/denmark.json", "data/denmark.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:

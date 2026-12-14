@@ -196,7 +196,7 @@ class Plan:
             if m < 3: continue
             # a block too thin for a courtyard: one building across it
             thick = 2 * g.area / max(g.length, 1)
-            Dk = D if thick > D * 0.9 else max(6.0, thick * 1.6)
+            Dk = D if thick > D * 0.9 else max(6.0, thick * 1.2)
             for i in range(m):
                 a = np.array(pts[i]); b = np.array(pts[(i + 1) % m])
                 pa = np.array(pts[(i - 1) % m])
@@ -219,14 +219,18 @@ class Plan:
                     widths.append(w); rest -= w
                 s = s0
                 for w in widths:
-                    c = a + u * (s + w / 2) + nin * (Dk / 2)
-                    rect = Polygon([tuple(a + u * s), tuple(a + u * (s + w)), tuple(a + u * (s + w) + nin * Dk), tuple(a + u * s + nin * Dk)])
-                    inside = rect.intersection(g).area / max(rect.area, 1)
                     s += w
-                    if inside < 0.7: continue
-                    hsh = self.r.random()
-                    self.bld(kind, c, u, w, Dk, floors_fn(hsh), wall_fn(hsh), roof_fn(hsh), flags_fn(hsh))
-                    n += 1
+                    # the building must lie inside the block (a street that bends away leaves a
+                    # sliver): try it full depth, then shallower
+                    for dd in (Dk, Dk * 0.7):
+                        s_ = s - w
+                        c = a + u * (s_ + w / 2) + nin * (dd / 2)
+                        rect = Polygon([tuple(a + u * s_), tuple(a + u * (s_ + w)), tuple(a + u * (s_ + w) + nin * dd), tuple(a + u * s_ + nin * dd)])
+                        if rect.intersection(g).area / max(rect.area, 1) < 0.9: continue
+                        hsh = self.r.random()
+                        self.bld(kind, c, u, w, dd, floors_fn(hsh), wall_fn(hsh), roof_fn(hsh), flags_fn(hsh))
+                        n += 1
+                        break
         return n
 
     # ---------------------------------------------------------- land from the height field
@@ -387,7 +391,7 @@ def copenhagen(P):
     names_ew = ['Gothersgade', 'Kronprinsensgade', 'Vimmelskaftet', 'Højbro']
     for j in range(len(zs)):
         st(names_ew[j], 'street', 2.8 if j else 3.4, [jit[(i, j)] for i in range(len(xs))])
-    st('Strøget', 'walk', 3.4, [(-2378, 2646), (-2352, 2616), (-2326, 2592), (-2300, 2576), (-2280, 2566)])
+    st('Strøget', 'walk', 3.4, [(-2380, 2648), (-2370, 2622), (-2360, 2598), (-2338, 2585), (-2310, 2577), (-2282, 2567)])
     st('Rådhusstræde', 'street', 2.8, [(-2420, 2640), (-2360, 2640)])
     # Slotsholmen: round the palace
     st('Knippelsbrogade', 'street', 3.2, [(-2362, 2700), (-2262, 2700), (-2200, 2700), (-2160, 2700), (-2112, 2700),
@@ -439,7 +443,7 @@ def copenhagen(P):
         'CopenHill': ('site', box(-2010, 2490, -1920, 2560)),
         'Siloen': ('site', box(-2090, 2340, -2060, 2372)),
         'Vor Frelsers Kirke': ('site', Point(-2004, 2728).buffer(14, 8)),
-        'Rundetårn': ('site', Point(-2335, 2590).buffer(9, 8)),
+        'Rundetårn': ('site', Point(-2318, 2543).buffer(9, 8)),
         'Ørstedsparken': ('park', box(-2452, 2390, -2426, 2688)),
         'Søerne Vest': ('park', box(-2510, 2390, -2488, 2670)),
         'Amager Strand': ('beach', box(-1930, 2595, -1870, 2958)),
@@ -473,7 +477,7 @@ def copenhagen(P):
         'outer': ((5, 6), 12.0, (11, 18), CPH_WALLS, [ROOF_TILE, ROOF_SLATE, ROOF_DARK], F_MANSARD),
         'osterbro': ((5, 6), 12.0, (12, 18), CPH_WALLS, [ROOF_TILE, ROOF_SLATE], F_MANSARD),
         'frederiksstaden': ((4, 5), 12.0, (14, 22), [0xe8d8b8, 0xf0ece4, 0xd8c090, 0xe6cfa0, 0xb84a3a], [ROOF_SLATE, ROOF_TILE, ROOF_COPPER], 0),
-        'indreby': ((4, 5), 11.0, (8, 14), CPH_WALLS, [ROOF_TILE, ROOF_TILE, ROOF_SLATE, ROOF_DARK], F_SHOP),
+        'indreby': ((4, 5), 9.0, (6, 11), CPH_WALLS, [ROOF_TILE, ROOF_TILE, ROOF_SLATE, ROOF_DARK], F_SHOP),
         'kalvebod': ((5, 7), 13.0, (14, 24), CPH_WALLS + [0xd0d4cc, 0xb8bcc0], [ROOF_SLATE, ROOF_TILE], F_MANSARD),
         'christianshavn': ((3, 4), 10.0, (8, 13), NYHAVN_WALLS + CPH_WALLS, [ROOF_TILE, ROOF_TILE, ROOF_DARK], 0),
         'holmen': ((2, 3), 12.0, (16, 30), [0xe8c860, 0xd8a040, 0xf0e0b0, 0xb04030], [ROOF_TILE, ROOF_SLATE], 0),
@@ -490,12 +494,26 @@ def copenhagen(P):
         fl, D, wr, walls, roofs, flg = SPEC[dname]
         kind = 'modern' if dname in ('orestad', 'nordhavn') else ('naval' if dname == 'holmen' else 'block')
         shop_rows = dname in ('indreby', 'kalvebod', 'outer', 'osterbro', 'amager')
-        nb += P.facades(g, D, wr,
+        made = P.facades(g, D, wr,
                         lambda hs, fl=fl: fl[0] + int(hs * 97) % (fl[1] - fl[0] + 1),
                         lambda hs, walls=walls: walls[int(hs * 1013) % len(walls)],
                         lambda hs, roofs=roofs: roofs[int(hs * 389) % len(roofs)],
                         lambda hs, flg=flg, shop_rows=shop_rows: flg | (F_SHOP if shop_rows and int(hs * 71) % 3 != 0 else 0) | (F_CORNER if int(hs * 977) % 23 == 0 and flg & F_MANSARD else 0),
                         kind)
+        nb += made
+        if made < 2 and 120 < g.area < 1200 and kind == 'block' and g.area / max(g.minimum_rotated_rectangle.area, 1) > 0.88:
+            # a small, nearly square block: one building filling it
+            mr = g.minimum_rotated_rectangle.buffer(-1.0, join_style=2)
+            cs = list(mr.exterior.coords)[:4]
+            e0 = np.array(cs[1]) - np.array(cs[0]); e1 = np.array(cs[2]) - np.array(cs[1])
+            L0, L1 = np.linalg.norm(e0), np.linalg.norm(e1)
+            u = e0 / L0 if L0 >= L1 else e1 / L1
+            cc = mr.centroid
+            hs = P.r.random()
+            P.bld(kind, (cc.x, cc.y), (float(u[0]), float(u[1])), max(L0, L1) - 1.0, min(L0, L1) - 1.0, fl[0] + int(hs * 97) % (fl[1] - fl[0] + 1),
+                  walls[int(hs * 1013) % len(walls)], roofs[int(hs * 389) % len(roofs)], flg)
+            nb += 1
+            continue
         court = g.buffer(-D - 1.0)
         if not court.is_empty and court.area > 120:
             P.park('court', '', court)
@@ -550,7 +568,7 @@ def copenhagen(P):
     # landmarks (built in the game from these)
     for k, x, z, yaw in [('cityhall', -2389, 2713, 0.0), ('tivoli', -2463, 2750, 0.0), ('christiansborg', -2310, 2645, 0.0),
                          ('borsen', -2290, 2700, 0.0), ('marmorkirken', -2262, 2500, 0.0), ('amalienborg', -2200, 2500, 0.0),
-                         ('rundetaarn', -2335, 2590, 0.0), ('vorfrelser', -2004, 2728, 0.0), ('kastellet', -2225, 2385, 0.0),
+                         ('rundetaarn', -2318, 2543, 0.0), ('vorfrelser', -2004, 2728, 0.0), ('kastellet', -2225, 2385, 0.0),
                          ('opera', -2085, 2504, 0.0), ('copenhill', -1965, 2525, 0.0), ('silo', -2075, 2356, 0.0),
                          ('rosenborg', -2378, 2496, 0.0), ('harbourbath', -2118, 2830, 0.0)]:
         P.feat(k, x, z, yaw)
@@ -560,7 +578,7 @@ def copenhagen(P):
         P.feat('turbine', -1800 + 30 * math.sin(t * math.pi), 2170 + t * 400, 0.0, sea=True)
     P.feat('trekroner', -2010, 2400, 0.0)
     # names
-    for nm, x, z, r in [('Nyhavn', -2210, 2560, 50), ('Strøget', -2330, 2600, 35), ('Kongens Nytorv', -2287, 2561, 28),
+    for nm, x, z, r in [('Nyhavn', -2210, 2560, 50), ('Strøget', -2345, 2592, 35), ('Kongens Nytorv', -2287, 2561, 28),
                         ('Rådhuspladsen', -2393, 2667, 30), ('Tivoli', -2463, 2750, 50), ('Christiansborg', -2310, 2645, 45),
                         ('Amalienborg', -2200, 2500, 40), ('Frederiks Kirke', -2262, 2500, 25), ('Kastellet', -2225, 2385, 80),
                         ('Operaen', -2085, 2504, 35), ('CopenHill', -1965, 2525, 55), ('Christianshavn', -2050, 2670, 80),
@@ -568,7 +586,7 @@ def copenhagen(P):
                         ('Nørrebro', -2600, 2470, 120), ('Frederiksberg', -2640, 2610, 110), ('Østerbro', -2360, 2350, 110),
                         ('Nordhavn', -2095, 2350, 70), ('Amager', -1990, 2800, 120), ('Ørestad', -2010, 2900, 70),
                         ('Islands Brygge', -2090, 2860, 60), ('Amager Strand', -1900, 2780, 50), ('Holmen', -2060, 2530, 60),
-                        ('Vor Frelsers Kirke', -2004, 2728, 22), ('Rundetårn', -2335, 2590, 15), ('Rosenborg', -2378, 2496, 25),
+                        ('Vor Frelsers Kirke', -2004, 2728, 22), ('Rundetårn', -2318, 2543, 15), ('Rosenborg', -2378, 2496, 25),
                         ('Kalvebod Brygge', -2200, 2800, 70), ('Sydhavnen', -2200, 2920, 60)]:
         P.label(nm, x, z, r, 'København')
     P.label('Peberholm', -1745, 2642, 70, 'Øresund')
