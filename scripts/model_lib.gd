@@ -50,6 +50,28 @@ static func tagged(path: String, tags: Dictionary) -> ArrayMesh:
 	_cache[key] = mesh
 	return mesh
 
+## A model of our own (assets/models/, made in Blender: tools/models/): its parts' colours taken
+## as they are, times the per-vertex shade it was painted with, baked into one mesh for asset_mat.
+static func asset(path: String) -> ArrayMesh:
+	var key := "asset:" + path
+	if _cache.has(key): return _cache[key]
+	var mesh: ArrayMesh = null
+	if headless() and ResourceLoader.exists(path): mesh = _stand_in()
+	elif ResourceLoader.exists(path):
+		var ps: PackedScene = load(path)
+		if ps: mesh = _bake(ps.instantiate(), 1.0, {}, true)
+	_cache[key] = mesh
+	return mesh
+
+static var _asset_mat: StandardMaterial3D
+static func asset_mat() -> StandardMaterial3D:
+	if _asset_mat == null:
+		_asset_mat = StandardMaterial3D.new()
+		_asset_mat.vertex_color_use_as_albedo = true
+		_asset_mat.vertex_color_is_srgb = true
+		_asset_mat.roughness = 0.9
+	return _asset_mat
+
 static func headless() -> bool:
 	return DisplayServer.get_name() == "headless"
 
@@ -70,7 +92,7 @@ static func box(path: String) -> AABB:
 	if not _size.has(path): flat(path)
 	return _size.get(path, AABB(Vector3.ZERO, Vector3.ONE))
 
-static func _bake(root: Node, k := 1.0, tags := {}) -> ArrayMesh:
+static func _bake(root: Node, k := 1.0, tags := {}, raw := false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var any := false
@@ -89,18 +111,20 @@ static func _bake(root: Node, k := 1.0, tags := {}) -> ArrayMesh:
 				if mat is StandardMaterial3D: c = (mat as StandardMaterial3D).albedo_color
 				# a little brighter and more saturated to sit with the game's own colours
 				var g := (c.r + c.g + c.b) / 3.0
-				if tags.is_empty(): c = Color(g + (c.r - g) * 1.6, g + (c.g - g) * 1.6, g + (c.b - g) * 1.6) * 1.18
+				if raw: pass
+				elif tags.is_empty(): c = Color(g + (c.r - g) * 1.6, g + (c.g - g) * 1.6, g + (c.b - g) * 1.6) * 1.18
 				else: c = c * 1.05
 				if not tags.is_empty(): c.a = tags.get(mat.resource_name if mat else "", 0.0)
 				var arr := m.surface_get_arrays(s)
 				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 				var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
 				var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+				var vc: PackedColorArray = arr[Mesh.ARRAY_COLOR] if raw and arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
 				var nb := xf.basis.inverse().transposed()
 				var count := idx.size() if idx.size() > 0 else v.size()
 				for j in count:
 					var i: int = idx[j] if idx.size() > 0 else j
-					st.set_color(c)
+					st.set_color(c if vc.size() <= i else Color(c.r * vc[i].r, c.g * vc[i].g, c.b * vc[i].b, c.a))
 					if n.size() > i: st.set_normal((nb * n[i]).normalized())
 					st.add_vertex(xf * v[i])
 					any = true

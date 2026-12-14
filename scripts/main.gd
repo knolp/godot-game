@@ -2065,6 +2065,22 @@ func _dev_args() -> void:
 				if args.has("--fly") and not args.has("--gripentest") and gt > 14.0: break
 			print("gripentest: rotate at %.1f s, airborne at %.1f s after %.0f m, after %.0f s: %.0f km/h, %.0f m up, %.1f G, gear %s, burner %s" % [g_rot, g_off, g_roll, gt, gripen.speed_kmh(), gripen.altitude(), gripen.gload, "down" if gripen.gear else "up", gripen.burner])
 			gripen.bot = {}
+	if args.has("--assetview"):
+		# every model in assets/models/iceland in a row on a Danish field, for a look at them
+		var av_x := -3112.0
+		var av_names := ["turf_house", "fish_rack", "horse_chestnut", "horse_black", "horse_grey", "sheep_white", "sheep_black", "cairn", "lava_moss_0", "lava_moss_1", "lava_moss_2", "lava_bare", "basalt_columns", "geyser_rim", "iceberg_0", "iceberg_1"]
+		for av_n in av_names:
+			var av_mesh := ModelLib.asset("res://assets/models/iceland/%s.glb" % av_n)
+			if av_mesh == null: continue
+			var av_w := av_mesh.get_aabb().size.x
+			var av_mi := MeshInstance3D.new()
+			av_mi.mesh = av_mesh
+			av_mi.material_override = ModelLib.asset_mat()
+			add_child(av_mi)
+			av_mi.global_position = Vector3(av_x + av_w * 0.5, City.ground_y(av_x + av_w * 0.5, 2020.0), 2020.0)
+			av_mi.rotation.y = PI
+			av_x += av_w + 1.5
+		print("assetview: %d models, row ends at x %.0f" % [av_names.size(), av_x])
 	if args.has("--dktrain") or args.has("--dktraintest"):
 		var dst: Dictionary = {}
 		for d in rail.stations:

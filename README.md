@@ -1206,6 +1206,17 @@ triangles. `python3 tex.py` draws the textures, `python3 bale.py` builds and exp
 dropped them, wrapped ones in rows by the farmyards. (Godot's automatic LODs are turned off for
 them in the .import files: on a mesh this small it collapsed them into diamonds.)
 
+### Iceland's asset set
+
+tools/models/iceland/iceland.py builds the models Iceland will need that boxes in code can't do
+well, into assets/models/iceland/: Icelandic horses (chestnut, black, grey: stocky, with thick
+manes and tails, made with Blender's skin modifier from a stick figure), sheep (white, black),
+moss-covered lava boulders and a bare one, basalt column clusters, a geyser's sinter mound with
+its funnel and orange runoff, icebergs with blue bands, a cairn, a stockfish drying rack hung with
+cod, and a row of turf-house gables. Flat colours per part times a painted per-vertex shade, no
+textures; ModelLib.asset() bakes one into a mesh for the vertex-colour material. render.py makes
+the previews (preview*.png); `--assetview` lines them all up in a Danish field in the game.
+
 ## Fyrisstad
 
 A town in Småland modelled on Uppsala, between the railway and the E4. It was planned before it
