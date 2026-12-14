@@ -1190,6 +1190,22 @@ The cockpit (V) is after the real one, with no round dials at all:
 `--gripen` gets you in; `--gripentest` (or `--gripen --fly`) does a full-burner take-off from 09;
 `--cabview --pitch -0.2` looks down at the panel.
 
+## Models made in Blender
+
+Some models are now made in Blender rather than built from boxes in code: modelled with real
+curves, bevels and lumps, UV-mapped, textured (albedo and normal maps) and exported as glTF into
+assets/models/, which Godot imports directly. Blender runs headless as a Python module
+(`pip install bpy`), so the whole thing is a script that can be re-run and changed.
+
+The first: **round bales** (tools/models/bale/), 1.2 m across with rounded shoulders, a slight
+bulge and a flattened bottom where they've settled; loose hay with the baler's spiral on the ends
+and orange twine round it, and the same mesh wrapped in white plastic film. About 1,800
+triangles. `python3 tex.py` draws the textures, `python3 bale.py` builds and exports both,
+`python3 render.py` makes the preview renders (render_field.png, render_close.png). In the game
+(bales.gd) about 180 lie in the Danish fields round the farms: hay scattered where the baler
+dropped them, wrapped ones in rows by the farmyards. (Godot's automatic LODs are turned off for
+them in the .import files: on a mesh this small it collapsed them into diamonds.)
+
 ## Fyrisstad
 
 A town in Småland modelled on Uppsala, between the railway and the E4. It was planned before it
@@ -1555,6 +1571,7 @@ scripts/jet.gd          the VX-1 VTOL jet: model and hover/flight model
 scripts/gripen.gd       the JAS 39 Gripen at Småland Airport: model, shelter, take-off rotation
 scripts/gripen_cockpit.gd  the Gripen's cockpit: the wide area display, the HUD, the consoles
 scripts/two_wheeler.gd  Denmark's city bikes and box mopeds, with you riding them
+scripts/bales.gd        round bales (Blender-made, assets/models/) in the Danish fields
 scripts/jet_cockpit.gd  the VX-1 cockpit and head-up display
 scripts/area_femtioett.gd  Area FemtioEtt: the hidden base in the fells, and its levelled site
 scripts/alien_craft.gd  the alien craft: model, flight and warp

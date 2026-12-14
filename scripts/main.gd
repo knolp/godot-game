@@ -168,6 +168,8 @@ func _ready() -> void:
 	denmark.build()
 	City.denmark = denmark
 	city.parked.append_array(denmark.parked)
+	print("  denmark: %d round bales in the fields" % Bales.scatter(denmark.root, denmark, col))
+	if OS.get_cmdline_user_args().has("--balespots"): print("  bale spots: ", Bales.spots.slice(0, 40))
 	await _load_step("Laying the railway, parking the cars", 0.8)
 	rail.build(self, col)
 	nordic = NordicTraffic.new()
