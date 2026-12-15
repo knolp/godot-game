@@ -82,7 +82,7 @@ func _features() -> void:
 	PW = int(D.plan_w); PH = int(D.plan_h)
 	PL = FileAccess.get_file_as_bytes(PLAN_BIN).decompress(PW * PH, FileAccess.COMPRESSION_GZIP)
 	# a few lakes: the Silkeborg lakes, North Sjælland's, and Egeskov's moat-lake
-	_lake("Julsø", Vector2(-6150, 2450), 95, 45, false)
+	_lake("Julsø", Vector2(-6160, 2512), 95, 45, false)
 	_lake("Esrum Sø", Vector2(-2520, 1900), 80, 55, false)
 	_lake("Arresø", Vector2(-2780, 1960), 120, 70, false)
 	_lake("Furesø", Vector2(-2640, 2170), 85, 50, false)
@@ -216,11 +216,19 @@ func _keep_ground(x: float, z: float) -> bool:
 	if x > -7275.0 and x < -7135.0 and absf(z - 4718.0) < 40.0: return false
 	return in_cph(x, z) or sd(x, z) < 2.0
 
+const RANK := {"main": 3, "road": 2, "pass": 2, "street": 1, "track": 0, "walk": -1, "cycle": -1}
+const GRADE := {"main": 0.075, "road": 0.085, "street": 0.09, "track": 0.13, "walk": 0.14, "cycle": 0.07}
+
+## The roads' heights, worked out as a network (Norway's road-by-road version left a step at
+## every junction): the roads are laid in order of importance (main roads first, the longest
+## first); where a road runs onto one already laid, its points on that carriageway take that
+## road's height (the junction is one flat surface), and between those fixed points it's smoothed
+## into gentle vertical curves and held to its kind's maximum grade, cutting and filling the land.
 func _carve_roads() -> void:
-	# (Norway's, with a spatial lookup where it compared every road with every other)
+	var t0 := Time.get_ticks_msec()
+	# 1. each road's curve and the height the land (or water: a bridge) would give it
 	for r in roads:
-		# (straight streets need fewer points than the winding country roads)
-		var sp := _spline3(r.ctrl, 6.0 if r.kind in ["street", "walk", "cycle", "track"] else 4.0)
+		var sp := _spline3(r.ctrl, 6.0 if r.kind in ["walk", "cycle"] else 4.0)
 		var pts: PackedVector2Array = sp[0]
 		var seg: PackedFloat32Array = sp[1]
 		var ctrl: Array = r.ctrl
@@ -239,88 +247,196 @@ func _carve_roads() -> void:
 				var nat := _road_ground(pts[k].x, pts[k].y)
 				if not is_nan(ya) and s - ci < 0.5: nat = lerpf(ya, nat, smoothstep(0.0, 0.5, s - ci))
 				if not is_nan(yb) and s - ci > 0.5: nat = lerpf(nat, yb, smoothstep(0.5, 1.0, s - ci))
-				h.append(maxf(nat, 1.4)); pinned.append(0)
+				var ford := _ford_y(r, pts[k])
+				if not is_nan(ford) and r.kind == "track":
+					# (a ford is where the track would like to be, down in the river; it isn't held
+					# there if the land around won't let it)
+					h.append(ford); pinned.append(0)
+				elif not is_nan(ford):
+					h.append(ford); pinned.append(2)
+				else:
+					h.append(maxf(nat, 1.4)); pinned.append(0)
+		# (a bridge's deck is level across its river: the highest it needs anywhere along it)
+		var bruns := []
+		var k0 := 0
+		while k0 < pinned.size():
+			if pinned[k0] != 2:
+				k0 += 1; continue
+			var k1 := k0
+			while k1 + 1 < pinned.size() and pinned[k1 + 1] == 2: k1 += 1
+			# (a crossing is short; a road that runs along beside the river for a long way isn't
+			# crossing it, and is left to the land)
+			var run_len := pts[k0].distance_to(pts[k1])
+			if run_len > 70.0:
+				for q in range(k0, k1 + 1):
+					pinned[q] = 0
+					h[q] = maxf(terrain(pts[q].x, pts[q].y), 1.4)
+			else:
+				if r.kind != "track":
+					# (an even deck from one bank top to the other: a bridge spans a gorge at the
+					# height of its banks, it doesn't dive into it, and it doesn't stand up higher
+					# than the bank it leaves from either; never lower than the river needs)
+					var top_a := maxf(h[k0], _road_ground(pts[maxi(0, k0 - 3)].x, pts[maxi(0, k0 - 3)].y))
+					var top_b := maxf(h[k1], _road_ground(pts[mini(pts.size() - 1, k1 + 3)].x, pts[mini(pts.size() - 1, k1 + 3)].y))
+					# (and where one bank is far above the other, it comes down off the high one no
+					# steeper than the road may climb, the approach on the low side taking up the rest)
+					var gmax: float = GRADE.get(r.kind, 0.1) * 0.85
+					var along := PackedFloat32Array([0.0])
+					for q in range(k0 + 1, k1 + 1): along.append(along[along.size() - 1] + pts[q].distance_to(pts[q - 1]))
+					var span := maxf(along[along.size() - 1], 0.01)
+					# (the clearance the river wants anywhere under it holds for the whole deck: by a
+					# waterfall the water's own level steps along the crossing)
+					var floor_y := -INF
+					for q in range(k0, k1 + 1): floor_y = maxf(floor_y, h[q])
+					for q in range(k0, k1 + 1):
+						var d := along[q - k0]
+						var from_high := maxf(top_a - gmax * d, top_b - gmax * (span - d))
+						h[q] = maxf(maxf(lerpf(top_a, top_b, d / span), from_high), floor_y)
+					bruns.append([k0, k1, floor_y, top_a, top_b])
+				for q in range(k0, k1 + 1): pinned[q] = 1
+			k0 = k1 + 1
 		if not is_nan(ctrl[0].y): pinned[0] = 1
 		if not is_nan(ctrl[ctrl.size() - 1].y): pinned[pts.size() - 1] = 1
-		if not all_pinned:
-			for pass_i in 4:
-				var hs := h.duplicate()
-				for a in pts.size():
-					if pinned[a] == 1 or a == 0 or a == pts.size() - 1: continue
-					var sm := 0.0
-					var cnt := 0
-					for b in range(maxi(0, a - 7), mini(pts.size(), a + 8)):
-						sm += hs[b]; cnt += 1
-					h[a] = sm / cnt
-			var g: float = 0.09 if r.kind == "main" else 0.1
-			for pass_i in 3:
-				for a in range(1, pts.size()):
-					if pinned[a] == 1: continue
-					var d := pts[a].distance_to(pts[a - 1])
-					h[a] = clampf(h[a], h[a - 1] - g * d, h[a - 1] + g * d)
-				for a in range(pts.size() - 2, -1, -1):
-					if pinned[a] == 1 or a == 0: continue
-					var d := pts[a].distance_to(pts[a + 1])
-					h[a] = clampf(h[a], h[a + 1] - g * d, h[a + 1] + g * d)
+		# a road that comes back to where it began (Route 1) meets itself at one height
+		if pts.size() > 2 and pts[0].distance_to(pts[pts.size() - 1]) < 1.0 and pinned[0] == 0:
+			var y0 := maxf(_road_ground(pts[0].x, pts[0].y), 1.4)
+			h[0] = y0; h[pts.size() - 1] = y0
+			pinned[0] = 1; pinned[pts.size() - 1] = 1
+		var cum := PackedFloat32Array([0.0])
+		for k in range(1, pts.size()): cum.append(cum[k - 1] + pts[k].distance_to(pts[k - 1]))
 		r["pts"] = pts
 		r["h"] = h
+		r["fixed"] = pinned
+		r["cum"] = cum
 		r["pinned"] = all_pinned
+		r["bruns"] = bruns
 		r["dense"] = r.kind == "street" and in_cph(pts[0].x, pts[0].y)
-	# side roads ease into the road they leave from (looked up by 10 m cell)
-	var pc := {}
+	# 2. segments by 10 m cell, to find where roads meet
+	var cells := {}
 	for ri in roads.size():
-		var rp: PackedVector2Array = roads[ri].pts
-		for k in rp.size():
-			var key := Vector2i(floori(rp[k].x / 10.0), floori(rp[k].y / 10.0))
-			if not pc.has(key): pc[key] = []
-			pc[key].append([ri, k])
-	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri].pts
+		var hw: float = roads[ri].w + 1.0
+		for k in pts.size() - 1:
+			var a := pts[k]
+			var b := pts[k + 1]
+			for cx in range(floori((minf(a.x, b.x) - hw) / 10.0), floori((maxf(a.x, b.x) + hw) / 10.0) + 1):
+				for cz in range(floori((minf(a.y, b.y) - hw) / 10.0), floori((maxf(a.y, b.y) + hw) / 10.0) + 1):
+					var c := Vector2i(cx, cz)
+					if not cells.has(c): cells[c] = []
+					cells[c].append(Vector2i(ri, k))
+	# 3. the order: the important roads first, the long ones before the short
+	var order := range(roads.size())
+	order.sort_custom(func(a, b):
+		var ra: int = RANK.get(roads[a].kind, 0)
+		var rb: int = RANK.get(roads[b].kind, 0)
+		if ra != rb: return ra > rb
+		return roads[a].cum[roads[a].cum.size() - 1] > roads[b].cum[roads[b].cum.size() - 1])
+	var laid := PackedByteArray()
+	laid.resize(roads.size())
+	var joins := 0
+	for ri in order:
 		var r: Dictionary = roads[ri]
-		if r.pinned: continue
-		var rp: PackedVector2Array = r.pts
-		var rh: PackedFloat32Array = r.h
-		var bh := NAN
-		var bd := 100.0
-		var c0 := Vector2i(floori(rp[0].x / 10.0), floori(rp[0].y / 10.0))
-		for dx in [-1, 0, 1]:
-			for dz in [-1, 0, 1]:
-				for e in pc.get(c0 + Vector2i(dx, dz), []):
-					if e[0] == ri: continue
-					var d: float = roads[e[0]].pts[e[1]].distance_squared_to(rp[0])
-					if d < bd:
-						bd = d; bh = roads[e[0]].h[e[1]]
-		if not is_nan(bh) and ri > 0:
-			for k in mini(16, rp.size()):
-				rh[k] = lerpf(bh, rh[k], smoothstep(0, 16, k))
-		r.h = rh
-	# carve the grid: points near a road take its height (not in the sea, nor in Copenhagen)
+		var pts: PackedVector2Array = r.pts
+		var h: PackedFloat32Array = r.h
+		var fixed: PackedByteArray = r.fixed
+		var joined := PackedByteArray()
+		joined.resize(pts.size())
+		if not r.pinned:
+			# on another (already laid) road's carriageway: its height, so the junction is level
+			for k in pts.size():
+				var p := pts[k]
+				var c0 := Vector2i(floori(p.x / 10.0), floori(p.y / 10.0))
+				var best := INF
+				var by := NAN
+				for e in cells.get(c0, []):
+					if e.x == ri or laid[e.x] == 0: continue
+					var o: Dictionary = roads[e.x]
+					var op: PackedVector2Array = o.pts
+					var a := op[e.y]
+					var b := op[e.y + 1]
+					var ab := b - a
+					var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+					var d := p.distance_to(a + ab * t)
+					if d < o.w + 1.2 and d < best:
+						best = d
+						by = lerpf(o.h[e.y], o.h[e.y + 1], t)
+				if not is_nan(by):
+					h[k] = by; fixed[k] = 1; joins += 1; joined[k] = 1
+			for br in r.bruns:
+				var b0: int = br[0]
+				var b1: int = br[1]
+				var gmax: float = GRADE.get(r.kind, 0.1) * 0.85
+				for side in [0, 1]:
+					# (the junction nearest this end of the deck, within a few points of it)
+					var jk := -1
+					var rng := range(b1, mini(pts.size(), b1 + 5)) if side == 1 else range(b0, maxi(-1, b0 - 5), -1)
+					for q in rng:
+						if joined[q] == 1: jk = q; break
+					if jk < 0: continue
+					var other: float = br[4] if side == 0 else br[3]
+					var from_k := range(jk + 1, b1 + 1) if side == 0 else range(jk - 1, b0 - 1, -1)
+					var d := 0.0
+					var prev := pts[jk]
+					for q in from_k:
+						if joined[q] == 1: prev = pts[q]; continue
+						d += pts[q].distance_to(prev); prev = pts[q]
+						h[q] = maxf(br[2], move_toward(h[jk], other, gmax * d))
+					break
+			h = _shape_profile(r, h, fixed)
+		r.h = h
+		laid[ri] = 1
+	# 4. the ground: every grid point the road's width (and a cell's reach beyond it) covers sits
+	# just under the asphalt, so no triangle of the 10 m grid pokes up through it; then the cut or
+	# fill eases back into the land
 	var bestd := PackedFloat32Array()
 	bestd.resize(H.size())
 	bestd.fill(1e9)
 	var besth := PackedFloat32Array()
 	besth.resize(H.size())
+	# (and where two roads' widths both cover a point, it sits under the lower: the ground between
+	# a road and a higher one beside it never comes up over the lower one's edge)
+	var lowest := PackedFloat32Array()
+	lowest.resize(H.size())
+	lowest.fill(1e9)
 	for r in roads:
+		if r.kind in ["walk", "cycle"]: continue
 		var pts: PackedVector2Array = r.pts
 		var rh: PackedFloat32Array = r.h
 		if in_cph(pts[0].x, pts[0].y) and in_cph(pts[pts.size() - 1].x, pts[pts.size() - 1].y): continue
+		var reach: float = float(r.w) + 24.0
+		var rc := ceili(reach / CS)
 		for k in pts.size():
 			var p := pts[k]
 			var ci := int((p.x - X0) / CS)
 			var cj := int((p.y - Z0) / CS)
-			for j in range(maxi(0, cj - 3), mini(NZC, cj + 3) + 1):
-				for i in range(maxi(0, ci - 3), mini(NXC, ci + 3) + 1):
-					var d := Vector2(X0 + i * CS - p.x, Z0 + j * CS - p.y).length()
+			for j in range(maxi(0, cj - rc), mini(NZC, cj + rc) + 1):
+				for i in range(maxi(0, ci - rc), mini(NXC, ci + rc) + 1):
+					var d: float = Vector2(X0 + i * CS - p.x, Z0 + j * CS - p.y).length() - float(r.w)
 					var n := j * (NXC + 1) + i
 					if d < bestd[n]:
 						bestd[n] = d; besth[n] = rh[k]
+					if d < 7.5 and rh[k] < lowest[n]: lowest[n] = rh[k]
+	road_ground_n = PackedInt32Array()
+	road_ground_h = PackedFloat32Array()
+	road_shoulder = PackedByteArray()
+	road_shoulder.resize(H.size())
 	for n in H.size():
 		if bestd[n] < 24.0 and not _keep_ground(X0 + (n % (NXC + 1)) * CS, Z0 + (n / (NXC + 1)) * CS):
-			H[n] = lerpf(besth[n] - 0.3, H[n], smoothstep(9.5, 24.0, bestd[n]))
+			if lowest[n] < 1e8: H[n] = lowest[n] - 0.25
+			else: H[n] = lerpf(besth[n] - 0.25, H[n], smoothstep(7.5, 24.0, bestd[n]))
+			if bestd[n] < 12.0:
+				road_ground_n.append(n); road_ground_h.append(H[n]); road_shoulder[n] = 1
+	# 5. the road mask, the lookup cells, the turning heads at the dead ends meant to be
 	for ri in roads.size():
 		var r: Dictionary = roads[ri]
 		var pts: PackedVector2Array = r.pts
 		var w: float = r.w
 		var clear: float = w + (7.0 if r.kind == "main" else 4.0)
+		# (lesser roads drawn a hair under the ones they meet; crossing streets under each other by
+		# their direction, so no two surfaces fight at a junction)
+		var dir := pts[pts.size() - 1] - pts[0]
+		var bucket := 0 if fposmod(atan2(dir.y, dir.x), PI) < PI * 0.5 else 1
+		r["zoff"] = {"main": 0.0, "road": -0.012, "pass": -0.012, "street": -0.024 - 0.012 * bucket, "track": -0.05}.get(r.kind, -0.06)
 		for k in pts.size():
 			var p := pts[k]
 			_stamp(p.x, p.y, w + 0.6, M_ROAD)
@@ -334,7 +450,94 @@ func _carve_roads() -> void:
 					var key: int = (int(floor(p.x / 20.0)) + dx) * 100000 + int(floor(p.y / 20.0)) + dz
 					if not road_cells.has(key): road_cells[key] = []
 					road_cells[key].append([ri, k])
+		var term: String = r.get("terminus", "")
+		if term != "" and r.kind != "track":
+			for e in _term_ends(r):
+				_stamp(e.x, e.y, w + 3.2, M_ROAD)
+				_stamp(e.x, e.y, w + 7.0, M_CLEAR)
 	_find_bridges()
+	print("  %s: road heights for %d roads, %d points level with the road they meet, %d ms" % [root.name, roads.size(), joins, Time.get_ticks_msec() - t0])
+
+## The railway's cuttings and embankments are carved after the roads: where one runs beside a road
+## (the E20 and the line across Fyn) the road keeps its own ground, so the bank never comes up over
+## the asphalt.
+var road_ground_n := PackedInt32Array()
+var road_ground_h := PackedFloat32Array()
+var road_shoulder := PackedByteArray()     # 1 = a grid point of a road's own ground (and its shoulder)
+func _rail() -> void:
+	super._rail()
+	for q in road_ground_n.size():
+		H[road_ground_n[q]] = road_ground_h[q]
+
+## Levelling ground for something built (a farm, a church) leaves the roads' ground alone: a
+## farmyard mustn't lift the land up through its own track.
+func _level(c: Vector2, r: float, y: float) -> void:
+	for j in range(maxi(0, int((c.y - r * 1.8 - Z0) / CS)), mini(NZC, int((c.y + r * 1.8 - Z0) / CS) + 1) + 1):
+		for i in range(maxi(0, int((c.x - r * 1.8 - X0) / CS)), mini(NXC, int((c.x + r * 1.8 - X0) / CS) + 1) + 1):
+			var x := X0 + i * CS
+			var z := Z0 + j * CS
+			var n := j * (NXC + 1) + i
+			if not is_nan(road_y(x, z)) or (road_shoulder.size() == H.size() and road_shoulder[n] == 1): continue
+			var d := Vector2(x, z).distance_to(c)
+			H[n] = lerpf(y, H[n], smoothstep(r, r * 1.8, d))
+
+## Where a road goes through water rather than over it (a ford), the height it's held at; NAN
+## elsewhere (Iceland's F-roads ford its rivers).
+func _ford_y(_r: Dictionary, _p: Vector2) -> float:
+	return NAN
+
+## A road's profile between its fixed points: smoothed into gentle vertical curves, then held to
+## its kind's maximum grade both ways (cut and fill), then eased once more. Returns the new
+## heights (packed arrays are values in GDScript: changing a parameter changes a copy).
+func _shape_profile(r: Dictionary, h0: PackedFloat32Array, fixed: PackedByteArray) -> PackedFloat32Array:
+	var h := h0.duplicate()
+	var pts: PackedVector2Array = r.pts
+	var n := pts.size()
+	if n < 3: return h
+	var g: float = GRADE.get(r.kind, 0.1)
+	for stage in 2:
+		var win := 7 if stage == 0 else 3
+		for pass_i in (4 if stage == 0 else 3):
+			var hs := h.duplicate()
+			for a in n:
+				if fixed[a] == 1: continue
+				var sm := 0.0
+				var cnt := 0
+				for b in range(maxi(0, a - win), mini(n, a + win + 1)):
+					sm += hs[b]; cnt += 1
+				h[a] = sm / cnt
+		for pass_i in 60:
+			var moved := false
+			for a in range(1, n):
+				if fixed[a] == 1: continue
+				var d := pts[a].distance_to(pts[a - 1])
+				var c := clampf(h[a], h[a - 1] - g * d, h[a - 1] + g * d)
+				if absf(c - h[a]) > 0.001:
+					h[a] = c; moved = true
+			for a in range(n - 2, -1, -1):
+				if fixed[a] == 1: continue
+				var d := pts[a].distance_to(pts[a + 1])
+				var c := clampf(h[a], h[a + 1] - g * d, h[a + 1] + g * d)
+				if absf(c - h[a]) > 0.001:
+					h[a] = c; moved = true
+			if not moved: break
+	# where two fixed points are further apart in height than the grade allows (a junction high
+	# on an embankment, a bridge low in a valley), the road between takes an even ramp from one
+	# to the other rather than climbing as it may and then stepping the rest at once
+	var cum := PackedFloat32Array([0.0])
+	for a in range(1, n): cum.append(cum[a - 1] + pts[a].distance_to(pts[a - 1]))
+	var a0 := 0
+	while a0 < n - 1:
+		var a1 := a0 + 1
+		while a1 < n - 1 and fixed[a1] != 1: a1 += 1
+		var bad := false
+		for q in range(a0 + 1, a1 + 1):
+			if absf(h[q] - h[q - 1]) > g * (cum[q] - cum[q - 1]) + 0.02: bad = true; break
+		if bad and a1 - a0 > 1 and fixed[a0] == 1 and fixed[a1] == 1:
+			for q in range(a0 + 1, a1):
+				h[q] = lerpf(h[a0], h[a1], (cum[q] - cum[a0]) / maxf(cum[a1] - cum[a0], 0.01))
+		a0 = a1
+	return h
 
 ## Where a road runs over water (or high over the land, as the Öresund bridge does over Skåne's
 ## shore), it is a bridge: its deck segments go into a lookup for the ground under a car.
@@ -407,6 +610,7 @@ func _layout_roads() -> void:
 			ctrl.append(Vector3(q[0], y, q[1]))
 		if r.n == "Øresundsbron": ctrl[0].y = sweden_y
 		_road(r.n, ctrl, float(r.w), r.k)
+		if r.has("terminus"): roads[roads.size() - 1]["terminus"] = r.terminus
 
 func centre_paint() -> Color: return City.col(0xdcdcd8)
 

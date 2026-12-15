@@ -250,8 +250,18 @@ for name, cx, cz, r, _ in towns:
     t = np.clip(1 - np.sqrt((XX - cx) ** 2 + (ZZ - cz) ** 2) / r, 0, 1)
     townmask = np.maximum(townmask, t)
 cph = in_cb.copy()
-lvl = 2.6 + np.clip(inland, 0, 60) * 0.01
-hl = np.where(townmask > 0, hl * (1 - np.clip(townmask * 3, 0, 1)) + lvl * np.clip(townmask * 3, 0, 1), hl)
+# each town on a level terrace at its own ground's height (a hill town stays up on its hill, a
+# harbour town down by the water), eased out into the country over a wide ring so the streets and
+# roads leaving it never climb a wall
+hl0 = hl.copy()
+for name, cx, cz, r, _ in towns:
+    d = np.sqrt((XX - cx) ** 2 + (ZZ - cz) ** 2)
+    inside = (d < r) & land
+    if not inside.any(): continue
+    level = max(float(np.percentile(hl0[inside], 40)), 2.6 + float(np.clip(inland[inside], 0, 60).mean()) * 0.01)
+    u = np.clip((d - 0.7 * r) / (0.9 * r), 0, 1)
+    wgt = 1 - u * u * (3 - 2 * u)
+    hl = np.where(land & (wgt > 0), hl * (1 - wgt) + level * wgt, hl)
 CPH_Y = denmark_plan.CPH_Y
 hl = np.where(cph & land, CPH_Y, hl)
 # the city's ground blends out into the country round it over 200 m
@@ -449,7 +459,7 @@ def to_px(x, z): return ((x - X0) / CS * 2, (z - Z0) / CS * 2)
 d = ImageDraw.Draw(PREVIEW)
 for r in P.roads:
     pts = [to_px(q[0], q[1]) for q in r['p']]
-    cc = {'main': (240, 240, 240), 'street': (60, 60, 60), 'walk': (230, 200, 120), 'cycle': (220, 60, 60), 'track': (150, 120, 90)}[r['k']]
+    cc = {'main': (240, 240, 240), 'road': (200, 200, 200), 'street': (60, 60, 60), 'walk': (230, 200, 120), 'cycle': (220, 60, 60), 'track': (150, 120, 90)}[r['k']]
     d.line(pts, fill=cc, width=2 if r['k'] == 'main' else 1)
 for b in P.blds:
     k, cx, cz, ux, uz, L, D = b[:7]

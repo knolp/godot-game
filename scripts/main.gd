@@ -1632,6 +1632,61 @@ func _dev_args() -> void:
 			printerr("roomtest %s: '%s' -> outside at %s (door %s), inside '%s', cull %d" % [kind, w2, Vector3(player.x, player.y, player.z).round(), (dd.p as Vector3).round(), interiors.inside, cam.cull_mask])
 		get_tree().quit()
 		return
+	var trt := args.find("--traffictest")
+	if trt >= 0:
+		# two minutes of the Nordic traffic round x z: how often two cars' bodies overlap, how many
+		# turn onto another road, how many are left standing
+		var trf_at := Vector3(float(args[trt + 1]), 0.0, float(args[trt + 2]))
+		var trf_far := Vector3(1e6, 0.0, 1e6)
+		var trf_over := 0
+		var trf_pairs := {}
+		var trf_steps := int(args[trt + 3]) if args.size() > trt + 3 and args[trt + 3].is_valid_int() else 1200
+		var trf_roads := PackedInt32Array()
+		for c in nordic.cars: trf_roads.append(c.road)
+		var trf_turns := 0
+		var trf_wait := PackedFloat32Array()
+		trf_wait.resize(nordic.cars.size())
+		var trf_wmax := 0.0
+		var trf_t0 := Time.get_ticks_msec()
+		printerr("traffictest: start, %d cars" % nordic.cars.size())
+		for step in trf_steps:
+			nordic.animate(1.0 / 30.0, trf_far, trf_at)
+			if step == 30: printerr("traffictest: 30 steps in %d ms" % (Time.get_ticks_msec() - trf_t0))
+			for trf_ci in nordic.cars.size():
+				var trf_c: Dictionary = nordic.cars[trf_ci]
+				if trf_c.near and trf_c.v < 0.5:
+					trf_wait[trf_ci] += 1.0 / 30.0
+					trf_wmax = maxf(trf_wmax, trf_wait[trf_ci])
+				else: trf_wait[trf_ci] = 0.0
+				if trf_roads[trf_ci] != nordic.cars[trf_ci].road:
+					trf_turns += 1
+					trf_roads[trf_ci] = nordic.cars[trf_ci].road
+			if step % 3 != 0: continue
+			var vis := []
+			for c in nordic.cars:
+				var cp: Vector3 = (c.node as Node3D).global_position
+				if c.near and Vector2(cp.x - trf_at.x, cp.z - trf_at.z).length() < 500.0: vis.append(c)
+			for a in vis.size():
+				for b in range(a + 1, vis.size()):
+					# (two passing each other in their own lanes of one road aren't touching)
+					if vis[a].road == vis[b].road and vis[a].dir != vis[b].dir: continue
+					var pa: Vector3 = (vis[a].node as Node3D).global_position
+					var pb: Vector3 = (vis[b].node as Node3D).global_position
+					var lim: float = (vis[a].len + vis[b].len) * 0.25 + 1.0
+					if Vector2(pa.x - pb.x, pa.z - pb.z).length() < lim and absf(pa.y - pb.y) < 2.5:
+						trf_over += 1
+						var pk := "%d/%d" % [vis[a].node.get_instance_id(), vis[b].node.get_instance_id()]
+						trf_pairs[pk] = Vector3(pa.x, pa.y, pa.z).round()
+		var trf_near := 0
+		var trf_still := 0
+		for c in nordic.cars:
+			if c.near and Vector2((c.node as Node3D).global_position.x - trf_at.x, (c.node as Node3D).global_position.z - trf_at.z).length() < 500.0:
+				trf_near += 1
+				if c.v < 0.5: trf_still += 1
+		printerr("traffictest at %s: %d cars within 500 m, %d standing at the end, %d turns onto another road (all), %d overlapping frames (%d pairs), longest wait %.1f s" % [trf_at, trf_near, trf_still, trf_turns, trf_over, trf_pairs.size(), trf_wmax])
+		for pk in trf_pairs.keys().slice(0, 8): printerr("    overlap at %s" % trf_pairs[pk])
+		get_tree().quit()
+		return
 	var nt := args.find("--nordictest")
 	if nt >= 0:
 		# where the Nordic cars ride compared with the ground under them; then a look along a road
@@ -2701,6 +2756,30 @@ func _dev_args() -> void:
 			if im:
 				im.save_png(path.get_base_dir().path_join(w[w.size() - 1] + ".png"))
 				printerr("saved ", w[w.size() - 1])
+		get_tree().quit()
+		return
+	if args.has("--roadcheck"):
+		var rpi := args.find("--roadprof")
+		if rpi >= 0:
+			# one road's whole profile: every 8th point, its height, the land, fixed or not
+			for R in [denmark, iceland]:
+				for r in R.roads:
+					if r.name != args[rpi + 1]: continue
+					var pts: PackedVector2Array = r.pts
+					for k in range(0, pts.size(), 8):
+						printerr("roadprof %s k=%d at %.0f, %.0f  h %.1f  fixed %d  land %.1f" % [r.name, k, pts[k].x, pts[k].y, r.h[k], r.fixed[k], R.terrain(pts[k].x, pts[k].y)])
+		var di := args.find("--roaddump")
+		if di >= 0:
+			# every road point within 60 m of x z: its height, whether it's fixed, the land under it
+			var dp := Vector2(float(args[di + 1]), float(args[di + 2]))
+			for R in [denmark, iceland]:
+				for r in R.roads:
+					var pts: PackedVector2Array = r.pts
+					for k in pts.size():
+						if pts[k].distance_to(dp) < 60.0:
+							printerr("roaddump %s (%s) k=%d at %.1f, %.1f  h %.2f  fixed %d  land %.2f  river %.2f" % [r.name, r.kind, k, pts[k].x, pts[k].y, r.h[k], r.fixed[k] if r.has("fixed") else -1, R.terrain(pts[k].x, pts[k].y), iceland.river_at(pts[k].x, pts[k].y, 3.0) if R == iceland else NAN])
+		RoadCheck.run(denmark, col, "denmark")
+		RoadCheck.run(iceland, col, "iceland")
 		get_tree().quit()
 		return
 	if args.has("--vram"):

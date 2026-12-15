@@ -4,11 +4,13 @@ extends Node3D
 ## estates, hatchbacks, vans, the odd camper and timber lorry, and the red regional bus, all
 ## keeping right, all with their lights on in broad daylight (it's the law up here). They hold
 ## their distance, stop for you if you're standing (or parked) in their lane, and go on.
+## At the end of a road they turn onto one that meets it there (or round in the turning head of a
+## cul-de-sac); at a crossing or junction the car nearest it goes and the rest wait their turn.
 ## Only the ones near you are posed each frame; the rest just move along their roads.
 
 const NEAR := 1600.0
-var roads: Array = []          # {pts, h, cum, w}
-var cars: Array = []           # {road, s, dir, v, top, node, i}
+var roads: Array = []          # {pts, h, cum, w, ends: [[[road, s], ...] at the start, ... at the end], zones: [[s, zone], ...]}
+var cars: Array = []           # {road, s, dir, v, top, f, node, i, pp, yaw}
 var rng := Rng.new(4242)
 var _meshes := {}
 var _body_mat: StandardMaterial3D
@@ -46,16 +48,19 @@ func add_roads(list: Array) -> void:
 		cum.append(0.0)
 		for k in range(1, pts.size()): cum.append(cum[k - 1] + pts[k].distance_to(pts[k - 1]))
 		var L := cum[cum.size() - 1]
-		if L < 180.0: continue
+		# (short ones carry no cars of their own, but the cars turn onto them)
+		if L < 30.0: continue
 		var street: bool = r.get("street", false) or r.get("kind", "") == "street"
 		var main: bool = r.get("main", false) or r.get("kind", "") == "main"
-		roads.append({"pts": pts, "h": h, "cum": cum, "w": float(r.get("w", 3.5)), "street": street, "main": main, "L": L, "dense": r.get("dense", false)})
+		roads.append({"pts": pts, "h": h, "cum": cum, "w": float(r.get("w", 3.5)), "street": street, "main": main, "L": L, "dense": r.get("dense", false),
+			"ends": [[], []], "zones": []})
 
 func build() -> void:
 	var t0 := Time.get_ticks_msec()
 	var kinds := ["estate", "estate", "hatch", "estate", "suv", "hatch", "van", "estate", "camper", "timber", "bus"]
 	for ri in roads.size():
 		var r: Dictionary = roads[ri]
+		if r.L < 180.0: continue
 		var per := 200.0 if r.street else (330.0 if r.main else 480.0)
 		if r.dense: per = 95.0          # (Copenhagen's streets are busy)
 		var n := clampi(int(r.L / per), 1, 14)
@@ -68,8 +73,93 @@ func build() -> void:
 			var node := _node(kind)
 			node.visible = false
 			cars.append({"road": ri, "s": (k + rng.next() * 0.6) * r.L / n, "dir": 1.0 if k % 2 == 0 else -1.0, "v": v, "top": v,
-				"node": node, "i": 0, "len": 12.0 if kind in ["timber", "bus"] else 5.0, "near": false})
-	print("  nordic traffic: %d cars on %d roads, %d ms" % [cars.size(), roads.size(), Time.get_ticks_msec() - t0])
+				"f": v / top, "big": kind in ["timber", "bus", "camper"], "node": node, "i": 0, "len": 12.0 if kind in ["timber", "bus"] else 5.0, "near": false})
+	var nj := _junctions()
+	print("  nordic traffic: %d cars on %d roads, %d junctions, %d ms" % [cars.size(), roads.size(), nj, Time.get_ticks_msec() - t0])
+
+## Where the roads meet: each road's ends (and the roads they run on into), and the crossings and
+## junctions along it (shared zones the cars take turns through).
+func _junctions() -> int:
+	var cell := {}
+	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri].pts
+		for k in pts.size():
+			var key := Vector2i(floori(pts[k].x / 16.0), floori(pts[k].y / 16.0))
+			if not cell.has(key): cell[key] = []
+			cell[key].append(Vector2i(ri, k))
+	var zone_at := {}      # 12 m cell → [[centre, zone id], ...]
+	var nz := 0
+	for ri in roads.size():
+		var r: Dictionary = roads[ri]
+		var pts: PackedVector2Array = r.pts
+		var last := pts.size() - 1
+		for e in [0, 1]:
+			var k := 0 if e == 0 else last
+			var hits := _near_roads(cell, pts[k], ri, 3.0)
+			for oj in hits:
+				(r.ends[e] as Array).append([oj, roads[oj].cum[hits[oj][0]]])
+		# the zones along it: every place another road comes within its width
+		var seen := {}
+		for k in range(0, pts.size(), 2):
+			var hits := _near_roads(cell, pts[k], ri, 0.5)
+			for oj in hits:
+				var o: Dictionary = roads[oj]
+				var m: Vector2 = (pts[k] + (o.pts[hits[oj][0]] as Vector2)) * 0.5
+				# (one junction, one zone, whichever road finds it: the zone within 10 m, if any)
+				var zk := Vector2i(floori(m.x / 12.0), floori(m.y / 12.0))
+				var z := -1
+				for dx in [-1, 0, 1]:
+					for dzz in [-1, 0, 1]:
+						for e in zone_at.get(zk + Vector2i(dx, dzz), []):
+							if (e[0] as Vector2).distance_to(m) < 10.0: z = e[1]
+				if z < 0:
+					z = nz
+					nz += 1
+					if not zone_at.has(zk): zone_at[zk] = []
+					zone_at[zk].append([m, z])
+				if not seen.has(z):
+					seen[z] = true
+					(r.zones as Array).append([r.cum[k], z])
+		(r.zones as Array).sort_custom(func(a, b): return a[0] < b[0])
+	return nz
+
+## The nearest point of each other road within reach of p: {road: [point index, distance]}.
+func _near_roads(cell: Dictionary, p: Vector2, ri: int, reach_extra: float) -> Dictionary:
+	var best := {}
+	var c0 := Vector2i(floori(p.x / 16.0), floori(p.y / 16.0))
+	for dx in [-1, 0, 1]:
+		for dz in [-1, 0, 1]:
+			for e in cell.get(c0 + Vector2i(dx, dz), []):
+				if e.x == ri: continue
+				var o: Dictionary = roads[e.x]
+				var d: float = (o.pts[e.y] as Vector2).distance_to(p)
+				if d > float(roads[ri].w) + float(o.w) + reach_extra: continue
+				if not best.has(e.x) or d < best[e.x][1]: best[e.x] = [e.y, d]
+	return best
+
+## At the end of a road: on into one that meets it there, if one does; round in the turning head
+## if none does.
+func _turn(c: Dictionary, at_end: int) -> void:
+	var r: Dictionary = roads[c.road]
+	var opts: Array = r.ends[at_end]
+	if opts.is_empty():
+		c.dir = -1.0 if at_end == 1 else 1.0
+		return
+	var o: Array = opts[int(rng.next() * opts.size()) % opts.size()]
+	var nr: Dictionary = roads[o[0]]
+	var s: float = o[1]
+	var dir: float
+	if s < 10.0: dir = 1.0
+	elif s > nr.L - 10.0: dir = -1.0
+	else: dir = 1.0 if rng.next() < 0.5 else -1.0
+	c.road = o[0]
+	c.s = clampf(s, 6.0, nr.L - 6.0)
+	c.dir = dir
+	c.i = _seek(nr.cum, c.s, 0)
+	var top := 13.0 if nr.street else (24.0 if nr.main else 20.0)
+	if nr.dense: top = 11.0
+	c.top = top * float(c.f) * (0.8 if c.big else 1.0)
+	c.v = minf(c.v, 7.0)        # (round the corner slowly)
 
 func _node(kind: String) -> Node3D:
 	var variant := int(rng.next() * 8.0)
@@ -96,8 +186,14 @@ func animate(dt: float, me: Vector3, cam: Vector3) -> void:
 		var r: Dictionary = roads[c.road]
 		var L: float = r.L
 		c.s += c.v * dt * c.dir
-		if c.s > L - 6.0: c.s = L - 6.0; c.dir = -1.0
-		elif c.s < 6.0: c.s = 6.0; c.dir = 1.0
+		if c.s > L - 6.0 and c.dir > 0.0:
+			c.s = L - 6.0
+			_turn(c, 1)
+			r = roads[c.road]
+		elif c.s < 6.0 and c.dir < 0.0:
+			c.s = 6.0
+			_turn(c, 0)
+			r = roads[c.road]
 		var pts: PackedVector2Array = r.pts
 		# (a cheap look at where it is: the nearest point it was last at)
 		var p0: Vector2 = pts[clampi(c.i, 0, pts.size() - 1)]
@@ -114,7 +210,18 @@ func animate(dt: float, me: Vector3, cam: Vector3) -> void:
 		var key: int = c.road * 2 + (1 if c.dir > 0.0 else 0)
 		if not by_lane.has(key): by_lane[key] = []
 		by_lane[key].append(c)
-	# the near ones: hold the gap to the one ahead, stop for you, then pose
+	# who has each junction: the near car closest to its middle (a car past the middle and leaving
+	# still holds it until it's clear)
+	var holder := {}
+	for key in by_lane:
+		for c in by_lane[key]:
+			for z in roads[c.road].zones:
+				# (from 18 m short of it, so the one that waits has room to stop, to 9 m past it)
+				var ds: float = (float(z[0]) - c.s) * c.dir
+				if ds < -9.0 or ds > 18.0: continue
+				var dz := absf(ds)
+				if not holder.has(z[1]) or dz < holder[z[1]][1]: holder[z[1]] = [c, dz]
+	# the near ones: hold the gap to the one ahead, give way at the junctions, stop for you, then pose
 	for key in by_lane:
 		var lane: Array = by_lane[key]
 		lane.sort_custom(func(a, b): return a.s * a.dir > b.s * b.dir)
@@ -137,6 +244,14 @@ func animate(dt: float, me: Vector3, cam: Vector3) -> void:
 			if ahead != null:
 				var gap: float = absf(ahead.s - c.s) - (ahead.len + c.len) * 0.5
 				want = minf(want, maxf(0.0, (gap - 6.0) * 0.7 + ahead.v * 0.5))
+			# the next junction ahead: wait short of it while another car has it
+			for z in r.zones:
+				var dz: float = (float(z[0]) - c.s) * c.dir
+				if dz <= 0.0 or dz > 34.0: continue
+				var hz = holder.get(z[1])
+				if hz != null and hz[0] != c and hz[0].road != c.road:
+					want = minf(want, maxf(0.0, (dz - 10.0 - c.len * 0.5) * 0.8))
+				break
 			var acc := 4.0 if want > c.v else 9.0
 			c.v = move_toward(c.v, want, acc * dt)
 			ahead = c
@@ -148,7 +263,17 @@ func animate(dt: float, me: Vector3, cam: Vector3) -> void:
 			var s2: float = clampf(c.s + c.dir * 3.0, 0.0, r.L)
 			var y2: float = _at(r, s2, _seek(r.cum, s2, c.i))[2]
 			var pitch := -atan2(y2 - y, 3.0)
-			n.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch), Vector3(q.x, maxf(y + 0.12, City.ground_y(q.x, q.y)) + 0.02, q.y))
+			var pos := Vector3(q.x, maxf(y + 0.12, City.ground_y(q.x, q.y)) + 0.02, q.y)
+			# (eased: turning onto another road, or round a turning head, the car sweeps round
+			# rather than jumping to its new lane and heading)
+			if c.has("pp") and (c.pp as Vector3).distance_to(pos) < 14.0:
+				var kf := 1.0 - exp(-dt * 7.0)
+				pos = (c.pp as Vector3).lerp(pos, kf)
+				pos.y = maxf(pos.y, City.ground_y(pos.x, pos.z) + 0.14)
+				yaw = lerp_angle(float(c.yaw), yaw, kf)
+			c.pp = pos
+			c.yaw = yaw
+			n.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch), pos)
 
 func _seek(cum: PackedFloat32Array, s: float, i: int) -> int:
 	i = clampi(i, 0, cum.size() - 2)

@@ -838,9 +838,10 @@ func _road_meshes() -> void:
 			var na := Vector2(pa.y, -pa.x)
 			var pb := (pts[k] - pts[mini(pts.size() - 1, k + 2)]).normalized()
 			var nb := Vector2(pb.y, -pb.x)
-			var sdrop := 0.015 if r.kind == "street" else 0.0
-			var ya := rh[k] + 0.12 - sdrop
-			var yb := rh[k + 1] + 0.12 - sdrop
+			# (a lesser road a hair under the one it meets, so their surfaces never fight)
+			var zoff: float = r.get("zoff", -0.015 if r.kind == "street" else 0.0)
+			var ya := rh[k] + 0.12 + zoff
+			var yb := rh[k + 1] + 0.12 + zoff
 			var winter := smoothstep(0.3, 0.7, winter_at(a.x, a.y))
 			var surf := asphalt.lerp(snowroad, winter)
 			if r.kind == "track": surf = City.col(0x8a8070).lerp(snowroad, winter)
@@ -929,6 +930,18 @@ func _road_meshes() -> void:
 					B.box(q.x - 0.04, gy - 0.3, q.y - 0.04, q.x + 0.04, gy + 2.6, q.y + 0.04, pole)
 					B.box(q.x - 0.045, gy + 2.0, q.y - 0.045, q.x + 0.045, gy + 2.6, q.y + 0.045, orange)
 			dist += seglen
+		# a turning head where a street ends on purpose (a cul-de-sac): a round of asphalt
+		var term: String = r.get("terminus", "")
+		if term != "" and r.kind != "track" and pts.size() >= 2:
+			for ei in ([0] if term == "start" else ([pts.size() - 1] if term == "end" else [0, pts.size() - 1])):
+				var e := pts[ei]
+				var ey: float = rh[ei] + 0.12 + float(r.get("zoff", 0.0)) + 0.004
+				var rad := w + 2.6
+				for s in 16:
+					var a0 := TAU * s / 16.0
+					var a1 := TAU * (s + 1) / 16.0
+					B.face([Vector3(e.x, ey, e.y), Vector3(e.x + cos(a1) * rad, ey, e.y + sin(a1) * rad), Vector3(e.x + cos(a0) * rad, ey, e.y + sin(a0) * rad)], Vector3.UP, asphalt)
+
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/city.gdshader")
 	mat.set_shader_parameter("grime_mode", 0)
@@ -937,6 +950,15 @@ func _road_meshes() -> void:
 	mi.mesh = B.to_mesh()
 	mi.material_override = mat
 	root.add_child(mi)
+
+## A road's ends that stop on purpose (its "terminus": start, end or both).
+func _term_ends(r: Dictionary) -> Array:
+	var pts: PackedVector2Array = r.pts
+	match String(r.get("terminus", "")):
+		"start": return [pts[0]]
+		"end": return [pts[pts.size() - 1]]
+		"both": return [pts[0], pts[pts.size() - 1]]
+	return []
 
 ## A painted line from a to b, offset across the road, with the road's mitred normals and slope.
 func _strip2(B: GeoBuilder, a: Vector2, b: Vector2, na: Vector2, nb: Vector2, off: float, hw: float, ya: float, yb: float, colr: Color) -> void:

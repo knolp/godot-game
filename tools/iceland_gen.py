@@ -310,12 +310,26 @@ for t in towns:
     x, z = plan.TOWN_XZ[t[0]]
     tt = np.clip(1.4 - np.sqrt((XX - x) ** 2 + (ZZ - z) ** 2) / t[3], 0, 1)
     townmask = np.maximum(townmask, tt)
-# the ground under a town smoothed out (a wide blur of itself), so its streets and gardens are flat
-tm = np.clip(townmask * 1.3, 0, 1)
-h_flat = ndimage.gaussian_filter(np.where(land, h, 0.5), 7)
-h_flat = np.minimum(h_flat, 2.4 + np.clip(inland, 0, 300) * 0.06 + 10)
-m = (tm > 0) & land
-h = np.where(m, h * (1 - tm) + np.maximum(h_flat, 0.8) * tm, h)
+# each town on its terrace: the land within its radius brought to one gently sloping level (the
+# flat strip by the shore an Icelandic town stands on), easing back into the hills over 50 m; a
+# town's streets are then drivable everywhere, and the hillside rises behind it
+for t in towns:
+    x, z = plan.TOWN_XZ[t[0]]
+    r = t[3] * 1.05 + 10.0
+    d = np.sqrt((XX - x) ** 2 + (ZZ - z) ** 2)
+    near = land & (d < r + 50.0)
+    if not near.any(): continue
+    # its level: the lower ground of the town (a terrace cut into the slope, not built up on it)
+    inside = land & (d < r)
+    lvl = float(np.percentile(h[inside], 35)) if inside.any() else float(h[near].min())
+    lvl = max(lvl, 2.2)
+    # (a gentle fall towards the sea across it, so it isn't a table: 1 in 40)
+    tilt = np.clip(inland, 0, r * 2) * 0.025
+    target = lvl - min(lvl - 2.2, 1.5) + tilt - np.clip(inland, 0, r * 2).mean() * 0.0
+    target = np.maximum(target, 1.6)
+    wgt = np.clip(1.0 - (d - r) / 50.0, 0, 1)
+    wgt = wgt * wgt * (3 - 2 * wgt)
+    h = np.where(near, h * (1 - wgt) + np.minimum(target, h + 0.0 * wgt + (target - h) * 1.0) * wgt, h)
 
 # ------------------------------------------------------------------ rivers: channels carved
 RIVERS = plan.RIVERS

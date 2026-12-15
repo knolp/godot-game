@@ -646,9 +646,14 @@ The roads out of town (Pohjola and Åbo, Norway, Småland and Skåne, Fyrisstad'
 now (nordic_traffic.gd): estates with roof rails, hatchbacks, SUVs, vans with a firm's stripe, the
 odd camper, timber lorries with their logs, red regional buses. They keep right, follow the road's
 rises and falls, hold their distance from the car ahead, and have their lights on in broad daylight
-(as the law says up here). Stand (or park) in their lane and they stop for you. Only the cars near
-you are posed each frame. `--nordictest N` checks their height against the ground and takes a look
-at one.
+(as the law says up here). Stand (or park) in their lane and they stop for you. At the end of a road
+they turn onto one that meets it there (or go round the turning head of a cul-de-sac); at a crossing
+or junction the car nearest it goes and the others wait short of it, so no two drive through each
+other. Turns are eased, so a car sweeps round a corner instead of snapping to its new heading. Only
+the cars near you are posed each frame. `--nordictest N` checks their height against the ground and
+takes a look at one; `--traffictest X Z [STEPS] --shot /tmp/x.png` runs the traffic round x z (1200
+steps of 1/30 s unless told) and reports how often two cars' bodies overlapped, how many turned onto
+another road, and the longest anyone waited at a junction.
 
 `--skytest` jumps from 1500 m hands off (the AAD has to save it), bails out of the Cessna (which
 crashes), ejects from the VX-1 (which crashes) and jumps out of a car at 90 km/h. `--skyshots A|B|C`
@@ -1411,6 +1416,46 @@ The landscape aims at a photo look rather than flat colour:
 - **Settings → Effects** turns off the costly parts (ambient occlusion, bloom, reflections,
   grass, the camera look) for weaker graphics cards, and a shorter view distance also brings the
   detailed trees closer in. **Optimise for integrated graphics** does both.
+
+## Denmark's and Iceland's road network
+
+Both countries' roads are planned offline (tools/denmark_plan.py, tools/iceland_plan.py), signed off
+as a network by tools/road_net.py, and given their heights in the game (denmark.gd's
+`_carve_roads`, which Iceland shares).
+
+- **The network** (road_net.py): streets and tracks are cut where they'd run into the sea, a lake, a
+  river, a station's platforms, a landmark's ground or up ground steeper than 1 in 5; where a lesser
+  road lies along another it gives way; stubs that stop just past their last junction are trimmed;
+  an end that stops just short of a road is carried on to it (straight on only, never a dogleg), a
+  main road that stops a few metres short of a town street's end runs on into it; a dangling end is
+  cut back to its last junction, and a street with one way in and a street's worth of length is
+  kept as a cul-de-sac (with a turning head); every piece must reach a main road, by the shortest
+  link street if need be. Ends meant to stop (a farm's yard, a beach, a viewpoint, the Rødby ferry)
+  are marked `terminus` and get a turning head instead. Then whatever stood on a carriageway goes:
+  houses and trees are taken away, and a church or farm is moved back off the road (up to 12 m)
+  rather than lost.
+- **Towns**: each town stands on a level terrace at its own ground's height (a hill town on its
+  hill, a harbour town by the water), eased into the country over a wide ring, so no street climbs
+  out of a pit. Iceland's towns grow along their main road (a spine, side streets in whole blocks,
+  back streets); Reykjavík has an old town grid, a newer district and Hringbraut round them.
+- **Heights** (`_carve_roads`): every road's curve gets the land's height (or a bridge's), then the
+  roads are laid in order of importance and length; where one meets a road already laid it takes
+  that road's height, so every junction is level. Each profile is smoothed into vertical curves,
+  held to its kind's grade both ways (main 7.5 %, road 8.5 %, street 9 %, track 13 %), and where
+  two fixed heights are too far apart for that, an even ramp. A bridge deck runs evenly from bank
+  top to bank top, never steeper than its road may climb from the high bank, never lower than the
+  river needs anywhere under it (by a waterfall the water's level steps), and where it starts at a
+  junction it rises from that junction's height. The ground then sits just under the asphalt across
+  the road's width and eases out over 24 m; the railway's banks, farmyards and terraces carved
+  later leave the road's ground alone.
+- **The inspector**: `--roadcheck --shot /tmp/x.png` drives every road of both countries the way a
+  car would and reports grade, bumps, sharp corners, ground over the road, steps where roads meet,
+  roads on top of each other, dead ends that aren't meant, road in the water and anything solid
+  standing on it, with a map (user://roadcheck_<region>.png) and a list of every finding
+  (user://roadcheck_<region>.txt). `--roadprof NAME` prints one road's profile, `--roaddump X Z`
+  every road point within 60 m of a spot. At the end of this pass: Denmark 482 dead ends → 0, 168
+  roads blocked → 3, 70 buried → 0, 40 overlaps → 2; Iceland 330 grade findings → 2, 663 steps →
+  0, 263 dead ends → 0.
 
 ## Details: houses, shops, gardens, roadsides
 

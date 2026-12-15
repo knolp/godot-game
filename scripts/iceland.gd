@@ -163,7 +163,8 @@ func _road_ground(x: float, z: float) -> float:
 	return terrain(x, z)
 
 func _keep_ground(x: float, z: float) -> bool:
-	return sd(x, z) < 2.0 or not is_nan(river_at(x, z, 1.5))
+	# (the sea's edge is left as it is, but not a cliff standing at it: a road below one cuts in)
+	return (sd(x, z) < 2.0 and terrain(x, z) < 1.5) or not is_nan(river_at(x, z, 1.5))
 
 func _layout_roads() -> void:
 	if not ok: return
@@ -173,21 +174,20 @@ func _layout_roads() -> void:
 			var y: float = NAN if q[2] == null else float(q[2])
 			ctrl.append(Vector3(q[0], y, q[1]))
 		_road(r.n, ctrl, float(r.w), r.k)
+		if r.has("terminus"): roads[roads.size() - 1]["terminus"] = r.terminus
 
-func _carve_roads() -> void:
-	# the F-roads ford the rivers: their road height in a river is the river bed's, not a bridge
-	super()
-	for ri in roads.size():
-		var r: Dictionary = roads[ri]
-		if r.kind != "track": continue
-		var pts: PackedVector2Array = r.pts
-		var rh: PackedFloat32Array = r.h
-		var changed := false
-		for k in pts.size():
-			var rv := river_at(pts[k].x, pts[k].y, 2.0)
-			if not is_nan(rv) and rh[k] > rv - 0.3:
-				rh[k] = rv - 0.45; changed = true
-		if changed: r.h = rh
+## Over a river a road's height is held: the F-roads ford it, down on its bed; every other road
+## crosses on a one-lane bridge, its deck kept up over the water (smoothing mustn't sag it in).
+func _ford_y(r: Dictionary, p: Vector2) -> float:
+	if r.kind == "track":
+		var rv := river_at(p.x, p.y, 2.0)
+		if is_nan(rv) or rv > terrain(p.x, p.y) + 6.0: return NAN
+		return rv - 0.45
+	var rb := river_at(p.x, p.y, 3.0)
+	# (only a river down at the road's level is one it crosses: one up a hillside beside a road
+	# in a cutting isn't)
+	if is_nan(rb) or rb > terrain(p.x, p.y) + 6.0: return NAN
+	return maxf(terrain(p.x, p.y), rb + 1.8)
 
 func _over_water(p: Vector2, y: float) -> bool:
 	if not contains(p.x, p.y): return true
@@ -212,12 +212,16 @@ func _settlement_pads() -> void:
 			var c := Vector2(f.x, f.z)
 			var lr: float = {"farm": 24.0, "hallgrimskirkja": 34.0, "harpa": 32.0, "perlan": 22.0, "greenhouses": 26.0, "powerplant": 40.0, "glaumbaer": 18.0, "hut": 5.0, "thingvellir": 18.0}.get(f.k, 10.0)
 			_level(c, lr, terrain(c.x, c.y))
-		if f.k == "airport": _airfield(Vector2(f.x, f.z), float(f.yaw))
+		if f.k == "airport": _airfield(Vector2(f.x, f.z), float(f.yaw), f.get("fixed", false))
 
 var runway := []        # [centre, along, half length, half width, y]
 ## Keflavík: a level strip for the runway (the terminal stands beside it).
-func _airfield(c0: Vector2, yaw0: float) -> void:
+func _airfield(c0: Vector2, yaw0: float, chosen := false) -> void:
 	var hl := 260.0
+	if chosen:
+		# (the plan chose its place already, knowing every road and town: build it there)
+		_airfield_at(c0, yaw0, hl)
+		return
 	# the flattest spot nearby, on land and clear of the towns
 	var best := -INF
 	var c := c0
@@ -243,12 +247,21 @@ func _airfield(c0: Vector2, yaw0: float) -> void:
 				var vr := 0.0
 				for v in hs: vr += (v - mean) * (v - mean)
 				var score := -sqrt(vr / hs.size()) - cc.distance_to(c0) * 0.004
+				# (across no road: a runway doesn't cut a highway)
+				for k in range(-5, 6):
+					for e: float in [-110.0, -70.0, -35.0, 0.0, 40.0, 80.0, 106.0, 130.0]:
+						var rq := cc + uu * hl * k / 4.0 + nn * e
+						if not is_nan(road_y(rq.x, rq.y)): score = -INF
 				for t in D.towns:
 					var tc := Vector2(t[1], t[2])
 					for k in range(-4, 5):
 						if (cc + uu * hl * k / 4.0).distance_to(tc) < float(t[3]) + 70.0: score = -INF
 				if score > best:
 					best = score; c = cc; yaw = yw
+	_airfield_at(c, yaw, hl)
+	print("  iceland: the runway searched for, score %.0f" % best)
+
+func _airfield_at(c: Vector2, yaw: float, hl: float) -> void:
 	var u := Vector2(cos(yaw), sin(yaw))
 	var y := 0.0
 	var cnt := 0
@@ -257,7 +270,7 @@ func _airfield(c0: Vector2, yaw0: float) -> void:
 		y += terrain(q.x, q.y); cnt += 1
 	y = maxf(y / cnt, 3.0)
 	runway = [c, u, hl, 22.0, y]
-	print("  iceland: the runway at %s, yaw %.2f, %.1f m up (score %.0f)" % [c, yaw, y, best])
+	print("  iceland: the runway at %s, yaw %.2f, %.1f m up" % [c, yaw, y])
 	var nrm := Vector2(-u.y, u.x)
 	for j in NZC + 1:
 		var z := Z0 + j * CS
@@ -268,6 +281,7 @@ func _airfield(c0: Vector2, yaw0: float) -> void:
 			var b := absf(d.dot(nrm))
 			if a > hl + 60.0 or b > 120.0: continue
 			var t := 1.0 - smoothstep(0.0, 60.0, maxf(a - hl, b - 70.0))
+			if t > 0.0 and not is_nan(road_y(x, z)): continue
 			var n := j * (NXC + 1) + i
 			H[n] = lerpf(H[n], y - 0.1, t)
 	var s := -hl

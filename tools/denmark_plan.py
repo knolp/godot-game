@@ -155,9 +155,11 @@ class Plan:
         return max(hs) - min(hs) < rise
 
     # ---------------------------------------------------------- output helpers
-    def road(self, name, kind, w, pts):
+    def road(self, name, kind, w, pts, terminus=None):
         p = [[round(q[0], 1), round(q[1], 1), (None if len(q) < 3 or q[2] is None else round(q[2], 2))] for q in pts]
         self.roads.append({'n': name, 'k': kind, 'w': w, 'p': p})
+        # (an end meant to stop where it does: a farm's yard, a beach, a viewpoint)
+        if terminus: self.roads[-1]['terminus'] = terminus
         ls = LineString([(q[0], q[1]) for q in pts])
         self.road_geom.append(ls.buffer(w + 3.0))
         if kind == 'main': self.main_geom.append(ls.buffer(w + 8.0))
@@ -272,11 +274,11 @@ def country_roads(P, sweden_end_y):
     # E20 west from Copenhagen: Sjælland, the Great Belt (East Bridge to Sprogø, West Bridge to Fyn),
     # Fyn past Odense, the Little Belt, Jylland to Esbjerg
     R('E20', 'main', 3.8, [(-2722, 2690, CPH_Y), (-2800, 2715, None), (-2950, 2770, None), (-3200, 2830, None), (-3450, 2875, None),
-                           (-3620, 2905, None), (-3700, 2920, None), (-3740, 2926, 3.2), (-3790, 2928, 6.9), (-3850, 2928, 12.5),
-                           (-3900, 2926, 13.6), (-3950, 2924, 12.5), (-4000, 2921, 9.0), (-4045, 2918, 5.6), (-4080, 2916, 5.2),
+                           (-3620, 2905, None), (-3700, 2920, None), (-3740, 2926, 3.2), (-3790, 2928, 6.6), (-3850, 2928, 10.9),
+                           (-3900, 2926, 13.0), (-3950, 2924, 12.2), (-4000, 2921, 9.3), (-4045, 2918, 6.2), (-4080, 2916, 5.3),
                            (-4118, 2915, 5.0), (-4200, 2918, 5.0), (-4290, 2923, 5.0), (-4330, 2928, None), (-4420, 2930, None),
                            (-4600, 2920, None), (-4800, 2905, None), (-5000, 2905, None), (-5120, 2903, None),
-                           (-5175, 2901, 4.0), (-5275, 2900, 10.6), (-5400, 2900, 10.6), (-5525, 2900, 10.6), (-5610, 2900, 4.0),
+                           (-5175, 2901, 4.0), (-5275, 2900, 10.6), (-5400, 2900, 10.6), (-5525, 2900, 10.6), (-5610, 2900, 4.4),
                            (-5660, 2910, None), (-5740, 2990, None), (-5860, 3200, None), (-5930, 3330, None), (-6000, 3440, None),
                            (-6200, 3500, None), (-6500, 3570, None), (-6800, 3640, None), (-6920, 3690, None)])
     # E45 north from the E20 at Fredericia's junction: Vejle Fjord bridge, Aarhus, Aalborg (over the
@@ -294,12 +296,12 @@ def country_roads(P, sweden_end_y):
                            (-2706, 3790, None), (-2740, 3900, None), (-2800, 4060, None), (-2880, 4130, None), (-2960, 4160, None),
                            (-3100, 4250, None), (-3300, 4330, None), (-3305, 4415, None)])
     # Strandvejen: from Østerbro up the coast to Helsingør, on to Gilleleje
-    R('Strandvejen', 'main', 3.2, [(-2380, 2262, CPH_Y), (-2300, 2180, None), (-2250, 2050, None), (-2240, 1930, None), (-2265, 1860, None),
+    R('Strandvejen', 'main', 3.2, [(-2380, 2300, CPH_Y), (-2380, 2262, CPH_Y), (-2300, 2180, None), (-2250, 2050, None), (-2240, 1930, None), (-2265, 1860, None),
                                    (-2300, 1790, None), (-2400, 1760, None), (-2520, 1760, None), (-2580, 1770, None)])
     # Roskildevej and on to Holbæk's fjord
-    R('Roskildevej', 'main', 3.2, [(-2722, 2580, CPH_Y), (-2820, 2520, None), (-2920, 2440, None), (-2985, 2420, None)])
+    R('Roskildevej', 'main', 3.2, [(-2722, 2580, CPH_Y), (-2820, 2520, None), (-2920, 2440, None), (-2976, 2422, None)])
     # Stevns: Køge to Højerup on the cliff; Møn: Kalvehave bridge, Stege, Møns Klint
-    R('Stevnsvej', 'main', 3.0, [(-2620, 2990, None), (-2520, 3110, None), (-2400, 3200, None), (-2320, 3245, None)])
+    R('Stevnsvej', 'main', 3.0, [(-2620, 2990, None), (-2570, 3012, None), (-2520, 3110, None), (-2400, 3200, None), (-2320, 3245, None)])
     R('Mønvej', 'main', 3.0, [(-2630, 3320, None), (-2560, 3420, None), (-2470, 3500, None), (-2460, 3560, 4.0), (-2455, 3620, 7.5),
                               (-2445, 3690, 4.0), (-2420, 3720, None), (-2330, 3760, None), (-2200, 3770, None), (-2080, 3770, None)])
     # Fyn: Odense south to Svendborg, over to Tåsinge and Langeland
@@ -307,7 +309,10 @@ def country_roads(P, sweden_end_y):
                               (-4600, 3520, None), (-4575, 3560, 6.0), (-4555, 3600, None), (-4500, 3630, None), (-4460, 3630, 5.0),
                               (-4350, 3640, 9.0), (-4240, 3650, 5.0), (-4190, 3660, None), (-4150, 3750, None), (-4130, 3900, None),
                               (-4120, 4030, None)])
-    R('Egeskovvej', 'main', 3.0, [(-4740, 3200, None), (-4900, 3260, None), (-5050, 3280, None), (-5150, 3200, None), (-5200, 2960, None)])
+    # (round the north shore of Egeskov's lake, a lane down to the castle bridge; on to the E20)
+    R('Egeskovvej', 'main', 3.0, [(-4740, 3200, None), (-4900, 3232, None), (-5050, 3236, None), (-5150, 3190, None), (-5200, 2960, None),
+                                  (-5200, 2900, None)])
+    R('Egeskov Allé', 'road', 2.6, [(-4912, 3236, None), (-4918, 3270, None), (-4925, 3300, None)], terminus='end')
     # Jylland: the west coast road behind the dunes (over the Limfjord at Oddesund), on to Skagen
     R('Rute 11', 'main', 3.2, [(-6920, 3690, None), (-6880, 3400, None), (-6860, 3100, None), (-6840, 2900, None), (-6810, 2600, None),
                                (-6780, 2200, None), (-6760, 1900, None), (-6700, 1600, None), (-6660, 1400, None), (-6650, 1320, 4.0),
@@ -321,13 +326,18 @@ def country_roads(P, sweden_end_y):
     # Ribe and Rømø: across the marsh, the causeway, Lakolk beach
     R('Ribevej', 'main', 3.0, [(-5860, 4000, None), (-6200, 4150, None), (-6500, 4250, None), (-6750, 4300, None), (-6950, 4520, None),
                                (-7100, 4680, None), (-7150, 4710, 3.0), (-7260, 4725, 3.0), (-7320, 4730, None)])
-    R('Hvide Sande', 'main', 3.0, [(-6840, 2990, None), (-6900, 3060, None), (-7010, 3080, None), (-7060, 3092, 4.2), (-7080, 3100, 6.5),
-                                   (-7100, 3108, 4.2), (-7120, 3115, None), (-7125, 3300, None), (-7110, 3500, None)])
+    R('Hvide Sande', 'main', 3.0, [(-6840, 2990, None), (-6900, 3060, None), (-7010, 3080, None), (-7060, 3092, 4.4), (-7080, 3100, 5.5),
+                                   (-7100, 3108, 4.4), (-7120, 3115, None), (-7125, 3300, None), (-7110, 3500, None)])
     # Bornholm: round the island
     R('Bornholm Ring', 'main', 3.0, [(540, 4300, None), (560, 4150, None), (640, 4040, None), (800, 4020, None), (960, 4070, None),
                                      (1060, 4110, None), (1150, 4220, None), (1170, 4320, None), (1110, 4500, None), (950, 4640, None),
                                      (750, 4620, None), (600, 4480, None), (540, 4300, None)])
     R('Østerlarsvej', 'main', 2.8, [(560, 4300, None), (720, 4260, None), (880, 4220, None), (1060, 4120, None)])
+    # (the main roads that run out to somewhere and stop: the Rødby ferry, Stevns Klint, Møns Klint,
+    # Langeland's tip, the LEGO house, Lakolk beach on Rømø, the end of the Holmsland spit)
+    for r in P.roads:
+        if r['n'] in ('E47', 'Stevnsvej', 'Mønvej', 'Rute 9', 'Billundvej', 'Ribevej', 'Hvide Sande'):
+            r['terminus'] = 'end'
     # cycle paths through the wheat, past the mills and churches
     R('Cykelsti Roskilde', 'cycle', 1.4, [(-2722, 2620, CPH_Y), (-2800, 2610, None), (-2880, 2560, None), (-2940, 2470, None), (-2985, 2430, None)])
     R('Cykelsti Fyn', 'cycle', 1.4, [(-4790, 3150, None), (-4870, 3240, None), (-4960, 3330, None), (-4900, 3400, None), (-4760, 3420, None), (-4660, 3440, None)])
@@ -353,29 +363,31 @@ def copenhagen(P):
         S.append((name, kind, hw, pts))
     # --- west of the Lakes (Vesterbro, Frederiksberg, Nørrebro): a plain grid
     for x, nm in [(-2700, 'Falkoner Allé'), (-2620, 'Godthåbsvej'), (-2540, 'Åboulevard')]:
-        # (they stop either side of the railway into København H)
-        st(nm, 'street', 4.0 if x == -2540 else 3.4, [(x, 2272), (x, RAIL_CPH_Z - 24)])
-        st(nm + ' Syd', 'street', 3.2, [(x, RAIL_CPH_Z + 24), (x, 2965)])
+        # (they stop at the last cross streets either side of the railway into København H)
+        st(nm, 'street', 4.0 if x == -2540 else 3.4, [(x, 2300), (x, 2580)])
+        st(nm + ' Syd', 'street', 3.2, [(x, 2690), (x, 2950)])
     for z, nm in [(2300, 'Jagtvej'), (2380, 'Østerbrogade'), (2480, 'Nørrebrogade'), (2580, 'Gammel Kongevej'), (2690, 'Vesterbrogade'),
                   (2780, 'Istedgade'), (2870, 'Enghavevej'), (2950, 'Sydhavnsgade')]:
-        x1 = -2505 if z in (2300, 2780, 2870, 2950) else -2412
-        st(nm, 'street', 4.0 if z in (2380, 2480, 2580, 2690) else 3.2, [(-2722, z), (x1, z)])
+        # (east to H.C. Andersens Boulevard, or to Vesterfælledvej; west to Falkoner Allé, or on out of
+        # town as Roskildevej and the E20)
+        x1 = -2505 if z == 2870 else -2420
+        x0 = -2722 if z in (2580, 2690) else -2700
+        st(nm, 'street', 4.0 if z in (2380, 2480, 2580, 2690) else 3.2, [(x0, z), (x1, z)])
+    st('Vesterfælledvej', 'street', 3.2, [(-2505, 2690), (-2505, 2950)])
     st('Søpromenaden Vest', 'walk', 1.8, [(-2502, 2395), (-2502, 2668)])
-    st('Halmtorvet', 'street', 3.0, [(-2462, 2800), (-2462, 2958)])
+    st('Halmtorvet', 'street', 3.0, [(-2462, 2780), (-2462, 2950)])
     st('Søpromenaden Øst', 'walk', 1.8, [(-2440, 2395), (-2440, 2668)])
     # --- the boulevard ring round the old town
-    st('H.C. Andersens Boulevard', 'street', 5.0, [(-2420, 2272), (-2420, 2950)])
+    st('H.C. Andersens Boulevard', 'street', 5.0, [(-2420, 2300), (-2420, 2950)])
     # --- Østerbro and Nordhavn
     for x, nm in [(-2360, 'Dag Hammarskjölds Allé'), (-2300, 'Store Kongensgade')]:
-        st(nm, 'street', 3.4, [(x, 2272), (x, 2455)])
+        st(nm, 'street', 3.4, [(x, 2300), (x, 2470)])
     st('Strandboulevarden', 'street', 3.6, [(-2420, 2300), (-2290, 2300), (-2200, 2302), (-2140, 2310), (-2060, 2330)])
-    st('Nordhavnsvej', 'street', 3.0, [(-2140, 2310), (-2120, 2360), (-2060, 2380)])
-    st('Esplanaden', 'street', 3.6, [(-2420, 2465), (-2165, 2465)])
+    st('Nordhavnsvej', 'street', 3.0, [(-2140, 2310), (-2120, 2350), (-2108, 2362)])
+    st('Esplanaden', 'street', 3.6, [(-2262, 2470), (-2165, 2465)])
     # --- Frederiksstaden
-    st('Bredgade', 'street', 3.4, [(-2300, 2455), (-2300, 2536)])
     st('Amaliegade', 'street', 3.2, [(-2228, 2465), (-2228, 2536)])
     st('Toldbodgade', 'street', 3.2, [(-2172, 2465), (-2172, 2536)])
-    st('Frederiksgade', 'street', 3.6, [(-2228, 2500), (-2172, 2500)])
     st('Nyhavn Nord', 'walk', 3.0, [(-2262, 2540), (-2168, 2540)])
     st('Nyhavn Syd', 'walk', 3.0, [(-2262, 2580), (-2168, 2580)])
     # --- the old town (Indre By): a crooked grid, Strøget across it
@@ -387,19 +399,20 @@ def copenhagen(P):
         for j, z in enumerate(zs):
             edge = i in (0, len(xs) - 1) or j == 0
             jit[(i, j)] = (x + (0 if edge else rr.uniform(-7, 7)), z + (0 if edge else rr.uniform(-6, 6)))
-    names_ns = ['', 'Nørregade', 'Købmagergade', 'Pilestræde', 'Gothersgade']
+    names_ns = ['', 'Nørregade', 'Købmagergade', 'Pilestræde', 'Bredgade']
     for i in range(1, len(xs)):
-        st(names_ns[i], 'street', 2.8, [jit[(i, j)] for j in range(len(zs))])
+        # (Nørregade starts below Kongens Have; Bredgade below Frederiks Kirke)
+        j0 = 1 if i in (1, len(xs) - 1) else 0
+        st(names_ns[i], 'street', 2.8, [jit[(i, j)] for j in range(j0, len(zs))])
     names_ew = ['Gothersgade', 'Kronprinsensgade', 'Vimmelskaftet', 'Højbro']
     for j in range(len(zs)):
         st(names_ew[j], 'street', 2.8 if j else 3.4, [jit[(i, j)] for i in range(len(xs))])
     st('Strøget', 'walk', 3.4, [(-2380, 2648), (-2370, 2622), (-2360, 2598), (-2338, 2585), (-2310, 2577), (-2282, 2567)])
-    st('Rådhusstræde', 'street', 2.8, [(-2420, 2640), (-2360, 2640)])
     # Slotsholmen: round the palace
-    st('Knippelsbrogade', 'street', 3.2, [(-2362, 2700), (-2262, 2700), (-2200, 2700), (-2160, 2700), (-2112, 2700),
+    st('Knippelsbrogade', 'street', 3.2, [(-2420, 2690), (-2340, 2690), (-2300, 2700), (-2262, 2700), (-2200, 2700), (-2160, 2700), (-2112, 2700),
                                          (-2052, 2700), (-2030, 2700), (-1990, 2700), (-1950, 2682), (-1912, 2665)])
     # between Nyhavn and Slotsholmen, down to the harbour
-    st('Holmens Kanal', 'street', 3.2, [(-2262, 2585), (-2262, 2700)])
+    st('Holmens Kanal', 'street', 3.2, [(-2262, 2598), (-2262, 2700)])
     st('Havnegade', 'street', 3.0, [(-2168, 2588), (-2168, 2688)])
     st('Niels Juels Gade', 'street', 2.8, [(-2262, 2625), (-2168, 2625)])
     st('Kalvebod Brygge', 'street', 3.4, [(-2168, 2695), (-2170, 2900)])
@@ -407,25 +420,26 @@ def copenhagen(P):
         st(nm, 'street', 3.2, [(-2420, z), (-2170, z)])
     st('Langebro', 'street', 4.0, [(-2420, 2780), (-2170, 2780), (-2112, 2780), (-2090, 2780), (-1912, 2780)])
     for x, nm in [(-2350, 'Bernstorffsgade'), (-2280, 'Stormgade'), (-2215, 'Tietgensgade')]:
-        st(nm, 'street', 2.8, [(x, 2690), (x, 2935 if x > -2330 else 2945)])
+        st(nm, 'street', 2.8, [(x, 2690 if x < -2330 else 2700), (x, 2900)])
     # --- Christianshavn, Holmen, Amager
-    st('Strandgade', 'street', 2.8, [(-2100, 2590), (-2100, 2740)])
+    st('Strandgade', 'street', 2.8, [(-2100, 2590), (-2100, 2780)])
     st('Overgaden neden Vandet', 'walk', 2.2, [(-2058, 2592), (-2058, 2738)])
     st('Overgaden oven Vandet', 'walk', 2.2, [(-2022, 2592), (-2022, 2738)])
-    st('Prinsessegade', 'street', 3.0, [(-1990, 2560), (-1990, 2960)])
-    st('Refshalevej', 'street', 3.0, [(-2058, 2585), (-1960, 2585), (-1900, 2585)])
+    st('Prinsessegade', 'street', 3.0, [(-1990, 2585), (-1990, 2955)])
+    st('Refshalevej', 'street', 3.0, [(-2058, 2585), (-1960, 2585), (-1940, 2585)])
     st('Holmen', 'street', 3.0, [(-2058, 2490), (-2058, 2585)])
     st('Inderhavnsbroen', 'cycle', 2.2, [(-2168, 2586), (-2112, 2586), (-2100, 2588)])
     for x, nm in [(-1940, 'Amager Strandvej')]:
-        st(nm, 'street', 3.2, [(x, 2560), (x, 2960)])
+        st(nm, 'street', 3.2, [(x, 2585), (x, 2955)])
     for z, nm in [(2720, 'Holmbladsgade'), (2840, 'Englandsvej'), (2900, 'Ørestads Boulevard'), (2955, 'Øresundsvej')]:
-        st(nm, 'street', 3.2, [(-2090, z), (-1925, z)])
-    st('Islands Brygge', 'walk', 2.4, [(-2100, 2790), (-2100, 2950)])
+        st(nm, 'street', 3.2, [(-2100, z), (-1940, z)])
+    st('Islands Brygge', 'street', 3.0, [(-2100, 2780), (-2100, 2955)])
     st('Amager Strandpark', 'walk', 2.0, [(-1915, 2600), (-1915, 2950)])
     # the streets into the road network
+    # (the streets that end at the harbour, or at the naval yard's gate, turn round there)
+    TERM = {'Strandboulevarden': 'end', 'Nordhavnsvej': 'end', 'Holmen': 'start', 'Amaliegade': 'end', 'Toldbodgade': 'end'}
     for name, kind, hw, pts in S:
-        ys = [CPH_Y] * len(pts)
-        P.road(name, kind, hw, [(p[0], p[1], CPH_Y) for p in pts])
+        P.road(name, kind, hw, [(p[0], p[1], CPH_Y) for p in pts], terminus=TERM.get(name))
     cph_streets = [r for r in P.roads if r['n'] in {s[0] for s in S}]
     street_buf = unary_union([LineString([(q[0], q[1]) for q in s[3]]).buffer(s[2] + (4.6 if s[1] == 'street' else 2.5), cap_style=2) for s in S])
 
@@ -435,7 +449,7 @@ def copenhagen(P):
         'Rådhuspladsen': ('square', box(-2414, 2646, -2372, 2688)),
         'Rådhuset': ('site', box(-2414, 2694, -2364, 2732)),
         'Tivoli': ('park', box(-2500, 2700, -2427, 2800)),
-        'Kongens Have': ('park', box(-2414, 2476, -2342, 2516)),
+        'Kongens Have': ('park', box(-2414, 2476, -2348, 2516)),
         'Kongens Nytorv': ('square', box(-2306, 2538, -2268, 2584)),
         'Amalienborg Slotsplads': ('square', Point(-2200, 2500).buffer(34, 8)),
         'Frederiks Kirke': ('site', Point(-2262, 2500).buffer(17, 8)),
@@ -731,7 +745,8 @@ def villages(P):
                 if not all(P.free(*p, 60) for p in (mid, end)): continue
                 if not P.flat(mid[0], mid[1], 50, 6.0): continue
                 name = 'Landsby %d' % made
-                P.road(name, 'street', 2.6, [tuple(start - nrm * 6.0), tuple(mid), tuple(end)])
+                # (a lane to the church at its end: a cul-de-sac with a turning head)
+                P.road(name, 'street', 2.6, [tuple(start - nrm * 6.0), tuple(mid), tuple(end)], terminus='end')
                 ln = LineString([tuple(start), tuple(end)])
                 buf = ln.buffer(2.6 + 2.5, cap_style=2)
                 for side in (-1, 1):
@@ -880,7 +895,7 @@ def countryside(P):
 
 def landmarks(P):
     for k, nm, x, z, r in [('kronborg', 'Kronborg', -2215, 1745, 60), ('egeskov', 'Egeskov', -4990, 3300, 50),
-                           ('hammershus', 'Hammershus', 575, 4045, 50), ('roundchurch', 'Østerlars Kirke', 885, 4215, 30),
+                           ('hammershus', 'Hammershus', 575, 4045, 50), ('roundchurch', 'Østerlars Kirke', 885, 4250, 30),
                            ('buriedchurch', 'Den Tilsandede Kirke', -5730, 600, 40), ('klodshuset', 'Klodshuset', -6330, 3090, 50),
                            ('grenen', 'Grenen', -5505, 262, 60), ('hojerup', 'Højerup Gamle Kirke', -2310, 3262, 30),
                            ('vikingships', 'Vikingeskibene', -2975, 2345, 40), ('monsklint', 'Møns Klint', -2010, 3740, 80),
@@ -1106,8 +1121,31 @@ def build(P, sweden_end_y, edge_fn):
         if best and 30 < best[0] < 260:
             e = np.array([best[1].x, best[1].y]); fq = np.array([f['x'], f['z']])
             dd = (e - fq) / np.linalg.norm(e - fq)
-            st = fq + dd * 20.0
-            P.road('Markvej %d' % nfa, 'track', 1.8, [(float(st[0]), float(st[1])), (float(e[0]), float(e[1]))])
+            st = fq + dd * 28.0       # (from the edge of the farmyard, clear of the house and the barn)
+            P.road('Markvej %d' % nfa, 'track', 1.8, [(float(st[0]), float(st[1])), (float(e[0]), float(e[1]))], terminus='start')
             nfa += 1
     clear_railway(P)
+    # the roads signed off as a network (tools/road_net.py: no stubs, no dangling ends, no street
+    # on top of another or into the water), then nothing left standing on a carriageway.
+    # Copenhagen's streets, laid out by hand at the city's level, are left as they are.
+    import road_net
+    LAKES = [(-6160, 2512, 95, 45), (-2520, 1900, 80, 55), (-2780, 1960, 120, 70), (-2640, 2170, 85, 50), (-4990, 3300, 48, 38)]
+    # (the stations' platforms and buildings: a street goes round them, not through)
+    from shapely.prepared import prep
+    rl = P.rail_line
+    stations = prep(unary_union([LineString([rl.interpolate(st[1]).coords[0], rl.interpolate(st[2]).coords[0]]).buffer(30)
+                                 for st in P.rail['stations'] if st[0] != 'København H']))
+    def bad(x, z, r):
+        if P.sd(x, z) < 6.0: return True
+        if stations.contains(Point(x, z)): return True
+        # (no street or track straight up a valley side: Kolding's and Vejle's fjord slopes)
+        gx = P.hgt(x + 6.0, z) - P.hgt(x - 6.0, z)
+        gz = P.hgt(x, z + 6.0) - P.hgt(x, z - 6.0)
+        if math.hypot(gx, gz) / 12.0 > 0.2: return True
+        for lx, lz, rx, rz in LAKES:
+            if ((x - lx) / (rx * 1.15 + 6.0)) ** 2 + ((z - lz) / (rz * 1.15 + 6.0)) ** 2 < 1.0: return True
+        return False
+    road_net.clean(P, bad=bad, frozen=lambda r: all(q[2] is not None for q in r['p']))
+    road_net.clear_buildings(P, {'church': 13.0, 'domkirke': 24.0, 'farm': 14.0, 'summerhouse': 4.0, 'windmill': 4.0, 'turbine': 3.0,
+                                 'boathouse': 3.0, 'bunker': 3.0, 'dolmen': 2.0, 'silo': 4.0})
     print('  plan: %d roads, %d buildings, %d features, %d trees, %d parks' % (len(P.roads), len(P.blds), len(P.feats), len(P.trees), len(P.parks)))
