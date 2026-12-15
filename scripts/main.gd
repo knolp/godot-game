@@ -28,6 +28,7 @@ var norway: NorwayLand
 var south: SouthLand
 var denmark: DenmarkLand
 var iceland: IcelandLand
+var streamer: MeshStreamer
 var nordic: NordicTraffic           # cars on the roads out of town (nordic_traffic.gd)
 var interiors: Interiors            # the rooms behind the doors, and Svartholet (interiors.gd)
 var _door := -1
@@ -452,6 +453,27 @@ func _ready() -> void:
 	add_child(tiler)
 	if OS.get_cmdline_user_args().has("--shot"): tiler.budget = 100000000
 	tiler.start(self)
+	# what's out of sight leaves video memory (streamer.gd): sorted out now, behind the loading
+	# screen, from where you start
+	streamer = MeshStreamer.new()
+	streamer.name = "Streamer"
+	streamer.process_mode = Node.PROCESS_MODE_ALWAYS      # (it keeps up through the pause menu's fast travel too)
+	add_child(streamer)
+	if not OS.get_cmdline_user_args().has("--nostream"):
+		var skip := {}
+		for j in tiler._jobs: skip[j.node] = true
+		streamer.tiler = tiler
+		streamer.camera = cam
+		streamer.eye = func() -> Vector3: return (free_cam as Transform3D).origin if free_cam != null else cam.global_position
+		streamer.far_default = cam.far
+		streamer.setup(self, skip)
+		await _load_step("Packing away the far country", 0.95)
+		var t_st := Time.get_ticks_msec()
+		var p_st := Vector3(player.x, player.y, player.z)
+		while not streamer.settle(p_st): await get_tree().process_frame
+		print("  streamer: %d of %d meshes out of video memory (%.0f of %.0f MB resident), %d ms" % [streamer.unloads, streamer.entries.size(), streamer.resident_bytes / 1048576.0, streamer.total_bytes / 1048576.0, Time.get_ticks_msec() - t_st])
+	else:
+		streamer.set_process(false)
 	_loaded = true
 	get_viewport().disable_3d = false
 	_loading.finish()
@@ -487,6 +509,16 @@ func _dev_args() -> void:
 		hud.visible = false
 		free_cam = Transform3D(cb, cp)
 		cam.far = 4000.0
+		if streamer and not streamer.entries.is_empty():
+			streamer.settle(cp, 1e9)
+			if args.has("--streamdebug"):
+				var sd_n := 0
+				for e in streamer.entries:
+					var smi: MeshInstance3D = e[0]
+					if not is_instance_valid(smi) or not "/Island/" in str(smi.get_path()): continue
+					if sd_n < 25: printerr("streamdebug %s d=%.0f r=%.0f res=%s rs=%d %s" % [smi.name, streamer._dist(e, cp), streamer._range(e), e[6], 0 if e[1] == null else (e[1] as ArrayMesh).get_surface_count(), smi.get_path()])
+					sd_n += 1
+				printerr("streamdebug island entries ", sd_n)
 	var oi := args.find("--ortho")
 	if oi >= 0:
 		# a map-like camera straight down, north up: --ortho CX CZ SIZE (SIZE metres across the width)
@@ -4886,6 +4918,8 @@ func _apply_settings(s: Dictionary) -> void:
 	var vq := clampf((s.view - 0.4) / 0.6, 0.0, 1.0)
 	_shadow_d = lerpf(140.0, 260.0, vq)
 	_shadow_4 = s.view >= 0.75
+	# (and a smaller sun shadow map: 8 MB of video memory instead of 32)
+	RenderingServer.directional_shadow_atlas_set_size(4096 if s.view >= 0.75 else 2048, true)
 	$Sun.directional_shadow_max_distance = _shadow_d
 	$Sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if _shadow_4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_in_norway = false

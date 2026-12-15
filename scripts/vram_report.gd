@@ -212,3 +212,7 @@ static func run(main: Node) -> void:
 	qk.sort_custom(func(a, b): return mm_by[a] > mm_by[b])
 	for g in qk.slice(0, 8): L.call("      %-28s %6.1f MB" % [g, mm_by[g] / MB])
 	L.call("   left over (uniforms, lights, culling, staging, estimate error): %.0f MB" % ((buf_total - mesh_sum - mm_sum) / MB))
+	var st = main.get("streamer")
+	if st and (st as MeshStreamer).entries.size() > 0:
+		var ms := st as MeshStreamer
+		L.call("-- streaming: %d meshes take part, %.0f MB of them resident of %.0f MB (%d out, %d back in so far)" % [ms.entries.size(), ms.resident_bytes / MB, ms.total_bytes / MB, ms.unloads, ms.loads])

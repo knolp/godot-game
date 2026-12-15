@@ -1560,6 +1560,14 @@ The world is big now, so the far away is cheaper than the near:
   textures on materials. To keep it down, the road-sign atlas is BC7-compressed (9 MB, was 36),
   the world map sits on the GPU in 16-bit colour (17 MB, was 34), and the lamps' shadow atlas is
   2048² (8 MB, was 32).
+- **Streaming geometry** (scripts/streamer.gd): the world is still built whole at load (collision,
+  roads and plans live on the CPU), but every mesh further off than it's ever drawn (its
+  visibility range, or the camera's far plane) gives its GPU buffers back. It's read back once and
+  kept zstd-compressed in ordinary memory, then uploaded again as you come within ~200 m of its
+  range, a few MB a frame, or all at once after a teleport. That's about 2600 meshes (330 MB);
+  standing in Midtown, 1750 of them are out and video memory drops from about 850 MB to about
+  710 MB. A shorter view distance (Settings) sends more away, and also halves the sun's shadow
+  map. `--nostream` turns it off.
 - **A loading screen** shows what's being built while the world goes up (about 20 s), with the
   3D view switched off behind it so none of that time is spent drawing.
 - **Big meshes in tiles**: a few things are built as one huge merged mesh (Midtown's facades, all
