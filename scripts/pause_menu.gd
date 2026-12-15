@@ -331,7 +331,10 @@ func _map_page() -> Control:
 			["København: Amager Strand", Vector2(-1905, 2760)], ["Øresundsbron", Vector2(-1585, 2638)], ["Storebæltsbroen", Vector2(-3900, 2926)],
 			["Helsingør, Kronborg", Vector2(-2275, 1810)], ["Møns Klint", Vector2(-2080, 3770)], ["Odense", Vector2(-4800, 3030)],
 			["Egeskov", Vector2(-4935, 3300)], ["Aarhus", Vector2(-5620, 2200)], ["Skagen", Vector2(-5650, 480)], ["Grenen", Vector2(-5525, 285)],
-			["Ribe", Vector2(-6750, 4300)], ["Rømø beach", Vector2(-7320, 4730)], ["Rønne, Bornholm", Vector2(540, 4300)]]:
+			["Ribe", Vector2(-6750, 4300)], ["Rømø beach", Vector2(-7320, 4730)], ["Rønne, Bornholm", Vector2(540, 4300)],
+			["Reykjavík, Hallgrímskirkja", Vector2(-7500, -2803)], ["Reykjavík, by Harpa", Vector2(-7505, -2878)], ["Þingvellir", Vector2(-7246, -2745)],
+			["Geysir", Vector2(-6880, -2884)], ["Gullfoss", Vector2(-6788, -2872)], ["Fagradalsfjall (erupting)", Vector2(-7610, -2410)],
+			["Vík", Vector2(-6300, -1980)], ["Akureyri", Vector2(-5878, -4123)], ["Húsavík", Vector2(-5563, -4512)], ["Ísafjörður", Vector2(-8124, -4497)]]:
 		var to: Vector2 = d[1]
 		_travel_box.add_child(_button(d[0], func(): _travel(to)))
 	for nm in ["Alice Springs", "Uluru", "Sydney"]:

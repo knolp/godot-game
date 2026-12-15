@@ -2,7 +2,14 @@
 
 In this order:
 
-## 1. Implement Iceland, from the sketch
+## 1. Implement Iceland, from the sketch — DONE 15 Dec 2026
+
+Built (see README, "Iceland"). Left over for a later pass: Seljalandsfoss and Skógafoss are
+weak (the old sea cliff and the river profile don't line up yet; no walking behind the fall);
+the Blue Lagoon isn't swimmable yet; Keflavík has no airport (Reykjanes is too narrow at this
+scale: the airstrip is at Hella); the rivers are carved wide so the 10 m grid can draw them.
+
+The original notes:
 
 - The sketch: docs/iceland_sketch.png (made by docs/iceland_sketch.py). About 5 x 3.2 km, NW of
   Norway and Skagen (x -9300..-4300, z -5450..-2250); the world and the planet's flat disc grow to

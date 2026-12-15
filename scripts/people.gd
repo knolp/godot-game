@@ -244,7 +244,7 @@ func _collect() -> void:
 			var z1 := City.block_z(j) + City.D - 1.6
 			_add_route(PackedVector2Array([Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1), Vector2(x0, z0)]), gy, false, false, 9.0)
 	# the streets of the towns and villages: both pavements, and a cycle line on the carriageway
-	for reg in [City.norway, City.south, City.denmark]:
+	for reg in [City.norway, City.south, City.denmark, City.iceland]:
 		if reg == null: continue
 		var dk: bool = reg == City.denmark
 		for r in reg.roads:

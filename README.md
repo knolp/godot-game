@@ -1155,6 +1155,53 @@ Test flags: `--biketest`, `--mopedtest` (ride the nearest one hard and report: `
 where `--at` puts you), `--bike`/`--moped` (just get on), `--dktraintest` (drive the IC3 to
 Aarhus, stopping at every station), `--dktrain` (get in it).
 
+## Iceland
+
+Far out in the north-west, across open sea from Norway and Skagen: Iceland, about 5 × 3.2 km, the
+first region built mostly from our own Blender models. There's no road to it: fly (the Gripen,
+the Cessna, the helicopter, the VTOL) or use fast travel in the pause menu (Reykjavík, Þingvellir,
+Geysir, Gullfoss, Fagradalsfjall, Vík, Akureyri, Húsavík, Ísafjörður).
+
+- **The land**: the green lowlands with hay fields and farms along the coast; moss-grown lava on
+  Reykjanes, at Eldhraun and round Mývatn; the brown highland desert; black sand along the south
+  coast; the ice caps (Vatnajökull with its tongues down to Jökulsárlón, Langjökull, Hofsjökull,
+  Mýrdalsjökull, Snæfellsjökull and the rest); flat-topped mountains standing up out of the
+  Westfjords and the East Fjords; Hekla, Herðubreið, Kirkjufell, Vestrahorn's spikes, Askja's
+  caldera, the Þingvellir rift. Heimaey and Grímsey offshore.
+- **Rivers**: Hvítá, Þjórsá, Jökulsá á Fjöllum, Skjálfandafljót and others run from the highlands to
+  the sea, with Gullfoss, Dettifoss, Goðafoss, Seljalandsfoss and Skógafoss on them (spray at the
+  foot). The Ring Road crosses on one-lane bridges; the F-roads go straight through (fords).
+- **Roads**: Route 1 round the island, the Golden Circle, Reykjanesbraut, the Snæfellsnes and
+  Westfjords roads, the side roads to the fjord villages, and the F-roads over the highlands
+  (Kjölur, Sprengisandur, F208 to Landmannalaugar, F88 to Askja) with cairns and orange huts.
+- **Reykjavík**: the old town of corrugated-iron houses in four colour schemes, concrete blocks
+  further out, Laugavegur's shops, Hallgrímskirkja on its hill, Harpa on the harbour (its glass
+  cells light up in colours at night), the Sun Voyager, Perlan on its water tanks, Tjörnin.
+- **Towns and villages**: 26 of them, from Akureyri and Ísafjörður to Vík and Seyðisfjörður, each
+  with its streets of iron houses, a white church with a red roof, a concrete pier with fishing
+  boats and fish racks on the slope. Farms with their barns, white-wrapped bales, horses in a
+  paddock and sheep on the hill.
+- **Sights**: Geysir's field with Strokkur going off every 20 seconds or so; the Blue Lagoon's
+  milky water; Fagradalsfjall **erupting all the time** (a lava fountain, lava running off through
+  the new black field, a plume, an orange glow at night); the DC-3 wreck on Sólheimasandur;
+  Reynisfjara's basalt columns and sea stacks; icebergs in Jökulsárlón and on the black beach;
+  Hverir's steaming vents; Hveragerði's greenhouses glowing orange after dark; the geothermal power
+  plant's pipes and plumes; Glaumbær's turf houses; Hvítserkur; puffins on Látrabjarg, Heimaey and
+  Dyrhólaey; humpbacks surfacing in Skjálfandi off Húsavík; Helluflugvöllur, an airstrip in the
+  south lowland.
+- **Northern lights**: three curtains of aurora hang over the island at night, green at the foot
+  and violet above, rays drifting along them (shaders/aurora.gdshader).
+
+How it's made: like Denmark, offline. `python3 tools/iceland_gen.py` (with tools/iceland_plan.py)
+writes data/iceland.bin (heights, ground colours, kinds of ground, regions, distance to the sea, on
+a 10 m grid) and data/iceland.json (roads, rivers with their water levels, towns, buildings,
+features, labels); `PREVIEW=1` also draws /tmp/is_preview.png and a relief. In the game
+scripts/iceland.gd (IcelandLand, extends DenmarkLand) lays out the land and roads with Norway's
+code, and scripts/is_build.gd (IsBuild) puts up what stands on it: the Blender models as
+MultiMeshes per area (houses drawn as plain boxes beyond 400 m), the rest as simple shapes. The
+world's bounds grew to fit (City.WORLD_X0 -9000, WORLD_Z0 -5250), and so did the planet's flat disc
+(Planet.D0 9.6 km); the world map texture is now 2960 × 2912.
+
 ## JAS 39 Gripen
 
 A Saab JAS 39 Gripen E of F 17 stands in its arched shelter at the west end of Småland Airport's

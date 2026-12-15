@@ -27,6 +27,7 @@ var north: NorthLand
 var norway: NorwayLand
 var south: SouthLand
 var denmark: DenmarkLand
+var iceland: IcelandLand
 var nordic: NordicTraffic           # cars on the roads out of town (nordic_traffic.gd)
 var interiors: Interiors            # the rooms behind the doors, and Svartholet (interiors.gd)
 var _door := -1
@@ -170,11 +171,18 @@ func _ready() -> void:
 	city.parked.append_array(denmark.parked)
 	print("  denmark: %d round bales in the fields" % Bales.scatter(denmark.root, denmark, col))
 	if OS.get_cmdline_user_args().has("--balespots"): print("  bale spots: ", Bales.spots.slice(0, 40))
+	iceland = IcelandLand.new(self, col, arch, "Island")
+	iceland.water_mat = city.water_mat
+	iceland.city_mats = [city.facade_mats[2], city.shop_mat]
+	await _load_step("Raising Iceland: lava, ice and Reykjavík's tin roofs", 0.74)
+	iceland.build()
+	City.iceland = iceland
+	city.parked.append_array(iceland.parked)
 	await _load_step("Laying the railway, parking the cars", 0.8)
 	rail.build(self, col)
 	nordic = NordicTraffic.new()
 	add_child(nordic)
-	for rr in [north.roads, norway.roads, south.roads, denmark.roads]: nordic.add_roads(rr)
+	for rr in [north.roads, norway.roads, south.roads, denmark.roads, iceland.roads]: nordic.add_roads(rr)
 	nordic.build()
 	landmarks = Landmarks.new()
 	landmarks.build(self, col)
@@ -4100,10 +4108,13 @@ func _on_delivered(c: Dictionary) -> void:
 func _water_at(x: float, z: float) -> Array:
 	# lakes first (frozen ones you can stand on)
 	if north.contains(x, z) and north.lake_q(x, z) < 0.98: return [NorthLand.ICE_Y, "ice", "Kuusijärvi"]
-	for R in [norway, south, denmark]:
+	for R in [norway, south, denmark, iceland]:
 		if R.contains(x, z):
 			var l: Dictionary = R.lake_at(x, z)
 			if not l.is_empty(): return [l.level, "ice" if l.frozen else "lake", l.name]
+	if iceland.contains(x, z):
+		var rv := iceland.river_at(x, z)
+		if not is_nan(rv) and iceland.terrain(x, z) < rv - 0.3: return [rv - 0.2, "lake", "the river"]
 	# dry land, roads, quays and bridges
 	if City.in_world(x, z, 0.0) and City.ground_y(x, z) > City.WATER_Y - 0.2: return []
 	if City.land_y(x, z) > City.WATER_Y - 0.3: return []
@@ -4111,6 +4122,7 @@ func _water_at(x: float, z: float) -> Array:
 	if south.contains(x, z): return [City.WATER_Y, "sea", "Gotland" if south.on_gotland(x, z) else "the Skåne coast"]
 	if north.contains(x, z): return [City.WATER_Y, "sea", "the Pohjola coast"]
 	if denmark.contains(x, z): return [City.WATER_Y, "harbour" if denmark.in_cph(x, z) else "sea", "Københavns Havn" if denmark.in_cph(x, z) else "the Danish waters"]
+	if iceland.contains(x, z): return [City.WATER_Y, "sea", "the waters off Iceland"]
 	var dc := Vector2(maxf(maxf(City.XMIN - x, x - City.XMAX), 0.0), maxf(maxf(City.ZMIN - z, z - City.ZMAX), 0.0)).length()
 	if dc < 220.0: return [City.WATER_Y, "harbour", "Midtown harbour"]
 	return [City.WATER_Y, "sea", "the archipelago"]
@@ -4320,10 +4332,10 @@ func _world_map_image() -> Image:
 	# keyed on the contents of the scripts that shape the land, so a copy drawn before shipping
 	# (maps/worldmap_<key>.mapcache) is used as long as none of them has changed
 	var key := ""
-	for f in ["city", "north", "archipelago", "norway", "south", "denmark", "world", "map_art", "railway"]:
+	for f in ["city", "north", "archipelago", "norway", "south", "denmark", "iceland", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["data/denmark.json", "data/denmark.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
+	for f in ["data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -4378,6 +4390,7 @@ func _process(delta: float) -> void:
 		norway.animate(dt, clock)
 		south.animate(dt, clock)
 		denmark.animate(dt, clock)
+		iceland.animate(dt, clock)
 		_tk("regions animate")
 		herds.update(dt, alien, cam.global_position)
 		_tk("herds")

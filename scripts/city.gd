@@ -22,9 +22,9 @@ const ZMIN := Z0 - M
 const ZMAX := Z1 + M
 const WATER_Y := -1.6
 # the whole playable world: the island, the northern countryside and the archipelago to the east
-const WORLD_X0 := -7800.0
+const WORLD_X0 := -9000.0      # (Iceland, far out in the north-west)
 const WORLD_X1 := 2840.0
-const WORLD_Z0 := -2740.0
+const WORLD_Z0 := -5250.0
 const WORLD_Z1 := 6400.0
 const BRIDGE_AVE := 4      # 7th Ave runs north out of the city as Road 51 into Finland
 const BRIDGE_ST := 3       # W 49th St runs east onto the bridge to Stadsholmen
@@ -36,6 +36,7 @@ static var arch: Archipelago = null
 static var norway: NorwayLand = null
 static var south: SouthLand = null
 static var denmark: DenmarkLand = null
+static var iceland: IcelandLand = null
 static var rail = null          # the Railway, once built
 static var moon = null          # the Moon's landing country (MoonLand), far off to the north
 
@@ -116,6 +117,10 @@ static func ground_y(x: float, z: float) -> float:
 		if norway.contains(x, z): return maxf(-1.5, norway.ground(x, z))
 	if south and south.contains(x, z): return maxf(-1.5, south.ground(x, z))
 	if denmark and denmark.contains(x, z): return maxf(-1.5, denmark.ground(x, z))
+	if iceland:
+		var ib := iceland.bridge_y(x, z)
+		if ib > -90: return ib
+		if iceland.contains(x, z): return maxf(-1.5, iceland.ground(x, z))
 	return -1.5
 
 ## Can someone stand here (with margin m)? Island, bridge deck or dry northern land.
@@ -140,6 +145,9 @@ static func in_world(x: float, z: float, m: float) -> bool:
 	if denmark:
 		if denmark.bridge_y(x, z, m) > -90: return true
 		if denmark.contains(x, z) and denmark.ground(x, z) > -0.6: return true
+	if iceland:
+		if iceland.bridge_y(x, z, m) > -90: return true
+		if iceland.contains(x, z) and iceland.ground(x, z) > -0.6: return true
 	return false
 
 ## Height of the land itself, ignoring bridges and jetties (for boats: anything above the water
@@ -153,6 +161,7 @@ static func land_y(x: float, z: float) -> float:
 	if norway and norway.contains(x, z): return norway.terrain(x, z)
 	if south and south.contains(x, z): return south.terrain(x, z)
 	if denmark and denmark.contains(x, z): return denmark.terrain(x, z)
+	if iceland and iceland.contains(x, z): return iceland.terrain(x, z)
 	return -8.0
 
 ## How much grip the surface gives a tyre: 1 on city tarmac, less on snow and much less on ice.
@@ -165,6 +174,9 @@ static func grip(x: float, z: float) -> float:
 	if denmark and denmark.bridge_y(x, z) > -90: return 0.9
 	if south and z > ZMAX + 1 and south.contains(x, z): return south.grip(x, z)
 	if denmark and denmark.contains(x, z): return denmark.grip(x, z)
+	if iceland:
+		if iceland.bridge_y(x, z) > -90: return 0.9
+		if iceland.contains(x, z): return iceland.grip(x, z)
 	return 1.0
 
 static func ordinal(n: int) -> String:

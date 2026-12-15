@@ -78,6 +78,13 @@ func _on_road(x: float, z: float) -> bool:
 	# the range's lane is kept mown, so you can see the plates from the bench
 	if absf(x - Jaktbod.F.x) < Jaktbod.HW + 2.0 and z < Jaktbod.F.y + 3.0 and z > Jaktbod.F.y - Jaktbod.LANE - 10.0: return true
 	if City.south and City.south.contains(x, z): return City.south.mask_at(x, z) & NorwayLand.M_ROAD != 0 or City.south.deck_y(x, z) > -90.0
+	if City.iceland and City.iceland.contains(x, z):
+		var il: IcelandLand = City.iceland
+		if il.mask_at(x, z) & NorwayLand.M_ROAD or il.deck_y(x, z) > -90.0 or not is_nan(il.river_at(x, z, 1.0)): return true
+		var ipl := il.plan_at(x, z)
+		if ipl == 1 or ipl == 2: return true
+		var ik := il.kind_at(x, z)
+		return not (ik == IcelandLand.I_HAY or ik == IcelandLand.I_PAST or ik == IcelandLand.I_HEATH or ik == IcelandLand.I_TOWN or ik == IcelandLand.I_LUPINE)
 	if City.denmark and City.denmark.contains(x, z):
 		var dk: DenmarkLand = City.denmark
 		if dk.mask_at(x, z) & NorwayLand.M_ROAD or dk.deck_y(x, z) > -90.0: return true
