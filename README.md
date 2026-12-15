@@ -1433,7 +1433,9 @@ as a network by tools/road_net.py, and given their heights in the game (denmark.
   link street if need be. Ends meant to stop (a farm's yard, a beach, a viewpoint, the Rødby ferry)
   are marked `terminus` and get a turning head instead. Then whatever stood on a carriageway goes:
   houses and trees are taken away, and a church or farm is moved back off the road (up to 12 m)
-  rather than lost.
+  rather than lost. Footpaths and cycle paths are cut back to the road they cross or carried
+  straight on to the one they stop short of, and resampled evenly (a curve through very unevenly
+  spaced points loops back on itself); they get a narrow bed of their own in the ground.
 - **Towns**: each town stands on a level terrace at its own ground's height (a hill town on its
   hill, a harbour town by the water), eased into the country over a wide ring, so no street climbs
   out of a pit. Iceland's towns grow along their main road (a spine, side streets in whole blocks,
@@ -1448,8 +1450,8 @@ as a network by tools/road_net.py, and given their heights in the game (denmark.
   junction it rises from that junction's height. The ground then sits just under the asphalt across
   the road's width and eases out over 24 m; the railway's banks, farmyards and terraces carved
   later leave the road's ground alone.
-- **The inspector**: `--roadcheck --shot /tmp/x.png` drives every road of both countries the way a
-  car would and reports grade, bumps, sharp corners, ground over the road, steps where roads meet,
+- **The inspector**: `--roadcheck --shot /tmp/x.png` drives every road and path of both countries the
+  way a car (or a bike) would and reports grade, bumps, sharp corners, ground over the road, steps where roads meet,
   roads on top of each other, dead ends that aren't meant, road in the water and anything solid
   standing on it, with a map (user://roadcheck_<region>.png) and a list of every finding
   (user://roadcheck_<region>.txt). `--roadprof NAME` prints one road's profile, `--roaddump X Z`

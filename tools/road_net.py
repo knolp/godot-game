@@ -331,6 +331,93 @@ class Net:
         P.road_tree = STRtree([l for l, _, _ in P.road_lines]) if P.road_lines else None
 
 
+def _resample(r, step):
+    """A road's points evenly every step metres (a curve through points spaced very unevenly
+    loops back on itself); a pinned height carries over where both points either side have one."""
+    pts = r['p']
+    cum = [0.0]
+    for a, b in zip(pts, pts[1:]): cum.append(cum[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    L = cum[-1]
+    if L < step * 2: return
+    n = max(2, int(round(L / step)))
+    out = []
+    k = 0
+    for i in range(n + 1):
+        s = L * i / n
+        while k < len(pts) - 2 and cum[k + 1] < s: k += 1
+        seg = max(cum[k + 1] - cum[k], 1e-6)
+        t = min(max((s - cum[k]) / seg, 0.0), 1.0)
+        a, b = pts[k], pts[k + 1]
+        y = None if a[2] is None or b[2] is None else round(a[2] + (b[2] - a[2]) * t, 2)
+        out.append([round(a[0] + (b[0] - a[0]) * t, 2), round(a[1] + (b[1] - a[1]) * t, 2), y])
+    r['p'] = out
+
+
+def join_paths(P, reach=40.0):
+    """Footpaths and cycle paths: an end that runs on past a road is cut back to where it crosses
+    it; an end that stops short of one is carried straight on to it (never back on itself); one
+    that can't be is marked as meant to stop there (a beach, a viewpoint)."""
+    roads = [(ls, w, k) for ls, w, k in P.road_lines if RANK.get(k, 0) >= 0]
+    tree = STRtree([l for l, _, _ in roads])
+    joined = trimmed = ended = 0
+    for r in P.roads:
+        if RANK.get(r['k'], 0) >= 0 or len(r['p']) < 2: continue
+        _resample(r, 6.0)
+        term = set()
+        for end in (0, -1):
+            pts = r['p']
+            ls = LineString([(q[0], q[1]) for q in pts])
+            L = ls.length
+            # 1. a road crossing the path's last 40 m: the path stops on it
+            s_end = 0.0 if end == 0 else L
+            cut = None
+            for i in tree.query(ls.buffer(1.0)):
+                x = ls.intersection(roads[i][0])
+                for g in getattr(x, 'geoms', [x]):
+                    if g.is_empty or g.geom_type != 'Point': continue
+                    sp = ls.project(g)
+                    if abs(sp - s_end) < 40.0 and (cut is None or abs(sp - s_end) < abs(cut - s_end)): cut = sp
+            if cut is not None:
+                if abs(cut - s_end) > 1.0:
+                    keep = [q for q, c in zip(pts, _cums(pts)) if (c > cut if end == 0 else c < cut)]
+                    g = ls.interpolate(cut)
+                    y = pts[0][2] if all(q[2] is not None for q in pts) else None
+                    nq = [round(g.x, 2), round(g.y, 2), y]
+                    r['p'] = [nq] + keep if end == 0 else keep + [nq]
+                    trimmed += 1
+                continue
+            # 2. stopping short: on to the nearest road ahead within reach
+            q = pts[end]
+            prev = pts[1] if end == 0 else pts[-2]
+            p = Point(q[0], q[1])
+            best = None
+            for i in tree.query(p.buffer(reach)):
+                rl, w, k = roads[i]
+                d = rl.distance(p)
+                if best is None or d < best[0]: best = (d, rl, w)
+            if best and best[0] < best[2] + r['w'] + 1.5: continue      # already on it
+            if best and best[0] < reach:
+                j = best[1].interpolate(best[1].project(p))
+                dx, dz = q[0] - prev[0], q[1] - prev[1]
+                ex, ez = j.x - q[0], j.y - q[1]
+                if dx * ex + dz * ez > 0.5 * math.hypot(dx, dz) * math.hypot(ex, ez):
+                    nq = [round(j.x, 2), round(j.y, 2), q[2]]
+                    if end == 0: r['p'].insert(0, nq)
+                    else: r['p'].append(nq)
+                    joined += 1
+                    continue
+            term.add('start' if end == 0 else 'end'); ended += 1
+        if term: r['terminus'] = 'both' if len(term) == 2 else term.pop()
+        _resample(r, 6.0)
+    print('    net: paths: %d ends cut back to the road they cross, %d carried on to one, %d meant to stop' % (trimmed, joined, ended))
+
+
+def _cums(pts):
+    c = [0.0]
+    for a, b in zip(pts, pts[1:]): c.append(c[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    return c
+
+
 def profile(P, r, g=0.075, floor=1.4, river_level=None):
     """The height the game will give a road (denmark.gd _carve_roads and _shape_profile, without
     its junctions): the land under it, smoothed, held to a maximum grade both ways. Returns

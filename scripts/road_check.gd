@@ -38,7 +38,7 @@ static func _near_other(L: NorwayLand, p: Vector2, ri: int, extra: float) -> Arr
 			best = [e[0], d, lerpf(oh[q], oh[q + 1], t), ab.normalized(), float(o.w), a + ab * t]
 	return best
 
-static func run(L: NorwayLand, col: CityCollision, label: String, kinds_skip := ["walk", "cycle"]) -> Dictionary:
+static func run(L: NorwayLand, col: CityCollision, label: String, kinds_skip := []) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
 	var found := {}
 	for k in COLS: found[k] = []

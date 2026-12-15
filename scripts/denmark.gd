@@ -398,11 +398,30 @@ func _carve_roads() -> void:
 	var lowest := PackedFloat32Array()
 	lowest.resize(H.size())
 	lowest.fill(1e9)
+	# (the cycle paths and footpaths too, on a narrower bed: left out, the land came up over most
+	# of them and only stubs beside the roads showed)
+	var path_d := PackedFloat32Array()
+	path_d.resize(H.size())
+	path_d.fill(1e9)
+	var path_h := PackedFloat32Array()
+	path_h.resize(H.size())
 	for r in roads:
-		if r.kind in ["walk", "cycle"]: continue
 		var pts: PackedVector2Array = r.pts
 		var rh: PackedFloat32Array = r.h
 		if in_cph(pts[0].x, pts[0].y) and in_cph(pts[pts.size() - 1].x, pts[pts.size() - 1].y): continue
+		if r.kind in ["walk", "cycle"]:
+			var prc := ceili((float(r.w) + 10.0) / CS)
+			for k in pts.size():
+				var p := pts[k]
+				var ci := int((p.x - X0) / CS)
+				var cj := int((p.y - Z0) / CS)
+				for j in range(maxi(0, cj - prc), mini(NZC, cj + prc) + 1):
+					for i in range(maxi(0, ci - prc), mini(NXC, ci + prc) + 1):
+						var d: float = Vector2(X0 + i * CS - p.x, Z0 + j * CS - p.y).length() - float(r.w)
+						var n := j * (NXC + 1) + i
+						if d < path_d[n]:
+							path_d[n] = d; path_h[n] = rh[k]
+			continue
 		var reach: float = float(r.w) + 24.0
 		var rc := ceili(reach / CS)
 		for k in pts.size():
@@ -421,6 +440,9 @@ func _carve_roads() -> void:
 	road_shoulder = PackedByteArray()
 	road_shoulder.resize(H.size())
 	for n in H.size():
+		# (a path's bed first; a road's ground, where they meet, has the last word)
+		if path_d[n] < 10.0 and bestd[n] >= 7.5 and not _keep_ground(X0 + (n % (NXC + 1)) * CS, Z0 + (n / (NXC + 1)) * CS):
+			H[n] = lerpf(path_h[n] - 0.12, H[n], smoothstep(CS * 0.75, 10.0, path_d[n]))
 		if bestd[n] < 24.0 and not _keep_ground(X0 + (n % (NXC + 1)) * CS, Z0 + (n / (NXC + 1)) * CS):
 			if lowest[n] < 1e8: H[n] = lowest[n] - 0.25
 			else: H[n] = lerpf(besth[n] - 0.25, H[n], smoothstep(7.5, 24.0, bestd[n]))

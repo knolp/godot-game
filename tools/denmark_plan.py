@@ -312,7 +312,7 @@ def country_roads(P, sweden_end_y):
     # (round the north shore of Egeskov's lake, a lane down to the castle bridge; on to the E20)
     R('Egeskovvej', 'main', 3.0, [(-4740, 3200, None), (-4900, 3232, None), (-5050, 3236, None), (-5150, 3190, None), (-5200, 2960, None),
                                   (-5200, 2900, None)])
-    R('Egeskov Allé', 'road', 2.6, [(-4912, 3236, None), (-4918, 3270, None), (-4925, 3300, None)], terminus='end')
+    R('Egeskov Allé', 'road', 2.6, [(-4880, 3234, None), (-4883, 3268, None), (-4898, 3295, None), (-4934, 3300, None)], terminus='end')
     # Jylland: the west coast road behind the dunes (over the Limfjord at Oddesund), on to Skagen
     R('Rute 11', 'main', 3.2, [(-6920, 3690, None), (-6880, 3400, None), (-6860, 3100, None), (-6840, 2900, None), (-6810, 2600, None),
                                (-6780, 2200, None), (-6760, 1900, None), (-6700, 1600, None), (-6660, 1400, None), (-6650, 1320, 4.0),
@@ -340,7 +340,9 @@ def country_roads(P, sweden_end_y):
             r['terminus'] = 'end'
     # cycle paths through the wheat, past the mills and churches
     R('Cykelsti Roskilde', 'cycle', 1.4, [(-2722, 2620, CPH_Y), (-2800, 2610, None), (-2880, 2560, None), (-2940, 2470, None), (-2985, 2430, None)])
-    R('Cykelsti Fyn', 'cycle', 1.4, [(-4790, 3150, None), (-4870, 3240, None), (-4960, 3330, None), (-4900, 3400, None), (-4760, 3420, None), (-4660, 3440, None)])
+    # (south out of Odense, straight over Egeskovvej, east of the castle's grounds and its churches)
+    R('Cykelsti Fyn', 'cycle', 1.4, [(-4790, 3150, None), (-4800, 3200, None), (-4805, 3260, None), (-4815, 3330, None), (-4800, 3395, None),
+                                     (-4740, 3420, None), (-4660, 3440, None)])
     R('Cykelsti Grenen', 'cycle', 1.4, [(-5640, 470, None), (-5600, 400, None), (-5560, 330, None), (-5525, 280, None)])
     R('Cykelsti Klinten', 'cycle', 1.4, [(-2330, 3740, None), (-2250, 3800, None), (-2150, 3790, None), (-2060, 3780, None)])
 
@@ -1129,7 +1131,7 @@ def build(P, sweden_end_y, edge_fn):
     # on top of another or into the water), then nothing left standing on a carriageway.
     # Copenhagen's streets, laid out by hand at the city's level, are left as they are.
     import road_net
-    LAKES = [(-6160, 2512, 95, 45), (-2520, 1900, 80, 55), (-2780, 1960, 120, 70), (-2640, 2170, 85, 50), (-4990, 3300, 48, 38)]
+    LAKES = [(-6160, 2512, 95, 45), (-2520, 1900, 80, 55), (-2780, 1960, 120, 70), (-2640, 2170, 85, 50), (-4990, 3300, 40, 32)]
     # (the stations' platforms and buildings: a street goes round them, not through)
     from shapely.prepared import prep
     rl = P.rail_line
@@ -1146,6 +1148,7 @@ def build(P, sweden_end_y, edge_fn):
             if ((x - lx) / (rx * 1.15 + 6.0)) ** 2 + ((z - lz) / (rz * 1.15 + 6.0)) ** 2 < 1.0: return True
         return False
     road_net.clean(P, bad=bad, frozen=lambda r: all(q[2] is not None for q in r['p']))
+    road_net.join_paths(P)
     road_net.clear_buildings(P, {'church': 13.0, 'domkirke': 24.0, 'farm': 14.0, 'summerhouse': 4.0, 'windmill': 4.0, 'turbine': 3.0,
                                  'boathouse': 3.0, 'bunker': 3.0, 'dolmen': 2.0, 'silo': 4.0})
     print('  plan: %d roads, %d buildings, %d features, %d trees, %d parks' % (len(P.roads), len(P.blds), len(P.feats), len(P.trees), len(P.parks)))
