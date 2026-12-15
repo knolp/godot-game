@@ -40,7 +40,15 @@ The original notes:
   fishing boat x2, DC-3 wreck, lupines. Weak spots for another pass: lupines, Hallgrímskirkja's
   front windows, the DC-3 (too clean), the horses. Turn off auto LODs in each .glb.import.
 
-## 2. Iceland's vehicles
+## 2. Iceland's vehicles — DONE 15 Dec 2026
+
+Built (see README, "Iceland's vehicles"). Left over: no flyable Icelandic jet. Hella's strip is
+520 m, so a real Keflavík with a 2 km runway on Reykjanes would have to come first, then a 757 for
+the jumbo's flight model. The airliner on the airways stands in until then. The Norröna berths at
+Seyðisfjörður's fjord mouth, not up the fjord: the fjord would need carving through the town's
+terrain. The sheep round-up is the only job with the horses so far.
+
+The original list:
 
 - Super Jeep (38" tyres, snorkel) for the F-roads and river fords (deep water stalls a normal car).
 - Icelandic horse, rideable, with the tölt gait; sheep round-ups.

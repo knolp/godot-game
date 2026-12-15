@@ -50,6 +50,8 @@ var gripen: Gripen                   # JAS 39 at Småland Airport's west end
 var alien: AlienCraft
 var landmarks: Landmarks
 var heli: Helicopter
+var lhg: Helicopter                  # the Icelandic coast guard's, at Reykjavík harbour
+var is_rides: IcelandRides          # Iceland's other vehicles: boats, horses, the Norröna... (is_rides.gd)
 var plane: Cessna
 var jumbo: Jumbo
 var air_traffic: AirportTraffic
@@ -183,7 +185,8 @@ func _ready() -> void:
 	rail.build(self, col)
 	nordic = NordicTraffic.new()
 	add_child(nordic)
-	for rr in [north.roads, norway.roads, south.roads, denmark.roads, iceland.roads]: nordic.add_roads(rr)
+	for rr in [north.roads, norway.roads, south.roads, denmark.roads]: nordic.add_roads(rr)
+	nordic.add_roads(iceland.roads, "iceland")
 	nordic.build()
 	landmarks = Landmarks.new()
 	landmarks.build(self, col)
@@ -343,6 +346,7 @@ func _ready() -> void:
 		dk_train.setup(col, rail, true)
 		dk_train.toast.connect(hud.show_toast)
 	_place_two_wheelers()
+	_place_iceland_rides()
 	Signs.finish(self)
 	Props.finish_pools(self)
 	people = People.new()
@@ -445,7 +449,7 @@ func _ready() -> void:
 	_apply_settings(menu.settings)
 	# the cockpits' knobs, switches, labels and needles cast no shadows: hundreds of little things,
 	# each drawn again into every shadow cascade, for shadows nobody would see
-	for v in [heli, plane, jumbo, jet, gripen, alien, rocket]:
+	for v in _air_list():
 		if v.get("cockpit") is Node: _thin_shadows(v.cockpit, 0.35)
 	_thin_shadows(interior, 0.35)
 	# the few huge merged meshes, cut into tiles in the background so less is drawn (mesh_tiler.gd)
@@ -1630,6 +1634,212 @@ func _dev_args() -> void:
 			_interact(w2, Vector3(player.x, player.y, player.z))
 			await r_wait.call(0.3)
 			printerr("roomtest %s: '%s' -> outside at %s (door %s), inside '%s', cull %d" % [kind, w2, Vector3(player.x, player.y, player.z).round(), (dd.p as Vector3).round(), interiors.inside, cam.cull_mask])
+		get_tree().quit()
+		return
+	if args.has("--istest") and iceland and iceland.ok:
+		# Iceland's vehicles: a Super Jeep and an ordinary car through the same F-road ford; a trilla
+		# out of her harbour; the snowmobile on Vatnajökull; the humpbacks over ten minutes
+		var ford := []
+		for r in iceland.roads:
+			if r.kind != "track" or not ford.is_empty(): continue
+			var pts: PackedVector2Array = r.pts
+			for k in range(20, pts.size() - 20):
+				var rv := iceland.river_at(pts[k].x, pts[k].y)
+				if not is_nan(rv) and City.water_depth(pts[k].x, pts[k].y) > 0.6:
+					ford = [r, k]
+					break
+		if not ford.is_empty():
+			var fr: Dictionary = ford[0]
+			var fk: int = ford[1]
+			var fp: PackedVector2Array = fr.pts
+			printerr("istest: the ford on %s at %s, %.2f m deep" % [fr.name, fp[fk], City.water_depth(fp[fk].x, fp[fk].y)])
+			var testers := []
+			for c in fleet.own_models:
+				if c.jeep: testers.append(c); break
+			testers.append(fleet.cars[0])
+			for car in testers:
+				car.x = fp[fk - 18].x; car.z = fp[fk - 18].y
+				car.yaw = atan2(fp[fk - 17].x - fp[fk - 18].x, fp[fk - 17].y - fp[fk - 18].y)
+				car.y = City.ground_y(car.x, car.z); car.v = 0.0; car.vs = 0.0; car.w = 0.0
+				var run := true
+				var drowned_at := -1.0
+				var maxd := 0.0
+				var tgt := fk - 16
+				for f in 1200:
+					while tgt < fp.size() - 1 and fp[tgt].distance_to(Vector2(car.x, car.z)) < 6.0: tgt += 1
+					var want := atan2(fp[tgt].x - car.x, fp[tgt].y - car.z)
+					var err := wrapf(want - car.yaw, -PI, PI)
+					fleet.drive(car, 1.0 / 30.0, 0.6 if car.v < 7.0 else 0.0, 0.0, clampf(err * 3.0, -1, 1), false, "D", run)
+					var ws := City.water_surface(car.x, car.z)
+					if not is_nan(ws): maxd = maxf(maxd, ws - car.y)
+					if car.drowned and run:
+						run = false
+						drowned_at = f / 30.0
+					if tgt >= fk + 16: break
+				printerr("istest: %s: got %s the ford (%d of %d points), deepest %.2f m, %s" % ["Super Jeep" if car.jeep else "sedan", "through" if tgt >= fk + 16 else "stuck in", tgt - (fk - 18), 34, maxd,
+					("engine drowned after %.1f s" % drowned_at) if drowned_at >= 0.0 else "engine still running"])
+		for bus in fleet.own_models:
+			if not bus.bus: continue
+			var b0 := Vector2(bus.x, bus.z)
+			var bumps := 0
+			for f in 450:
+				if fleet.drive(bus, 1.0 / 30.0, 1.0, 0.0, 0.0, false, "D", true) > 2.0: bumps += 1
+			printerr("istest: the Strætó went %.0f m in 15 s, %.0f km/h, %d bumps" % [Vector2(bus.x, bus.z).distance_to(b0), absf(bus.v) * 3.6, bumps])
+		if is_rides:
+			for b in is_rides.rides:
+				if not b is Boat: continue
+				var p0: Vector3 = b.global_position
+				b.engine = true
+				b.bot = Vector2(1.0, 0.0)
+				for f in 900: b.fly(1.0 / 30.0)
+				printerr("istest: %s (%s) went %.0f m in 30 s, %.1f kn, fuel %.2f" % [b.title_s, b.kind, Vector2(b.global_position.x - p0.x, b.global_position.z - p0.z).length(), b.knots(), b.fuel])
+				b.bot = Vector2.INF
+				b.engine = false
+				b.v = 0.0
+			var states := {}
+			var dives := 0
+			var breaches := 0
+			var cam_p := Vector3.ZERO
+			for f in 6000:
+				var w0: Dictionary = is_rides.whales[0]
+				cam_p = Vector3(w0.pos.x, 0, w0.pos.y)
+				var before := []
+				for w in is_rides.whales: before.append(w.state)
+				is_rides._whale_step(0.1, cam_p)
+				for wi in is_rides.whales.size():
+					var w: Dictionary = is_rides.whales[wi]
+					states[w.state] = states.get(w.state, 0) + 1
+					if w.state != before[wi] and w.state == "dive": dives += 1
+					if w.state != before[wi] and w.state == "breach": breaches += 1
+			printerr("istest: whales over 10 min: %s, %d dives, %d breaches" % [states, dives, breaches])
+			for am in is_rides.rides:
+				if not am is Amphibian: continue
+				var p0: Vector3 = am.global_position
+				am.engine = true
+				am.bot = Vector2(1.0, 0.0)
+				var floated := -1.0
+				var turn_t := 0.0
+				var nb := 0
+				for f in 1800:
+					# (a helmsman of sorts: back off and turn away when it bumps a berg)
+					if am.bumps > nb:
+						nb = am.bumps
+						turn_t = 3.0
+					turn_t -= 1.0 / 30.0
+					am.bot = Vector2(-0.6, 1.0) if turn_t > 1.5 else (Vector2(0.8, 1.0) if turn_t > 0.0 else Vector2(1.0, 0.0))
+					am.fly(1.0 / 30.0)
+					if am.afloat and floated < 0.0: floated = f / 30.0
+				printerr("istest: amphibian: afloat after %.1f s, %.0f m out in 60 s, %.1f km/h, %d bumps (%s), y %.2f (water %.2f), from %s" % [floated, Vector2(am.global_position.x - p0.x, am.global_position.z - p0.z).length(), am.speed_kmh(), am.bumps, am.why, am.global_position.y, City.WATER_Y, p0])
+				am.bot = Vector2(-1.0, 0.0)
+				for f in 300: am.fly(1.0 / 30.0)
+				am.bot = Vector2.INF
+		if is_rides:
+			for h in is_rides.rides:
+				if not h is Horse: continue
+				printerr("istest: horse %s: animations %s" % [h.horse_name, h.anim.get_animation_list() if h.anim else "none"])
+				for lv in [Horse.WALK, Horse.MID, Horse.CANTER, Horse.PACE]:
+					h.reset()
+					var p0: Vector3 = h.global_position
+					h.bot = Vector2(lv, 0.0)
+					h.breath = 1.0
+					for f in 300: h.fly(1.0 / 30.0)
+					printerr("istest:   %s: %.0f m in 10 s (%.1f km/h), playing %s at x%.2f, %d refusals" % [h.gait, Vector2(h.global_position.x - p0.x, h.global_position.z - p0.z).length(), h.speed_kmh(), h.anim.current_animation if h.anim else "-", h.anim.speed_scale if h.anim else 0.0, h.refusals])
+				h.bot = Vector2.INF
+				h.reset()
+			var fold: Rettir = is_rides.rettir
+			var skj = null
+			for h in is_rides.rides:
+				if h is Horse and h.horse_name == "Skjóni": skj = h
+			if fold and skj:
+				# a scripted rider: round behind the flock, then push it at the gate
+				var t_in := -1.0
+				for f in 9000:
+					var mid := Vector2.ZERO
+					var out := 0
+					for sh in fold.sheep:
+						if not sh.penned: mid += sh.p; out += 1
+					if out == 0:
+						t_in = f / 30.0
+						break
+					mid /= out
+					var gate: Vector2 = fold.c + fold.gate_dir * Rettir.RING
+					var away: Vector2 = (mid - gate).normalized()
+					var spread := 0.0
+					for sh in fold.sheep:
+						if not sh.penned: spread = maxf(spread, sh.p.distance_to(mid))
+					var target: Vector2 = mid + away * (16.0 + spread * 0.6)
+					var hp := Vector2(skj.global_position.x, skj.global_position.z)
+					# (go round them, not through: if the flock's between, swing out to the side)
+					if (hp - mid).dot(away) < 0.0 and hp.distance_to(mid) < 40.0:
+						target = mid + Vector2(-away.y, away.x) * 35.0 * signf(Vector2(-away.y, away.x).dot(hp - mid) + 0.01)
+					var to := target - hp
+					var err := wrapf(atan2(to.x, to.y) - skj.yaw, -PI, PI)
+					var lv := Horse.CANTER if to.length() > 40.0 else (Horse.MID if to.length() > 8.0 else Horse.WALK)
+					skj.bot = Vector2(lv, clampf(-err * 2.0, -1.0, 1.0) * -1.0)
+					skj.fly(1.0 / 30.0)
+					fold.update(1.0 / 30.0, [hp], Vector3(hp.x, 0, hp.y), false)
+					if f % 600 == 0: printerr("istest:   round-up t=%d s: %d of %d in, flock middle %.0f m from the gate, spread %.0f m; rider %.0f m from the flock, %.0f from its mark, %s, %d refusals (%s) at %s" % [f / 30, fold.penned, Rettir.N, mid.distance_to(gate), spread, hp.distance_to(mid), to.length(), skj.gait, skj.refusals, skj.last_why, hp])
+				printerr("istest: round-up: %d of %d sheep in the réttir%s" % [fold.penned, Rettir.N, (" after %.0f s" % t_in) if t_in >= 0.0 else " after 5 min"])
+				skj.bot = Vector2.INF
+				skj.reset()
+		if is_rides and is_rides.norrona:
+			var nr: Norrona = is_rides.norrona
+			var t_sea := 0.0
+			var arrivals := []
+			var minw := INF
+			for f in 30 * 60 * 25:
+				var was: String = nr.state
+				nr.fly(1.0 / 30.0)
+				if nr.state == "sea":
+					t_sea += 1.0 / 30.0
+					if f % 30 == 0:
+						var gp := nr.global_position
+						minw = minf(minw, City.water_depth(gp.x, gp.z))
+				if was != "port" and nr.state == "port": arrivals.append("%s after %.0f s at sea" % [nr.ports[nr.at].name, t_sea])
+				if arrivals.size() >= 2: break
+			printerr("istest: Norröna: %s; the shallowest water under her %.1f m" % [arrivals, minw])
+		if planet and planet.airliners:
+			for pl in planet.airliners.planes:
+				if pl.get("liv", "") != "ÍSFLUG": continue
+				var cumv: PackedFloat32Array = pl.cum
+				var best := INF
+				var near_at := Vector3.ZERO
+				for k in 400:
+					pl.s = cumv[cumv.size() - 1] * k / 400.0
+					var xf: Transform3D = planet.airliners.true_xf(pl)
+					var d := Vector2(xf.origin.x + 7500.0, xf.origin.z + 2650.0).length()
+					if d < best: best = d; near_at = xf.origin
+				printerr("istest: the Icelandic airliner: a %.0f km round, %.0f min; nearest Reykjavík %.0f m off at %.0f m up" % [cumv[cumv.size() - 1] / 1000.0, cumv[cumv.size() - 1] / pl.v / 60.0, best, near_at.y])
+		if is_rides:
+			# through main's own way in and out, as F does
+			if is_rides.norrona:
+				for f in 30 * 60 * 30:
+					if is_rides.norrona.state == "port": break
+					is_rides.norrona.fly(1.0 / 30.0)
+			for r in is_rides.rides:
+				if not (r is Horse or r is Norrona): continue
+				var at_p: Vector3 = r.global_position if r is Horse else Vector3(r.ports[r.at].gang.x, 0, r.ports[r.at].gang.y)
+				player.x = at_p.x; player.z = at_p.z; player.y = City.ground_y(at_p.x, at_p.z)
+				var me := Vector3(player.x, player.y, player.z)
+				var found = is_rides.near(me)
+				if found != r:
+					printerr("istest: F by %s finds %s" % [r.get("horse_name") if r is Horse else "the Norröna", found])
+					continue
+				_enter_air(r)
+				var ct: Transform3D = r.camera_transform(false, 0.0, 0.0)
+				var eye_up := ct.origin.y - City.ground_y(ct.origin.x, ct.origin.z)
+				chase = true
+				_exit_air()
+				printerr("istest: %s: mounted %s, first-person eye %.2f m up, got off: %s" % [r.get("horse_name") if r is Horse else "Norröna", r.occupied == false, eye_up, aircraft == null])
+		for sl in sleds:
+			if not iceland.contains(sl.global_position.x, sl.global_position.z): continue
+			var p0: Vector3 = sl.global_position
+			sl.engine = true
+			sl.bot = Vector2(1.0, 0.0)
+			for f in 300:
+				sl.fly(1.0 / 30.0)
+			printerr("istest: snowmobile on Vatnajökull went %.0f m in 10 s (on snow: %s), %.0f km/h" % [Vector2(sl.global_position.x - p0.x, sl.global_position.z - p0.z).length(), sl.snowy(sl.global_position.x, sl.global_position.z), sl.speed_kmh()])
+			sl.bot = Vector2.INF
 		get_tree().quit()
 		return
 	var trt := args.find("--traffictest")
@@ -3204,7 +3414,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
 		if event.pressed: interior.press(interior.hover.act, 1 if event.button_index == MOUSE_BUTTON_LEFT else -1)
 		else: interior.release()
-	elif event is InputEventMouseButton and flying and not chase and not aircraft.cockpit.hover.is_empty() \
+	elif event is InputEventMouseButton and flying and not chase and aircraft.get("cockpit") != null and not aircraft.cockpit.hover.is_empty() \
 			and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
 		if event.pressed: aircraft.cockpit.press(aircraft.cockpit.hover.act, 1 if event.button_index == MOUSE_BUTTON_LEFT else -1)
 	elif event is InputEventMouseButton and not event.pressed:
@@ -3426,6 +3636,14 @@ func _toggle_car() -> void:
 	if heli.near(me):
 		_enter_air(heli)
 		return
+	if lhg and lhg.near(me):
+		_enter_air(lhg)
+		return
+	if is_rides:
+		var r = is_rides.near(me)
+		if r != null:
+			_enter_air(r)
+			return
 	if plane.near(me):
 		_enter_air(plane)
 		return
@@ -3447,12 +3665,18 @@ func _toggle_car() -> void:
 	var car := _near_car()
 	if car == null: return
 	_enter_car(car)
+	if car.jeep:
+		hud.show_toast("Super Jeep: 38-inch tyres and a snorkel. It fords the glacier rivers (up to about 1.1 m) that drown an ordinary car.")
+		return
+	if car.bus:
+		hud.show_toast("Strætó, route 14. A long one: swing wide at the corners.")
+		return
 	hud.show_toast("Road train: a prime mover and three trailers, 53 m of it. Keep left." if car.truck else "Vind RS: 340 km/h, careful" if car.hyper else ("Ulv R4 rally car · Space: handbrake" if car.rally else ("Taxi" if car.taxi else "Sedan")))
 
 ## What the Gripen's radar sees: everything else that flies, and the trains.
 func _radar_contacts() -> Array:
 	var out := []
-	for v in [heli, plane, jumbo, jet, alien]:
+	for v in [heli, plane, jumbo, jet, alien] + ([lhg] if lhg else []):
 		if v != aircraft and v.visible: out.append([v.global_position, "air"])
 	for pl in air_traffic.planes:
 		var nd: Node3D = pl.node
@@ -3499,6 +3723,96 @@ func _add_two_wheeler(q: Vector2, yaw: float, k: int, hex: int) -> void:
 	wheels2.append(tw)
 
 ## The nearest open bit of ground (no wall, not in the water) within 14 m of p, or INF.
+## Iceland's vehicles: the Super Jeeps, the yellow bus, a snowmobile up on Vatnajökull, the coast
+## guard's helicopter; and the rest (boats, horses, the Norröna...) in IcelandRides.
+func _place_iceland_rides() -> void:
+	if iceland == null or not iceland.ok: return
+	var jeeps := [[Vector2(-7470, -2730), Color(0.92, 0.92, 0.9)], [Vector2(-6915, -2395), Color(0.5, 0.08, 0.06)]]
+	for j in jeeps:
+		var at := _roadside(iceland, j[0], 1.7, 2.6, 1.15)
+		if at.is_empty(): continue
+		var car := fleet.make_jeep(self, at[0].x, at[0].y, at[1], j[1])
+		print("  super jeep at (%.0f, %.0f)" % [car.x, car.z])
+	var bs := _roadside(iceland, Vector2(-7520, -2800), 1.9, 6.1, 1.35)
+	if not bs.is_empty():
+		var bus := fleet.make_bus(self, bs[0].x, bs[0].y, bs[1], "14", "Hlemmur")
+		print("  strætó at (%.0f, %.0f)" % [bus.x, bus.z])
+	# the snowmobile: from Jökulsárlón up towards the middle of Vatnajökull, 40 m onto the ice
+	var ice_c := Vector2(-5318, -2936)
+	var from := Vector2(-5550, -2700)      # (up from Skaftafell: the cap is gentlest that way)
+	var d := (ice_c - from).normalized()
+	# (on the ice, past its steep snout: where the cap lies gentlest over the next 60 m)
+	var best_q := Vector2.INF
+	var best_g := 0.25
+	for k in 200:
+		var q := from.lerp(ice_c, k / 200.0)
+		if iceland.kind_at(q.x, q.y) != IcelandLand.I_ICE: continue
+		var gmax := 0.0
+		for o: float in [0.0, 30.0, 60.0]:
+			var a: Vector2 = q + d * o
+			gmax = maxf(gmax, Vector2(iceland.terrain(a.x + 20, a.y) - iceland.terrain(a.x - 20, a.y), iceland.terrain(a.x, a.y + 20) - iceland.terrain(a.x, a.y - 20)).length() / 40.0)
+		if gmax < best_g:
+			best_g = gmax
+			best_q = q
+	if best_q != Vector2.INF:
+		var q := best_q
+		var sled := Snowmobile.new()
+		add_child(sled)
+		sled.setup(col, Transform3D(Basis(Vector3.UP, atan2(d.x, d.y)), Vector3(q.x, City.ground_y(q.x, q.y), q.y)), 0x2a6ab8)
+		sled.home_fuel = sled.global_position
+		sled.toast.connect(hud.show_toast)
+		sleds.append(sled)
+		print("  snowmobile on Vatnajökull at (%.0f, %.0f), the ice %.0f %% steep" % [q.x, q.y, best_g * 100.0])
+	# the coast guard's helicopter, on the hard standing by the harbour
+	var hp := _free_spot(Vector2(-7585, -2715), 7.5)
+	if hp != Vector2.INF:
+		lhg = Helicopter.new()
+		lhg.livery = "lhg"
+		lhg.reg = "TF-LHG"
+		add_child(lhg)
+		lhg.setup(col, Transform3D(Basis(Vector3.UP, 0.8), Vector3(hp.x, City.ground_y(hp.x, hp.y), hp.y)))
+		lhg.toast.connect(hud.show_toast)
+		lhg.exit_requested.connect(_exit_air)
+		lhg.exploded.connect(_on_exploded)
+		print("  coast guard helicopter at (%.0f, %.0f)" % [hp.x, hp.y])
+	is_rides = IcelandRides.new()
+	add_child(is_rides)
+	is_rides.setup(self)
+
+## Beside a road near p (a street or main road within 400 m, the nearest stretch that has room):
+## [spot, yaw along the road], off the carriageway by its width plus off, the whole footprint
+## (half_len by half_w) clear down at bumper height, or [] if none.
+func _roadside(L: NorwayLand, p: Vector2, off: float, half_len := 2.6, half_w := 1.15) -> Array:
+	var cands := []
+	for r in L.roads:
+		if not r.kind in ["street", "main", "road"]: continue
+		var pts: PackedVector2Array = r.pts
+		for k in range(0, pts.size() - 1, 2):
+			var d := pts[k].distance_to(p)
+			if d < 400.0: cands.append([d, pts[k], (pts[k + 1] - pts[k]).normalized(), float(r.w)])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	for c in cands.slice(0, 60):
+		var u: Vector2 = c[2]
+		var n := Vector2(-u.y, u.x)
+		for side: float in [1.0, -1.0]:
+			var q: Vector2 = c[1] + n * side * (float(c[3]) + off)
+			var ok := true
+			var y := City.ground_y(q.x, q.y)
+			var a := -half_len
+			while a <= half_len and ok:
+				for b: float in [-half_w, 0.0, half_w]:
+					var s := q + u * a + n * b
+					if not City.in_world(s.x, s.y, 0.3) or col.hits(s.x, s.y, City.ground_y(s.x, s.y) + 0.25, 0.1) or absf(City.ground_y(s.x, s.y) - y) > 0.8:
+						ok = false
+						break
+				a += 1.0
+			# (and room to drive off along the road)
+			for e in 6:
+				var s := q + u * (half_len + 2.0 + e * 1.5)
+				if col.hits(s.x, s.y, City.ground_y(s.x, s.y) + 0.25, half_w): ok = false
+			if ok: return [q, atan2(u.x, u.y)]
+	return []
+
 func _free_spot(p: Vector2, r: float) -> Vector2:
 	for ring in 15:
 		var n := maxi(1, ring * 6)
@@ -3523,11 +3837,17 @@ func _enter_air(a) -> void:
 	if a is TwoWheeler:
 		hud.show_toast("Cykel: W pedal, Shift stand on the pedals, B bell" if a.kind == TwoWheeler.BIKE else "Knallert: I starts it, 45 km/h flat out")
 		return
+	if a == lhg:
+		hud.show_toast("Landhelgisgæslan TF-LHG: the coast guard's helicopter")
+		return
+	if a is Node and a.has_method("title"):
+		hud.show_toast(a.title())
+		return
 	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Boeing 747 SE-LNA \"Linnéa\" · I quick start, V flight deck" if a == jumbo else ("Snowmobile" if a is Snowmobile else (("DSB IC3 · København H – Aarhus H" if a.dk else "SJ Rc6 and InterCity coaches") if a is Train else (("JAS 39 Gripen E · F 17 · I starts it, V for the cockpit" if a is Gripen else "VX-1 VTOL fighter") if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat"))))))))
 
 func _exit_air() -> void:
 	if aircraft == null: return
-	if aircraft in [heli, plane, jumbo, jet, gripen, alien, rocket] and _airborne(aircraft):
+	if aircraft in _air_list() and _airborne(aircraft):
 		_bail_out()
 		return
 	if not aircraft.leave():
@@ -3583,9 +3903,13 @@ func _force_exit() -> void:
 	player.vx = 0; player.vy = 0; player.vz = 0; player.ground = true
 	player.yaw = yaw + PI
 
+## Everything that flies (and so can explode, be bailed out of, and has its own loop).
+func _air_list() -> Array:
+	return [heli, plane, jumbo, jet, gripen, alien, rocket] + ([lhg] if lhg else [])
+
 ## In the air (or moving fast on the runway's not enough: in the air).
 func _airborne(a) -> bool:
-	if a == heli: return not heli.landed
+	if a is Helicopter: return not a.landed
 	return not a.on_ground
 
 ## F in flight: out you go. From the VX-1 that's the ejection seat; from anything else you jump,
@@ -3624,9 +3948,9 @@ func _bail_out() -> void:
 			player.pitch = 0.0
 			hud.show_toast("The escape capsule brings you home, 2.6 km over Midtown. Space opens your parachute.")
 			return
-		if a == heli:
-			heli.engine = false
-			heli.collective = 0.0
+		if a is Helicopter:
+			a.engine = false
+			a.collective = 0.0
 		elif a == alien:
 			pass        # (it hovers where you left it)
 		elif a == rocket:
@@ -3745,12 +4069,16 @@ func _drive(dt: float) -> void:
 	var bump := fleet.drive(car, dt, accel, brake, st, Input.is_action_pressed("jump") or interior.parked_brake(),
 			interior.gear(), interior.running())
 	_lap_timer(car, x0, z0, dt)
+	if car.drowned and interior.running():
+		interior.st.ign = 1
+		interior.synth.play("clunk")
+		hud.show_toast("Water over the air intake: the engine's drowned. Too deep for this one (a Super Jeep breathes through its snorkel).")
 	player.x = car.x; player.z = car.z; player.y = car.y
 	if chase:
 		var H := car.yaw + drive_look
 		var el := clampf(0.3 - player.pitch, -0.08, 1.4)
-		var D := 22.0 if car.truck else 7.5
-		var ty := car.y + (3.2 if car.truck else Vehicle.HEIGHT * 0.6)
+		var D := 22.0 if car.truck else (16.0 if car.bus else (9.0 if car.jeep else 7.5))
+		var ty := car.y + (3.2 if car.truck else (2.6 if car.bus else (1.6 if car.jeep else Vehicle.HEIGHT * 0.6)))
 		var p := Vector3(car.x - sin(H) * cos(el) * D, ty + sin(el) * D, car.z - cos(H) * cos(el) * D)
 		p.y = maxf(p.y, City.ground_y(p.x, p.z) + 0.6)
 		cam.position = p
@@ -4492,7 +4820,7 @@ func _process(delta: float) -> void:
 	var dt := minf(0.05, delta)
 	clock += dt
 	_frame += 1
-	for v in [heli, plane, jumbo, jet, gripen, alien, rocket]:
+	for v in _air_list():
 		if _runs(v): v.fly(dt)
 	_tk("aircraft")
 	if home:
@@ -4500,6 +4828,7 @@ func _process(delta: float) -> void:
 		ferry.fly(dt)
 		for sled in sleds: sled.fly(dt)
 		for tw in wheels2: tw.fly(dt)
+		if is_rides: is_rides.fly(dt, cam.global_position)
 		train.fly(dt)
 		if dk_train: dk_train.fly(dt)
 		_tk("boats, train")
@@ -4655,7 +4984,7 @@ func _process(delta: float) -> void:
 	if shk > 0.01:
 		cam.global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * shk * 0.35
 		cam.rotate_object_local(Vector3.BACK, randf_range(-1, 1) * shk * 0.02)
-	var zoom_held: bool = playing and gear.mode == "" and not receiver.on and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and not aircraft.cockpit.hover.is_empty())))
+	var zoom_held: bool = playing and gear.mode == "" and not receiver.on and (Input.is_action_pressed("zoom") or (Input.is_action_pressed("zoom_mouse") and (driving == null or interior.hover.is_empty()) and not (flying and aircraft.get("cockpit") != null and not aircraft.cockpit.hover.is_empty())))
 	zoom_k += ((0.36 if zoom_held else 1.0) - zoom_k) * minf(1, dt * 9)
 	var zf := player.fov * zoom_k
 	if absf(cam.fov - zf) > 0.04 and not skydiving: cam.fov = zf
@@ -4729,12 +5058,16 @@ func _update_hint() -> void:
 		t = _ferry_hint()
 	elif flying:
 		t = aircraft.hint()
-		if aircraft in [heli, plane, jumbo, jet, alien, rocket] and _airborne(aircraft):
+		if aircraft in _air_list() and aircraft != gripen and _airborne(aircraft):
 			t += "  ·  F: " + ("EJECT" if aircraft is Jet else ("escape capsule" if aircraft == rocket and (rocket.zone == 1 or rocket.global_position.y > 15000.0) else "jump (you've a parachute)"))
 	elif driving:
 		t = interior.hint()
 	elif heli.near(Vector3(player.x, player.y, player.z)):
 		t = "Press F to board the helicopter."
+	elif lhg and lhg.near(Vector3(player.x, player.y, player.z)):
+		t = "Press F to board the coast guard's helicopter."
+	elif is_rides and is_rides.board_hint(Vector3(player.x, player.y, player.z)) != "":
+		t = is_rides.board_hint(Vector3(player.x, player.y, player.z))
 	elif plane.near(Vector3(player.x, player.y, player.z)):
 		t = "Press F to board the Cessna."
 	elif jumbo.near(Vector3(player.x, player.y, player.z)):
@@ -4851,6 +5184,18 @@ func _feed_menu() -> void:
 	for lp in landmarks.places: mk.append([lp[1], Color("b06ad8"), lp[2], true])
 	if fleet.hyper_car: mk.append([Vector2(fleet.hyper_car.x, fleet.hyper_car.z), Color("f28a12"), "Vind RS", true])
 	if fleet.rally_car: mk.append([Vector2(fleet.rally_car.x, fleet.rally_car.z), Color("2a5ad8"), "Ulv R4", true])
+	# Iceland's vehicles
+	for c in fleet.own_models:
+		mk.append([Vector2(c.x, c.z), Color("f2c418") if c.bus else Color("e8e8e4"), "Strætó" if c.bus else "Super Jeep", true])
+	if lhg: mk.append([Vector2(lhg.global_position.x, lhg.global_position.z), Color("e8641c"), "TF-LHG", true])
+	if is_rides:
+		for r in is_rides.rides:
+			var rp := Vector2(r.global_position.x, r.global_position.z)
+			if r is Horse: mk.append([rp, Color("a8642a"), r.horse_name, true])
+			elif r is Boat: mk.append([rp, Color("d84aff"), r.title_s, true])
+			elif r is Amphibian: mk.append([rp, Color("f2c418"), "Amphibious boat", true])
+			elif r is Norrona: mk.append([rp, Color("1c2c5c"), "Norröna", true])
+		if is_rides.rettir: mk.append([is_rides.rettir.c, Color("6a8a3a"), "Réttir", true])
 	if Racetrack.ready: mk.append([Racetrack.C, Color("d0201a"), "Skåneringen", true])
 	# the hunting life: the shop and its range, your cabin (or the one for sale), the towers
 	mk.append([Jaktbod.SHOP, Color("3a9a4a"), "Jakt & Fiske", true])

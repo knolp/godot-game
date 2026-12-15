@@ -24,6 +24,7 @@ var tail_mat: StandardMaterial3D
 var ski_n: Array = []
 var colour := 0xc8202a
 var home: Transform3D
+var home_fuel := Vector3.INF      # (a jerrycan by where it's kept: the glacier tours' hut)
 
 var yaw := 0.0
 var v := 0.0
@@ -227,17 +228,19 @@ func key(code: int, pressed: bool) -> bool:
 			cockpit.press("GRIPS", 1)
 			return true
 		KEY_G:
-			if City.north and City.north.pump_near(global_position.x, global_position.z, 6.0):
+			if (City.north and City.north.pump_near(global_position.x, global_position.z, 6.0)) or (home_fuel != Vector3.INF and global_position.distance_to(home_fuel) < 12.0):
 				fuel = 1.0
 				toast.emit("Tank filled")
 				synth.play("chime")
 			else:
-				toast.emit("Find a fuel pump: Huoltoasema, or Fjordbu Bensin")
+				toast.emit("Find a fuel pump: Huoltoasema, or Fjordbu Bensin" if home_fuel == Vector3.INF else "Fuel's at the glacier tours' hut, where it was parked")
 			return true
 	return false
 
 ## Is there snow or ice under the skis?
 func snowy(x: float, z: float) -> bool:
+	# (Iceland's ice caps: Vatnajökull and the rest, snow over the ice all year)
+	if City.iceland and City.iceland.contains(x, z): return City.iceland.kind_at(x, z) == IcelandLand.I_ICE
 	if City.north and City.north.contains(x, z):
 		return World.snow_cover(x, z) > 0.35 or City.north.lake_q(x, z) < 1.1
 	if City.norway and City.norway.contains(x, z):

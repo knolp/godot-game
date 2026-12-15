@@ -1417,6 +1417,81 @@ The landscape aims at a photo look rather than flat colour:
   grass, the camera look) for weaker graphics cards, and a shorter view distance also brings the
   detailed trees closer in. **Optimise for integrated graphics** does both.
 
+### Iceland's vehicles
+
+- **Super Jeeps** (superjeep.gd): two of them, one in Reykjavík and one at Hella, where the highland
+  roads start. A boxy four-by-four lifted over 38-inch tyres, with wide flares, a snorkel up the
+  pillar, a bull bar and winch, a roof rack with a light bar and jerrycans. Loose ground hardly
+  bothers it. The F-roads' glacier-river fords run about 0.65 m deep at the wheels. Any car's
+  engine drowns once the water's over its air intake (`Vehicle.wade`: an ordinary car 0.45 m, the
+  jeep with its snorkel 1.25 m), and nothing drives on into water much deeper than that.
+  Water depth comes from `City.water_surface()` / `City.water_depth()` (the sea, open lakes,
+  Iceland's rivers).
+- **Strætó** (city_bus.gd): Reykjavík's yellow 12 m city bus, drivable, route 14 to Hlemmur. It's
+  in no hurry, with a low first gear for the hills. Iceland's traffic buses are yellow too, and its
+  timber lorries are hired campervans (there are no forests to log).
+- **Landhelgisgæslan's helicopter**: the coast guard's, orange and white with its blue band
+  (TF-LHG), on the hard standing by Reykjavík harbour. It's the helicopter you know, in its colours.
+- **A snowmobile on Vatnajökull**: up on the ice cap, past its steep snout, where it's gentle
+  enough to ride off. Snowmobiles count the ice caps as snow, and there's fuel where it was parked.
+- **Trillas** (`Boat.setup_model`, the Blender fishing boat): Sæbjörg GK at Grindavík, Bárður SH
+  at Ólafsvík and Búlandstindur SU at Djúpivogur, moored alongside their piers. I starts the
+  diesel, W/S set the throttle (it stays where you leave it), A/D the rudder, B the horn, G fuel at
+  her own harbour, V the wheelhouse. The harbours are dredged to about 5 m along the piers so they
+  float there.
+- **Whale watching from Húsavík**: Skjálfandi, the old oak boat, the same lines at twice the size.
+  Out in the bay three humpbacks breathe at the surface, blowing every ten seconds. They arch over
+  into the dive with the flukes lifting clear, stay down a minute or so, and come up somewhere
+  else; now and then one breaches clean out of the water. Within 400 m you're told when you've
+  seen one.
+- **The amphibious boat at Jökulsárlón** (amphibian.gd): a yellow hull on four big wheels, the
+  driver's cab in front, benches under a canopy frame. It drives down the beach on its wheels and
+  straight into the lagoon, floats once the water lifts it, and a propeller takes it slowly
+  among the icebergs. The bergs are solid (fewer of them now, so there's room). The lagoon is
+  deep, as Iceland's deepest lake should be.
+- **Riding horses** (horse.gd, tools/models/iceland/riding_horse.py): Glói, a chestnut by Hella,
+  and Skjóni, a grey by the réttir in Skagafjörður. They're rigged in Blender and animated in
+  their gaits: walk, trot, the tölt (four beats, the back dead level, the forelegs high), canter,
+  and the flying pace. Each animation is one stride long, played at the rate the ground goes by.
+  - **Controls:** tap W for more, S for less (walk, tölt, canter); T switches the middle gait
+    between tölt and trot; P lets a fast horse go into the flying pace for as long as it has the
+    breath (about 43 km/h). A/D are the reins, V switches views.
+  - **The ride:** the camera rides on the saddle bone, so the trot bounces you and the tölt
+    carries you level. The hooves beat each gait's rhythm. The rider (a lopapeysa, a black
+    helmet) shows from outside.
+  - **What it won't do:** it fords what a car can't but won't swim, won't climb what it can't,
+    and slides along a fence or wall rather than stopping dead.
+- **Göngur and réttir** (rettir.gd): in Skagafjörður, a round fold of stone and turf: the ring,
+  the farms' pens round it, and two long wing walls funnelling to its gate. 18 sheep graze up on
+  the heath above. Ride at them and they bunch and run from you; ride round behind them and you
+  can drive them down. Once in the ring they stay. All of them in pays 8000 kr, and five minutes
+  later they're back on the hill.
+- **The Norröna** (norrona.gd): the big ferry between Skagen and Seyðisfjörður, on a timetable.
+  - **In port:** two minutes alongside a concrete jetty, then she swings round and sails. At
+    Seyðisfjörður she berths at the fjord's mouth, the inner fjord being too narrow and shoal.
+  - **The crossing:** about 5 km of sea, about 11 minutes, on a course found at load time over
+    the water, clear of the coasts.
+  - **Aboard:** F at the jetty when she's in takes you aboard as a passenger; you ride on the top
+    deck. T runs the crossing 16 times as fast, V shows the ship from outside, and F at the other
+    end takes you ashore. The jetty tells you when she's next due.
+- **An Icelandic airliner** on the airways (airliners.gd, the made-up "ÍSFLUG" in navy and gold):
+  out from Småland Airport, down past Hella's airstrip and low over Reykjavík, round the
+  Westfjords and home. Iceland has no runway long enough for a jet: Hella's is 520 m.
+- The hull every boat is built from (`Boat.hull_mesh`) had its faces wound inside out, so from
+  outside you saw the hull's lining instead of its paint (white on grey, easy to miss). Fixed for
+  all of them.
+- `--istest --shot /tmp/x.png` runs everything above headless and reports on it:
+  - the jeep and an ordinary car through the same F-road ford;
+  - the bus; each boat out of her harbour; the whales over ten minutes;
+  - the amphibious boat into the lagoon;
+  - each horse in each gait, then a scripted rider gathering the flock (all 18 in, in under five
+    minutes);
+  - a whole crossing of the Norröna; the airliner's round;
+  - mounting, the saddle's eye height and getting down, through main's own F;
+  - the snowmobile on the ice.
+  
+  `--horseshow` puts the riders up for screenshots.
+
 ## Denmark's and Iceland's road network
 
 Both countries' roads are planned offline (tools/denmark_plan.py, tools/iceland_plan.py), signed off

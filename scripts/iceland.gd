@@ -182,7 +182,9 @@ func _ford_y(r: Dictionary, p: Vector2) -> float:
 	if r.kind == "track":
 		var rv := river_at(p.x, p.y, 2.0)
 		if is_nan(rv) or rv > terrain(p.x, p.y) + 6.0: return NAN
-		return rv - 0.45
+		# (a real glacier-river ford: two thirds of a metre over the gravel, deeper than an
+		# ordinary car's air intake, nothing to a Super Jeep or a horse)
+		return rv - 0.72
 	var rb := river_at(p.x, p.y, 3.0)
 	# (only a river down at the road's level is one it crosses: one up a hillside beside a road
 	# in a cutting isn't)
@@ -213,6 +215,41 @@ func _settlement_pads() -> void:
 			var lr: float = {"farm": 24.0, "hallgrimskirkja": 34.0, "harpa": 32.0, "perlan": 22.0, "greenhouses": 26.0, "powerplant": 40.0, "glaumbaer": 18.0, "hut": 5.0, "thingvellir": 18.0}.get(f.k, 10.0)
 			_level(c, lr, terrain(c.x, c.y))
 		if f.k == "airport": _airfield(Vector2(f.x, f.z), float(f.yaw), f.get("fixed", false))
+		if f.k == "pier": _dredge(Vector2(f.x, f.z), float(f.yaw), float(f.len))
+		if f.k == "jokulsarlon": _deepen(Vector2(f.x, f.z), 170.0, 95.0, 9.0)
+
+## A lagoon's bed lowered (Jökulsárlón is Iceland's deepest lake, not a puddle): deeper the further
+## from its shore, down to `depth` under the sea's level, within an ellipse round c.
+func _deepen(c: Vector2, rx: float, rz: float, depth: float) -> void:
+	for j in range(maxi(0, int((c.y - rz - Z0) / CS)), mini(NZC, int((c.y + rz - Z0) / CS) + 1) + 1):
+		for i in range(maxi(0, int((c.x - rx - X0) / CS)), mini(NXC, int((c.x + rx - X0) / CS) + 1) + 1):
+			var nn := j * (NXC + 1) + i
+			if H[nn] > City.WATER_Y + 0.2: continue
+			var x := X0 + i * CS
+			var z := Z0 + j * CS
+			var e := Vector2((x - c.x) / rx, (z - c.y) / rz).length()
+			if e > 1.0: continue
+			var t := clampf((-sd(x, z) - 2.0) / 14.0, 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.0, e))
+			H[nn] = minf(H[nn], lerpf(H[nn], City.WATER_Y - depth, t))
+
+## The harbour alongside a pier dredged to 5 m, so a boat lies afloat at it (the sea off Iceland's
+## villages shoals to a metre or two): along both sides and round the end, easing back to the
+## natural bottom 14 m out; only the sea bed is touched, never the shore.
+func _dredge(p: Vector2, a: float, ln: float) -> void:
+	var u := Vector2(cos(a), sin(a))
+	var n := Vector2(-u.y, u.x)
+	var c := p + u * (ln * 0.5 + 4.0)
+	var reach := ln * 0.5 + 26.0
+	for j in range(maxi(0, int((c.y - reach - Z0) / CS)), mini(NZC, int((c.y + reach - Z0) / CS) + 1) + 1):
+		for i in range(maxi(0, int((c.x - reach - X0) / CS)), mini(NXC, int((c.x + reach - X0) / CS) + 1) + 1):
+			var nn := j * (NXC + 1) + i
+			if H[nn] > City.WATER_Y + 0.5: continue
+			var q := Vector2(X0 + i * CS, Z0 + j * CS) - c
+			var along := absf(q.dot(u)) - (ln * 0.5 + 6.0)
+			var across := absf(q.dot(n)) - 12.0
+			var out := maxf(along, across)
+			var t := 1.0 - smoothstep(0.0, 14.0, out)
+			if t > 0.0: H[nn] = minf(H[nn], lerpf(H[nn], City.WATER_Y - 3.4, t))
 
 var runway := []        # [centre, along, half length, half width, y]
 ## Keflavík: a level strip for the runway (the terminal stands beside it).

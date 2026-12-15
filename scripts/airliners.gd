@@ -23,6 +23,7 @@ const LIVERIES := [
 	{"name": "CORAL SEA", "fin": 0x0f8b8d, "band": 0x0f8b8d, "band2": 0xff7f50, "reg": "VH-CSE"},
 	{"name": "NORDLYS", "fin": 0x5b2a86, "band": 0x5b2a86, "band2": 0x2ec4b6, "reg": "SE-NLY"},
 	{"name": "OUTBACK FREIGHT", "fin": 0xcc5500, "band": 0x6a3a1a, "band2": 0xcc5500, "reg": "VH-OBF", "cargo": true},
+	{"name": "ÍSFLUG", "fin": 0x1c2c5c, "band": 0x1c2c5c, "band2": 0xe0b030, "reg": "TF-ISA"},
 ]
 
 var planes: Array = []        # {node, pos: PackedVector3Array (true), up, cum, s, v, phase, alt}
@@ -116,6 +117,11 @@ func setup(ct: Continent) -> void:
 		# up the east coast: Cairns - Brisbane - Sydney - Melbourne and back inland
 		[[L.call(145.75, 16.9, 2600.0), L.call(150.5, 23.0, 10000.0), L.call(153.0, 27.4, 3500.0), L.call(151.2, 33.6, 2800.0),
 			L.call(145.0, 37.6, 2500.0), L.call(147.0, 33.0, 10500.0), L.call(147.5, 22.0, 11000.0)], 1, [1]],
+		# Småland - Iceland: out over the sea, down low over Hella's airstrip and Reykjavík, out north
+		# round the Westfjords and home high over the ocean
+		[[H.call(1200, 1600, 3200), H.call(-1800, -600, 9500.0), H.call(-5200, -1900, 5000.0), H.call(-6500, -2380, 900.0),
+			H.call(-7500, -2650, 700.0), H.call(-8300, -3100, 2500.0), H.call(-7600, -4900, 8000.0), H.call(-3500, -2600, 10500.0),
+			H.call(-200, 600, 7000.0)], 1, [6]],
 		# round the world, high over the home map
 		[[P.call(D0 + 30000.0, -0.6, 11000.0), H.call(-2500, -1800, 10500.0), H.call(2500, 2800, 10500.0), P.call(D0 + 30000.0, 2.3, 11000.0),
 			P.call(D0 + 95000.0, 2.3, 11500.0), P.call(D0 + 95000.0, -0.6, 11500.0)], 2, [4, 2]],
@@ -129,7 +135,7 @@ func setup(ct: Continent) -> void:
 			n.visible = false
 			add_child(n)
 			planes.append({"node": n, "pos": rt[0], "up": rt[1], "cum": cum, "s": cum[cum.size() - 1] * fmod(float(k) / r[1] + 0.13 * planes.size(), 1.0), "alt": 0.0,
-				"v": CRUISE_V * (0.95 + 0.1 * fmod(planes.size() * 0.37, 1.0)), "phase": planes.size() * 0.31})
+				"v": CRUISE_V * (0.95 + 0.1 * fmod(planes.size() * 0.37, 1.0)), "phase": planes.size() * 0.31, "liv": liv.name})
 
 func _process(dt: float) -> void:
 	# placed at the end of the frame, once the camera has gone where it goes this frame (the dev

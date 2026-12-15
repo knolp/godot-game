@@ -14,6 +14,7 @@ var col: CityCollision
 var mm := {}           # part name -> MultiMesh
 var hyper_car: Vehicle = null
 var rally_car: Vehicle = null
+var own_models: Array = []      # the Super Jeeps and the bus: cars with their own models and lamps
 var head_mat: StandardMaterial3D
 var tail_mat: StandardMaterial3D
 
@@ -286,6 +287,8 @@ func adopt(car: Vehicle) -> void:
 ## The bounds of the car's body as drawn (for its lamps), or the sedan's.
 func body_box(car: Vehicle) -> AABB:
 	if car.rally: return AABB(Vector3(-0.88, 0.2, -2.04), Vector3(1.76, 1.25, 4.1))
+	if car.jeep: return AABB(Vector3(-1.0, 0.9, -2.45), Vector3(2.0, 1.4, 4.9))
+	if car.bus: return AABB(Vector3(-1.28, 0.3, -6.0), Vector3(2.56, 2.8, 12.0))
 	if car.hyper: return AABB(Vector3(-1.0, 0.2, -2.33), Vector3(2.0, 0.95, 4.66))
 	if car.look >= 0 and model_meshes[car.look] != null:
 		return (model_meshes[car.look] as Mesh).get_aabb()
@@ -332,6 +335,54 @@ func make_rally(root: Node3D, x: float, z: float, yaw: float) -> void:
 	place(car)
 	rally_car = car
 	print("  rally car at (%.1f, %.1f)" % [x, z])
+
+## Iceland's Super Jeep (superjeep.gd) at (x, z) facing yaw: its own model, not a street car.
+func make_jeep(root: Node3D, x: float, z: float, yaw: float, paint: Color) -> Vehicle:
+	var car := Vehicle.new()
+	car.index = cars.size()
+	car.x = x; car.z = z; car.yaw = yaw
+	car.y = City.ground_y(x, z)
+	car.jeep = true
+	car.top = 42.0           # about 150 km/h, and it feels it
+	car.acc = 7.5
+	car.grip_k = 1.0
+	car.drag_k = 0.0009
+	car.half_len = 2.5
+	car.wheelbase = 2.85
+	car.wade = 1.25          # the snorkel's mouth is up by the roof
+	car.cab_lift = Vector3(0, 0.55, -0.1)
+	car.paint = paint
+	car.model = SuperJeep.build(paint)
+	root.add_child(car.model)
+	cars.append(car)
+	col.update_car(car)
+	place(car)
+	own_models.append(car)
+	return car
+
+## Reykjavík's yellow Strætó (city_bus.gd) at (x, z) facing yaw.
+func make_bus(root: Node3D, x: float, z: float, yaw: float, route: String, dest: String) -> Vehicle:
+	var car := Vehicle.new()
+	car.index = cars.size()
+	car.x = x; car.z = z; car.yaw = yaw
+	car.y = City.ground_y(x, z)
+	car.bus = true
+	car.top = 24.0           # about 85 km/h
+	car.acc = 3.6           # (a low first gear: it climbs Reykjavík's hills, slowly)
+	car.grip_k = 0.9
+	car.drag_k = 0.0012
+	car.half_len = CityBus.HALF_LEN
+	car.wheelbase = 6.0
+	car.wade = 0.7
+	car.cab_lift = Vector3(0.2, 1.05, 4.9)
+	car.paint = CityBus.YELLOW
+	car.model = CityBus.build(route, dest)
+	root.add_child(car.model)
+	cars.append(car)
+	col.update_car(car)
+	place(car)
+	own_models.append(car)
+	return car
 
 ## A road train: a prime mover and three trailers following on behind (Australia, continent.gd),
 ## at (x, y, z) facing yaw. Not one of the street cars: its own models, and out round the planet.
@@ -424,6 +475,10 @@ func _blocked(car: Vehicle, nx: float, nz: float, nyaw: float) -> bool:
 			# round the planet there's no map edge, only the sea: drive to the water's edge, no further
 			if Planet.far and City.ground_y(px, pz) < Planet.SEA - 0.4: return true
 			if col.hits(px, pz, car.y + 0.3, 0.05, car): return true
+	# water too deep to go on into: a bit past where the engine drowns, the car would float off
+	if not Planet.far:
+		var ws := City.water_surface(nx + s * 2.0, nz + c * 2.0)
+		if not is_nan(ws) and ws - City.ground_y(nx + s * 2.0, nz + c * 2.0) > car.wade + 0.45: return true
 	return false
 
 ## Advance the car one step. accel and brake are pedal positions 0..1; steer_in > 0 turns left.
@@ -434,6 +489,8 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	var surf := City.grip(car.x, car.z)
 	# the rally car's tyres bite into loose ground far better than street tyres (it still slides)
 	if car.rally and surf < 0.85: surf = lerpf(surf, 0.85, 0.45)
+	# so do the Super Jeep's 38-inch tyres let down soft (and it's heavy: it doesn't slide like one)
+	if car.jeep and surf < 0.85: surf = lerpf(surf, 0.85, 0.55)
 	var G := GRIP * surf * car.grip_k
 	var stop_a := av / maxf(dt, 0.001)
 	var push := 0.0
@@ -468,6 +525,15 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 		a = signf(a) * G * 0.9
 	a -= car.drag_k * car.v * av
 	car.v += a * dt
+	# wading: the water holds it back, and over the air intake it drowns the engine
+	car.drowned = false
+	if not Planet.far:
+		# (the depth at the wheels: a ford's road runs along under the water)
+		var ws := City.water_surface(car.x, car.z)
+		var depth := 0.0 if is_nan(ws) else ws - car.y
+		if depth > 0.08:
+			car.v *= 1.0 - minf(0.85, depth * (0.5 if car.jeep else 1.1)) * dt
+			car.drowned = running and depth > car.wade
 	av = absf(car.v)
 	# steering: full lock sits just past the grip limit at speed
 	var lock := minf(MAX_STEER, atan(car.wheelbase * GRIP * (0.5 + 0.5 * surf) * 1.25 / maxf(av * av, 1)))
@@ -545,7 +611,7 @@ func set_lights(emis: float) -> void:
 	head_mat.albedo_color = City.hexc(0x888880).lerp(City.hexc(0xfff3c4), t)
 	tail_mat.albedo_color = City.hexc(0x661111).lerp(City.hexc(0xff2a1a), t)
 	for m in car_mats: (m as ShaderMaterial).set_shader_parameter("lights", t)
-	for mc in [hyper_car, rally_car]:
+	for mc in [hyper_car, rally_car] + own_models:
 		if mc == null: continue
 		(mc.model.get_meta("head") as StandardMaterial3D).albedo_color = Color(0.55, 0.55, 0.52).lerp(Color(0.95, 0.97, 1.0), maxf(t, 0.5))
 		(mc.model.get_meta("tail") as StandardMaterial3D).albedo_color = Color(0.35, 0.04, 0.03).lerp(Color(1.0, 0.1, 0.05), maxf(t, 0.4))

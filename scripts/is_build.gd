@@ -614,6 +614,7 @@ func _hvitserkur(p: Vector2) -> void:
 	A.WALL.box(q.x - 1.0, y + 9.0, q.y - 1.9, q.x + 1.0, y + 11.0, q.y + 1.9, _c(0xe8e4dc))
 	col.add_circle(q.x, q.y, 6.0, y, y + 13)
 
+const ICEBERG_R := [1.7, 4.0]     # (the two iceberg models' half-widths, about)
 func _jokulsarlon(p: Vector2) -> void:
 	# icebergs adrift in the lagoon, smaller pieces stranded on the black beach
 	var n := 0
@@ -622,10 +623,19 @@ func _jokulsarlon(p: Vector2) -> void:
 		var lk: Dictionary = L.lake_at(q.x, q.y)
 		var wet: bool = L.sd(q.x, q.y) < -3.0 and L.terrain(q.x, q.y) < City.WATER_Y - 1.0
 		if not wet and lk.is_empty(): continue
+		# (none jammed under the Ring Road's bridge over the outlet)
+		var by_road := false
+		for e in 8:
+			var w := q + Vector2.from_angle(TAU * e / 8.0) * 16.0
+			if L.bridge_y(w.x, w.y) > -90.0 or L.mask_at(w.x, w.y) & NorwayLand.M_ROAD: by_road = true
+		if by_road: continue
 		var big := _r(q.x, q.y, 7) < 0.35
-		_put("iceberg_1" if big else "iceberg_0", Vector3(q.x, City.WATER_Y - 0.4, q.y), _r(q.x, q.y, 9) * TAU, 0.6 + _r(q.x, q.y, 11) * 1.1)
+		var sc := 0.5 + _r(q.x, q.y, 11) * 0.8
+		_put("iceberg_1" if big else "iceberg_0", Vector3(q.x, City.WATER_Y - 0.4, q.y), _r(q.x, q.y, 9) * TAU, sc)
+		# (solid: the amphibious boat bumps into them rather than through)
+		col.add_circle(q.x, q.y, (ICEBERG_R[1] if big else ICEBERG_R[0]) * sc * 0.8, City.WATER_Y - 4.0, City.WATER_Y + 2.5)
 		n += 1
-		if n > 46: break
+		if n > 24: break      # (room to steer the amphibious boat between them)
 	for k in 60:
 		var a := _r(p.x, p.y, k + 600) * TAU
 		var q := p + Vector2(cos(a), sin(a)) * (60.0 + _r(p.x, p.y, k + 700) * 140.0)
@@ -918,19 +928,9 @@ func _scatter() -> void:
 					if L.kind_at(q.x, q.y) != IcelandLand.I_LUPINE or L.mask_at(q.x, q.y) & NorwayLand.M_ROAD: continue
 					_put("lupines", Vector3(q.x, L.terrain(q.x, q.y) - 0.05, q.y), _r(q.x, q.y, 9) * TAU, 0.8 + _r(q.x, q.y, 12) * 0.6)
 		z += step
-	# whales in Skjálfandi, off Húsavík
+	# (the whales in Skjálfandi are IcelandRides', is_rides.gd: they surface, blow and dive)
 	for t in L.D.towns:
 		if t[0] != "Húsavík": continue
-		for k in 2:
-			var c := Vector2(t[1], t[2]) + Vector2(-60.0 + k * 90.0, -200.0)
-			while L.sd(c.x, c.y) > -40.0 and c.y > t[2] - 500.0: c.y -= 10.0
-			var mi := MeshInstance3D.new()
-			mi.mesh = ModelLib.asset(M % "humpback")
-			mi.material_override = ModelLib.asset_mat()
-			mi.position = Vector3(c.x, City.WATER_Y - 3.0, c.y)
-			L.root.add_child(mi)
-			City.vis(mi, 1500.0)
-			whales.append([mi, c, 26.0 + k * 10.0, k * 2.7])
 		_puffins(Vector2(t[1], t[2]) + Vector2(80, -60), 120.0, 20)
 	for t in L.D.towns:
 		if t[0] == "Heimaey": _puffins(Vector2(t[1], t[2]), 110.0, 60)

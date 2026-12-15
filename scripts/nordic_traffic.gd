@@ -37,7 +37,7 @@ func _lit(c: Color, e: float) -> StandardMaterial3D:
 
 ## Take roads from any of the regions: each a dictionary with pts (PackedVector2Array, map x/z)
 ## and h (heights); tracks, paths and very short spurs are left to the walkers.
-func add_roads(list: Array) -> void:
+func add_roads(list: Array, region := "") -> void:
 	for r in list:
 		if not (r is Dictionary) or not r.has("pts") or not r.has("h"): continue
 		if r.get("kind", "") in ["track", "path", "walk", "cycle"] or r.get("path", false): continue
@@ -53,7 +53,7 @@ func add_roads(list: Array) -> void:
 		var street: bool = r.get("street", false) or r.get("kind", "") == "street"
 		var main: bool = r.get("main", false) or r.get("kind", "") == "main"
 		roads.append({"pts": pts, "h": h, "cum": cum, "w": float(r.get("w", 3.5)), "street": street, "main": main, "L": L, "dense": r.get("dense", false),
-			"ends": [[], []], "zones": []})
+			"ends": [[], []], "zones": [], "region": region})
 
 func build() -> void:
 	var t0 := Time.get_ticks_msec()
@@ -68,12 +68,16 @@ func build() -> void:
 		for k in n:
 			var kind: String = kinds[int(rng.next() * kinds.size())]
 			if r.street and kind in ["timber", "camper"]: kind = "hatch"
+			# (Iceland: no forests for a timber lorry, hired campervans everywhere, the buses yellow)
+			if r.region == "iceland":
+				if kind == "timber": kind = "camper"
+				elif kind == "bus": kind = "bus_is"
 			var v := top * (0.88 + rng.next() * 0.1)
-			if kind in ["timber", "bus", "camper"]: v = top * 0.8
+			if kind in ["timber", "bus", "bus_is", "camper"]: v = top * 0.8
 			var node := _node(kind)
 			node.visible = false
 			cars.append({"road": ri, "s": (k + rng.next() * 0.6) * r.L / n, "dir": 1.0 if k % 2 == 0 else -1.0, "v": v, "top": v,
-				"f": v / top, "big": kind in ["timber", "bus", "camper"], "node": node, "i": 0, "len": 12.0 if kind in ["timber", "bus"] else 5.0, "near": false})
+				"f": v / top, "big": kind in ["timber", "bus", "bus_is", "camper"], "node": node, "i": 0, "len": 12.0 if kind in ["timber", "bus", "bus_is"] else 5.0, "near": false})
 	var nj := _junctions()
 	print("  nordic traffic: %d cars on %d roads, %d junctions, %d ms" % [cars.size(), roads.size(), nj, Time.get_ticks_msec() - t0])
 
@@ -363,10 +367,10 @@ func _mesh(kind: String, variant: int) -> Array:
 			g.box(-1.0, 1.2, 3.8, 1.0, 2.6, 3.85, Color(0.85, 0.72, 0.55))      # cut ends
 			g.box(-1.0, 1.2, -5.85, 1.0, 2.6, -5.8, Color(0.85, 0.72, 0.55))
 			wheel_z = [5.4, 1.0, -3.8, -5.0]
-		"bus":
-			# a red regional bus
+		"bus", "bus_is":
+			# a red regional bus (in Iceland a yellow one, as Reykjavík's Strætó)
 			front = 6.0; back = -6.0; hw = 1.27
-			var red := Color(0.78, 0.1, 0.08)
+			var red := CityBus.YELLOW if kind == "bus_is" else Color(0.78, 0.1, 0.08)
 			g.box(-hw, 0.4, back, hw, 3.1, front, red)
 			g.box(-hw - 0.01, 1.4, -5.6, hw + 0.01, 2.6, 5.7, glass)
 			g.box(-hw + 0.05, 1.0, 5.6, hw - 0.05, 2.8, 6.02, glass)

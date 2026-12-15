@@ -64,6 +64,9 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material, rot := Vec
 	b.size = size
 	return _mesh(parent, b, mat, pos, rot)
 
+var livery := ""          # "lhg": the Icelandic coast guard's
+var reg := "OH-HKJ"
+
 func setup(collision: CityCollision, at: Transform3D) -> void:
 	col = collision
 	spawn = at
@@ -87,7 +90,8 @@ func reset() -> void:
 func _build() -> void:
 	body = Node3D.new()
 	add_child(body)
-	var red := _mat(0xc9302c, 0.35)
+	# (the coast guard's, Landhelgisgæslan's: day-glo orange over white, with its blue band)
+	var red := _mat(0xe8641c if livery == "lhg" else 0xc9302c, 0.35)
 	var white := _mat(0xf2f2ee, 0.4)
 	var dark := _mat(0x2b2e33, 0.6)
 	var metal := _mat(0x9aa1a8, 0.3, 0.8)
@@ -137,7 +141,7 @@ func _build() -> void:
 	# registration
 	for side in [-1.0, 1.0]:
 		var l := Label3D.new()
-		l.text = "OH-HKJ"
+		l.text = reg
 		l.font_size = 64
 		l.pixel_size = 0.006
 		l.modulate = Color.WHITE
@@ -145,6 +149,19 @@ func _build() -> void:
 		l.rotation.y = side * PI / 2
 		body.add_child(l)
 		exterior.append(l)
+	if livery == "lhg":
+		var blue := _mat(0x1c3f8a, 0.4)
+		for side in [-1.0, 1.0]:
+			exterior.append(_box(body, Vector3(0.04, 0.16, 2.6), Vector3(side * 1.12, 1.62, -0.3), blue))
+			var g := Label3D.new()
+			g.text = "LANDHELGISGÆSLAN"
+			g.font_size = 64
+			g.pixel_size = 0.0028
+			g.modulate = Color("1c3f8a")
+			g.position = Vector3(side * 1.13, 1.32, -0.3)
+			g.rotation.y = side * PI / 2
+			body.add_child(g)
+			exterior.append(g)
 	# exterior lights: red on the left, green on the right, white on the tail; strobe and beacon
 	lights.nav_l = _lamp(Vector3(1.08, 1.55, 0.6), 0xff2010)
 	lights.nav_r = _lamp(Vector3(-1.08, 1.55, 0.6), 0x20ff40)

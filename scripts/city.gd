@@ -164,6 +164,30 @@ static func land_y(x: float, z: float) -> float:
 	if iceland and iceland.contains(x, z): return iceland.terrain(x, z)
 	return -8.0
 
+## The water's surface at (x, z): the sea, an open lake, one of Iceland's rivers; NAN where there's
+## none (dry land, a bridge, ice). What a car wades through, a horse fords, a boat floats on.
+static func water_surface(x: float, z: float) -> float:
+	if Planet.far: return Planet.SEA if Planet.land(x, z) < Planet.SEA else NAN
+	if x >= XMIN and x <= XMAX and z >= ZMIN and z <= ZMAX: return NAN
+	for L in [iceland, denmark, south, norway]:
+		if L == null or not L.contains(x, z): continue
+		if L.bridge_y(x, z) > -90.0: return NAN
+		var t: float = L.terrain(x, z)
+		var s := WATER_Y if t < WATER_Y else NAN
+		var l: Dictionary = L.lake_at(x, z)
+		if not l.is_empty() and not l.frozen and float(l.level) > t: s = float(l.level) if is_nan(s) else maxf(s, float(l.level))
+		if L == iceland:
+			var rv := iceland.river_at(x, z)
+			if not is_nan(rv) and rv > t: s = rv if is_nan(s) else maxf(s, rv)
+		return s
+	return WATER_Y if land_y(x, z) < WATER_Y else NAN
+
+## How deep the water is at (x, z) over the bottom (0 on dry land).
+static func water_depth(x: float, z: float) -> float:
+	var s := water_surface(x, z)
+	if is_nan(s): return 0.0
+	return maxf(0.0, s - land_y(x, z))
+
 ## How much grip the surface gives a tyre: 1 on city tarmac, less on snow and much less on ice.
 static func grip(x: float, z: float) -> float:
 	if Planet.far: return Planet.grip(x, z)

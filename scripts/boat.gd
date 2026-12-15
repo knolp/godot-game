@@ -74,10 +74,11 @@ static func hull_mesh(L: float, B: float, Hs: float, top_c: Color, bottom_c: Col
 		var keel := -0.35 * Hs * (1.0 - 0.5 * t)
 		var chine_y := -0.05 * Hs
 		secs.append([Vector3(0, keel, z), Vector3(bw * 0.85, chine_y, z), Vector3(bw, sheer, z), Vector3(-bw * 0.85, chine_y, z), Vector3(-bw, sheer, z)])
+	# (Godot's front faces wind clockwise as seen from outside)
 	var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, colr: Color) -> void:
 		st.set_color(colr)
-		st.add_vertex(a); st.add_vertex(c); st.add_vertex(b)
-		st.add_vertex(a); st.add_vertex(d); st.add_vertex(c)
+		st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
+		st.add_vertex(a); st.add_vertex(c); st.add_vertex(d)
 	for i in N:
 		var s0: Array = secs[i]
 		var s1: Array = secs[i + 1]
@@ -202,6 +203,46 @@ func setup_speedboat(collision: CityCollision, at: Transform3D) -> void:
 	global_transform = at
 	yaw = at.basis.get_euler().y
 	_place(0.0)
+
+## A boat from one of the Blender models (Iceland's trilla, assets/models/iceland/), scaled k: the
+## inshore fishing boat (kind "trilla", 8 m) or Húsavík's old oak boat taking people out to the
+## whales (kind "whaleboat", the same lines at about 15 m). A diesel thudding under the wheelhouse;
+## you steer from the wheelhouse (or V for the view from astern).
+var eye_local := Vector3.INF
+var title_s := ""
+var home_p := Vector3.INF
+func setup_model(collision: CityCollision, at: Transform3D, glb: String, k: float, which: String, name_s: String) -> void:
+	kind = which
+	col = collision
+	title_s = name_s
+	length = 8.0 * k; beam = 2.9 * k; draft = 0.9 * k
+	top = 5.2 if which == "trilla" else 6.0          # about 10 and 12 knots
+	accel = 0.9 if which == "trilla" else 0.7
+	turn = 0.55 if which == "trilla" else 0.4
+	synth = CarSynth.new()
+	add_child(synth)
+	model = Node3D.new()
+	add_child(model)
+	var mi := MeshInstance3D.new()
+	mi.mesh = ModelLib.asset("res://assets/models/iceland/%s.glb" % glb)
+	mi.material_override = ModelLib.asset_mat()
+	mi.scale = Vector3(k, k, k)
+	model.add_child(mi)
+	# her name on the bows and the stern
+	for sx in [-1.0, 1.0]:
+		_label(model, name_s, Vector3(sx * 1.3 * k, 1.0 * k, 2.6 * k), 0.24 * k, Color(0.1, 0.12, 0.16), sx * PI / 2)
+	_label(model, name_s, Vector3(0, 0.95 * k, -3.95 * k), 0.24 * k, Color(0.1, 0.12, 0.16), PI)
+	eye_local = Vector3(0.35 * k, 2.35 * k, -1.05 * k)
+	global_transform = at
+	yaw = at.basis.get_euler().y
+	home_p = at.origin
+	fuel = 1.0
+	_place(0.0)
+
+func title() -> String:
+	if kind == "trilla": return "%s, a trilla: an inshore fishing boat. I starts the diesel." % title_s
+	if kind == "whaleboat": return "%s, whale-watching out of Húsavík: the humpbacks are out in Skjálfandi. I starts the diesel." % title_s
+	return title_s
 
 func setup_ferry(collision: CityCollision, arch: Archipelago) -> void:
 	kind = "ferry"
@@ -349,10 +390,17 @@ func set_cockpit(on: bool, cam: Camera3D = null) -> void:
 		if cam: cockpit.cam = cam
 
 func key(code: int, pressed: bool) -> bool:
+	if code == KEY_B and cockpit == null:
+		synth.horn = pressed
+		return true
 	if not pressed: return false
 	match code:
 		KEY_I:
 			if cockpit: cockpit.press("KEY", 1 if not engine else -1)
+			else:
+				engine = not engine
+				synth.play("click")
+				toast.emit("Diesel running. W/S throttle (it stays where you leave it), A/D the rudder" if engine else "Engine off")
 			return true
 		KEY_B:
 			if cockpit: cockpit.press("HORN", 1)
@@ -361,7 +409,11 @@ func key(code: int, pressed: bool) -> bool:
 			if cockpit: cockpit.press("NAV", 1)
 			return true
 		KEY_G:
-			if kind == "speedboat" and City.arch and Vector2(global_position.x, global_position.z).distance_to(City.arch.fuel_dock) < 9:
+			if home_p != Vector3.INF and Vector2(global_position.x - home_p.x, global_position.z - home_p.z).length() < 40.0:
+				fuel = 1.0
+				toast.emit("Tank filled at the harbour. Takk!")
+				synth.play("chime")
+			elif kind == "speedboat" and City.arch and Vector2(global_position.x, global_position.z).distance_to(City.arch.fuel_dock) < 9:
 				fuel = 1.0
 				toast.emit("Tank filled at Båtmacken. Tack!")
 				synth.play("chime")
@@ -378,7 +430,7 @@ func _hits(p: Vector3) -> bool:
 func _place(dt: float) -> void:
 	var t := Time.get_ticks_msec() / 1000.0 + global_position.x * 0.01
 	var plane := clampf((absf(v) - 6.0) / 9.0, 0.0, 1.0) if kind == "speedboat" else 0.0
-	var swell := 0.6 if kind == "speedboat" else 0.25
+	var swell := 0.6 if kind == "speedboat" else (0.5 if kind == "trilla" else (0.35 if kind == "whaleboat" else 0.25))
 	var want_p := -0.09 * plane + (-0.04 * clampf(throttle, 0, 1) if kind == "speedboat" and absf(v) > 2 else 0.0) + sin(t * 1.7) * 0.012 * swell
 	var want_r := rudder * clampf(absf(v) / top, 0, 1) * (0.14 if kind == "speedboat" else 0.03) + sin(t * 1.3 + 1.0) * 0.02 * swell
 	_pitch += (want_p - _pitch) * minf(1.0, dt * 3.0)
@@ -387,9 +439,13 @@ func _place(dt: float) -> void:
 	var p := global_position
 	global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _pitch) * Basis(Vector3.BACK, _roll), Vector3(p.x, y, p.z))
 
+var bot := Vector2.INF      # tests: (throttle, rudder) instead of the keyboard
 func fly(dt: float) -> void:
 	_bump_t -= dt
-	if kind == "ferry":
+	if bot != Vector2.INF:
+		throttle = bot.x
+		rudder = bot.y
+	elif kind == "ferry":
 		if auto and not helm: _autopilot(dt)
 		elif helm: _manual()
 	elif occupied:
@@ -534,17 +590,23 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 	if chase or kind == "ferry":
 		var H := yaw + look
 		var el := clampf(0.25 - pitch_in, -0.05, 1.4)
-		var D := 10.0 if kind == "speedboat" else 32.0
-		var ty := p.y + (1.5 if kind == "speedboat" else 5.0)
+		var D := 10.0 if kind == "speedboat" else (14.0 if kind == "trilla" else (24.0 if kind == "whaleboat" else 32.0))
+		var ty := p.y + (1.5 if kind == "speedboat" else (2.5 if kind == "trilla" else (4.0 if kind == "whaleboat" else 5.0)))
 		var c := Vector3(p.x - sin(H) * cos(el) * D, ty + sin(el) * D, p.z - cos(H) * cos(el) * D)
 		c.y = maxf(c.y, City.WATER_Y + 0.8)
 		return Transform3D(Basis.looking_at(Vector3(p.x, ty, p.z) - c, Vector3.UP), c)
+	if eye_local != Vector3.INF:
+		return Transform3D(global_basis * Basis.from_euler(Vector3(pitch_in - 0.08, PI + look, 0), EULER_ORDER_YXZ), global_transform * eye_local)
 	var eye := Vector3(-SpeedboatCockpit.EYE.x, SpeedboatCockpit.EYE.y, -SpeedboatCockpit.EYE.z)
 	# glance down a little by default, so the gauges and the bow are both in view
 	return Transform3D(global_basis * Basis.from_euler(Vector3(pitch_in - 0.26, PI + look, 0), EULER_ORDER_YXZ), global_transform * eye)
 
 func hint() -> String:
 	if cockpit and cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
+	if kind in ["trilla", "whaleboat"]:
+		if not engine: return "%s: I starts the diesel. W/S throttle, A/D rudder, B horn, G fuel at her harbour. F gets off alongside a pier." % title_s
+		if fuel <= 0: return "Out of diesel."
+		return "%s · %.0f kn · W/S throttle %d%% · A/D rudder · V view · F off alongside a pier" % [title_s, knots(), roundi(throttle * 100.0)]
 	if not engine: return "Speedboat: I starts the outboard. W/S throttle, A/D steer, B horn. F gets off at a jetty."
 	if fuel <= 0: return "Out of fuel. Paddle... or fast travel."
 	return "W/S throttle (it stays where you leave it), A/D steer, B horn, L nav lights"
