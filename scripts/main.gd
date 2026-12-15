@@ -350,7 +350,11 @@ func _ready() -> void:
 	await _load_step("Drawing the map", 0.84)
 	var t1 := Time.get_ticks_msec()
 	var map_img := _world_map_image()
-	hud.map.tex = ImageTexture.create_from_image(map_img)
+	# (on the GPU in 16-bit colour: half the memory of the RGBA8 it would become, and a map
+	# doesn't show the difference; the full image stays here for the grass and the ground colours)
+	var map_gpu := map_img.duplicate() as Image
+	map_gpu.convert(Image.FORMAT_RGB565)
+	hud.map.tex = ImageTexture.create_from_image(map_gpu)
 	grass = GrassField.new()
 	add_child(grass)
 	grass.setup(map_img, col)
@@ -2665,6 +2669,10 @@ func _dev_args() -> void:
 			if im:
 				im.save_png(path.get_base_dir().path_join(w[w.size() - 1] + ".png"))
 				printerr("saved ", w[w.size() - 1])
+		get_tree().quit()
+		return
+	if args.has("--vram"):
+		await VramReport.run(self)
 		get_tree().quit()
 		return
 	if args.has("--cpuprof"):

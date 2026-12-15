@@ -1553,6 +1553,13 @@ How it works:
 
 The world is big now, so the far away is cheaper than the near:
 
+- **Video memory**: `--vram --shot /tmp/x.png` prints where it goes once the world is up
+  (scripts/vram_report.gd): textures by owner, the render targets and shadow maps, mesh geometry by
+  region, MultiMesh data. At 1600×900 it comes to about 850 MB: roughly 400 MB of mesh buffers (the
+  whole world's geometry stays loaded), 140 MB of render targets and shadow maps, 100 MB of
+  textures on materials. To keep it down, the road-sign atlas is BC7-compressed (9 MB, was 36),
+  the world map sits on the GPU in 16-bit colour (17 MB, was 34), and the lamps' shadow atlas is
+  2048² (8 MB, was 32).
 - **A loading screen** shows what's being built while the world goes up (about 20 s), with the
   3D view switched off behind it so none of that time is spent drawing.
 - **Big meshes in tiles**: a few things are built as one huge merged mesh (Midtown's facades, all
