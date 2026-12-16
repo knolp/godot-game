@@ -68,6 +68,16 @@ of the sedan's. So step 3's Blender work for the fishing boat is done. The deck 
 step 3 needs it: tubs to port, the hauler's place to starboard just aft of the wheelhouse, the net
 bin and roller at the stern. The VHF has channels but no traffic yet; that comes with step 3.
 
+### Hrafnsnes and the XF-41 Nightjar — DONE 16 Dec 2026
+
+A US experimental flight station on the north coast east of Húsavík (hrafnsnes.gd) with a
+prototype stealth fighter (xf41.gd, xf41_cockpit.gd, the model in tools/models/xf41/xf41.py), a
+holographic target range and the Raven Run. See the README. Left for later: no taxi
+lights/signs; the hangar's doors don't open further; the targets don't move about; the
+Raven Run's best time isn't saved between sessions; the XF-41 could later be a place you
+walk round (step 3). Noticed: the amphibious boat now bumps a wall 5 m out in --istest; this
+came with the field-stops commit (a617498), not with Hrafnsnes.
+
 ## 3. Moving around on other vehicles
 
 Generalise the ferry's walk-on-deck (main.gd: on_ferry, ferry_local, deck_ok) into one system:

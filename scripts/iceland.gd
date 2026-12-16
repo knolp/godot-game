@@ -245,6 +245,8 @@ func _settlement_pads() -> void:
 		_stamp(p.x,p.y,14.0,M_CLEAR)
 		_level(p,14.0,terrain(p.x,p.y))
 		places.append([stop[0],p.x,p.y,28.0,"Ísland"])
+	if "--hrsurvey" in OS.get_cmdline_user_args(): Hrafnsnes.survey(self)
+	Hrafnsnes.grade(self)
 	graded = true
 	_clear_road_beds()
 

@@ -47,6 +47,8 @@ var train: Train
 var dk_train: Train                   # the IC3 between København H and Aarhus H
 var jet: Jet
 var gripen: Gripen                   # JAS 39 at Småland Airport's west end
+var xf41: XF41                       # the XF-41 Nightjar, at Hrafnsnes on Iceland's north coast
+var hrafn: Hrafnsnes                 # its station (hrafnsnes.gd)
 var alien: AlienCraft
 var landmarks: Landmarks
 var heli: Helicopter
@@ -347,6 +349,7 @@ func _ready() -> void:
 		dk_train.toast.connect(hud.show_toast)
 	_place_two_wheelers()
 	_place_iceland_rides()
+	_place_hrafnsnes()
 	Signs.finish(self)
 	Props.finish_pools(self)
 	people = People.new()
@@ -412,6 +415,7 @@ func _ready() -> void:
 	demon.setup(col, veil_l)
 	gear.heart_used.connect(_demon_begin)
 	for v in [heli, plane, jumbo, jet, gripen, rocket]: v.exploded.connect(_on_exploded)
+	if xf41: xf41.exploded.connect(_on_exploded)
 	# you and what's in your hands are seen inside the rooms too; the rooms only from inside
 	Interiors.tag_me(cam)
 	Interiors.tag_me(avatar)
@@ -423,6 +427,7 @@ func _ready() -> void:
 	add_child(menu)
 	menu.map_tex = hud.map.tex
 	gripen.map_tex = hud.map.tex
+	if xf41: xf41.map_tex = hud.map.tex
 	menu.settings_changed.connect(_apply_settings)
 	menu.travel.connect(_fast_travel)
 	menu.travel_far.connect(_travel_far)
@@ -2349,6 +2354,45 @@ func _dev_args() -> void:
 			train.pant_up = true; train.pant = 1.0; train.breaker = true; train.lights = true
 			train.bot = 0.8
 			for f in 600: train.fly(1.0 / 30.0)
+	if xf41 and args.has("--xf41apron"):
+		# (pictures: out on the apron, facing the runway)
+		var ap := Hrafnsnes.at(Hrafnsnes.JA, 120.0)
+		var nn := Hrafnsnes.n()
+		xf41.global_transform = Transform3D(Basis(Vector3.UP, atan2(-nn.x, -nn.y)), Vector3(ap.x, City.ground_y(ap.x, ap.y), ap.y))
+	if xf41 and (args.has("--xf41") or args.has("--xf41test")):
+		_enter_air(xf41)
+		if args.has("--xf41test"):
+			_xf41_test()
+		elif args.has("--fly"):
+			var uu := Hrafnsnes.u()
+			var p0 := Hrafnsnes.at(-120.0, 0.0)
+			xf41.global_transform = Transform3D(Basis(Vector3.UP, atan2(uu.x, uu.y)), Vector3(p0.x, Hrafnsnes.ry + 380.0, p0.y))
+			xf41.engine = true; xf41.power = true; xf41.boot_t = 9.0; xf41.spool = 1.0; xf41.throttle = 0.7
+			xf41.vel = xf41.global_basis.z * 170.0; xf41.on_ground = false; xf41.gear = false; xf41.gear_pos = 0.0
+		elif args.has("--power"):
+			xf41.power = true; xf41.boot_t = 9.0; xf41.engine = true; xf41.spool = 1.0
+		if args.has("--xf41clicks"):
+			# every switch in the cockpit: can the eye reach it past the others, and does it do something
+			var ck: XF41Cockpit = xf41.cockpit
+			ck.visible = true
+			var eye: Vector3 = ck.global_transform * XF41Cockpit.PILOT_EYE
+			var reach := 0
+			var hidden := []
+			var acts := {}
+			for c in ck.controls:
+				var tgt: Vector3 = (c.node as Node3D).global_transform * (c.center as Vector3)
+				var h := ck.pick(eye, (tgt - eye).normalized(), 1.4)
+				if not h.is_empty() and h.act == c.act: reach += 1
+				else: hidden.append(c.act)
+				acts[c.act] = true
+			var before := [xf41.assist, xf41.lights, xf41.landing_on, ck.night, ck.page, xf41.weapon, xf41.cam_mode, ck.int_lt, xf41.canopy_want]
+			for a in acts.keys():
+				if a in ["PWR", "START", "FIRE", "GEAR"]: continue
+				ck.press(a, 1)
+			var after := [xf41.assist, xf41.lights, xf41.landing_on, ck.night, ck.page, xf41.weapon, xf41.cam_mode, ck.int_lt, xf41.canopy_want]
+			var changed := 0
+			for k in before.size(): if before[k] != after[k]: changed += 1
+			print("xf41clicks: %d controls (%d kinds), %d reachable from the seat%s; pressing them changed %d of %d watched states" % [ck.controls.size(), acts.size(), reach, (", not: %s" % [hidden]) if hidden.size() else "", changed, before.size()])
 	if args.has("--gripen") or args.has("--gripentest"):
 		var gp := gripen.global_position
 		player.x = gp.x + 4.0; player.z = gp.z; player.y = City.ground_y(player.x, player.z)
@@ -3434,6 +3478,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and flying and not chase and aircraft.get("cockpit") != null and not aircraft.cockpit.hover.is_empty() \
 			and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
 		if event.pressed: aircraft.cockpit.press(aircraft.cockpit.hover.act, 1 if event.button_index == MOUSE_BUTTON_LEFT else -1)
+	elif event is InputEventMouseButton and flying and aircraft is XF41 and event.button_index == MOUSE_BUTTON_LEFT:
+		aircraft.trigger = event.pressed          # the XF-41's cannon (or a rocket), when no switch is under the mouse
 	elif event is InputEventMouseButton and not event.pressed:
 		if driving: interior.release()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -3673,6 +3719,9 @@ func _toggle_car() -> void:
 	if gripen.near(me):
 		_enter_air(gripen)
 		return
+	if xf41 and xf41.near(me):
+		_enter_air(xf41)
+		return
 	if alien.near(me):
 		_enter_air(alien)
 		return
@@ -3701,6 +3750,107 @@ func _radar_contacts() -> Array:
 	for t in [train, dk_train]:
 		if t: out.append([t.global_position, "ground"])
 	return out
+
+## Tests: the XF-41 from the runway's end: take-off, climb, top speed, roll rate, the assist's
+## wings-levelling, the gun and the rockets at a target, the canopy and gear; printed.
+func _xf41_test() -> void:
+	var x := xf41
+	var uu := Hrafnsnes.u()
+	var p0 := Hrafnsnes.at(-Hrafnsnes.HL + 20.0, 0.0)
+	x.global_transform = Transform3D(Basis(Vector3.UP, atan2(uu.x, uu.y)), Vector3(p0.x, City.ground_y(p0.x, p0.y), p0.y))
+	x.engine = true; x.power = true; x.spool = 1.0; x.throttle = 1.0
+	var dt := 1.0 / 30.0
+	var t := 0.0
+	var t_rot := -1.0
+	var t_off := -1.0
+	var roll_m := 0.0
+	var g0 := x.global_position
+	while t < 60.0:
+		t += dt
+		var ein := 0.0
+		if x.on_ground and x.speed_kmh() > 175.0: ein = -0.8
+		if x.on_ground and ein < 0 and t_rot < 0: t_rot = t
+		if not x.on_ground: ein = clampf((0.22 - asin(x.global_basis.z.y)) * -3.0, -1.0, 1.0)
+		if not x.on_ground and t_off < 0:
+			t_off = t
+			roll_m = Vector2(x.global_position.x - g0.x, x.global_position.z - g0.z).length()
+		if t_off > 0 and t > t_off + 4.0: x.gear = false
+		x.bot = {"up": 1.0, "ein": ein}
+		x.fly(dt)
+	print("xf41test: rotate %.1f s, airborne %.1f s after %.0f m (runway %.0f m); after 60 s %.0f km/h, %.0f m up, gear %s" % [t_rot, t_off, roll_m, Hrafnsnes.HL * 2.0, x.speed_kmh(), x.altitude(), "up" if not x.gear else "down"])
+	# level at full afterburner for 40 s: the top speed
+	var vmax := 0.0
+	for i in int(40.0 / dt):
+		var ein2 := clampf(x.vel.y * 0.05 + (asin(x.global_basis.z.y)) * 2.0, -0.6, 0.6)
+		x.bot = {"up": 1.0, "ein": ein2}
+		x.fly(dt)
+		vmax = maxf(vmax, x.speed_kmh())
+	print("xf41test: level flat out: %.0f km/h (Mach %.2f), %.0f m up" % [vmax, vmax / 3.6 / 340.0, x.altitude()])
+	# roll rate: full stick for a second
+	var b0 := x._bank()
+	var turned := 0.0
+	var last := b0
+	for i in 30:
+		x.bot = {"up": 0.6, "ain": 1.0}
+		x.fly(dt)
+		var bk := x._bank()
+		turned += absf(wrapf(bk - last, -PI, PI))
+		last = bk
+	print("xf41test: roll rate about %.0f°/s" % rad_to_deg(turned / 1.0))
+	# the assist: banked, then let go
+	for i in 20:
+		x.bot = {"up": 0.6, "ain": 0.6}
+		x.fly(dt)
+	var bank_in := rad_to_deg(x._bank())
+	for i in int(4.0 / dt):
+		var st := x.assisted(0.0, 0.0)
+		x.bot = {"up": 0.6, "ein": st.x, "ain": st.y}
+		x.fly(dt)
+	print("xf41test: assist: banked %.0f°, let go 4 s: %.0f° bank, %.1f m/s climb" % [bank_in, rad_to_deg(x._bank()), x.vel.y])
+	# the training kit: a target 900 m dead ahead, the gun then a rocket
+	var tg: Node3D = x.targets[0]
+	var home_t: Vector3 = tg.global_position
+	tg.global_position = x.global_position + x.global_basis.z * 900.0
+	x.weapon = 0
+	x.trigger = true
+	var sc0 := x.score
+	for i in int(1.5 / dt):
+		x.bot = {"up": 0.6}
+		tg.global_position = x.global_position + x.global_basis.z * 700.0
+		x.fly(dt)
+	x.trigger = false
+	var gun_hit := x.score > sc0
+	for i in 60:
+		x.bot = {"up": 0.6}
+		x.fly(dt)
+	tg.visible = true
+	tg.global_position = x.global_position + x.global_basis.z * 1200.0 + x.global_basis.x * 120.0
+	x.tgt_i = 0
+	var sc1 := x.score
+	x.fire_rocket()
+	for i in int(5.0 / dt):
+		x.bot = {"up": 0.6}
+		x.fly(dt)
+	print("xf41test: gun %s (%d rounds left), rocket %s (%d left), score %d" % ["hit" if gun_hit else "MISSED", x.gun_rounds, "hit" if x.score > sc1 else "MISSED", x.rockets, x.score])
+	tg.global_position = home_t
+	tg.visible = true
+	x.bot = {}
+
+## Hrafnsnes: the station, the XF-41 in its hangar, the targets and gates for it, somebody's bike.
+func _place_hrafnsnes() -> void:
+	if iceland == null or not iceland.ok or is_nan(Hrafnsnes.ry): return
+	hrafn = Hrafnsnes.new()
+	hrafn.build(iceland, col)
+	xf41 = XF41.new()
+	add_child(xf41)
+	xf41.setup(col, hrafn.spawn)
+	xf41.toast.connect(hud.show_toast)
+	xf41.targets = hrafn.targets
+	xf41.gates = hrafn.gates
+	xf41.wpts = hrafn.waypoints()
+	if hrafn.bike_at != Vector2.INF:
+		_add_two_wheeler(hrafn.bike_at, Hrafnsnes.YAW, TwoWheeler.BIKE, 0x2a6a4a)
+	print("  XF-41 in its hangar at %s" % xf41.global_position)
 
 ## The rideable bikes in Copenhagen's racks and the box mopeds at Danish farm gates.
 func _place_two_wheelers() -> void:
@@ -3861,7 +4011,7 @@ func _enter_air(a) -> void:
 	if a is Node and a.has_method("title"):
 		hud.show_toast(a.title())
 		return
-	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Boeing 747 SE-LNA \"Linnéa\" · I quick start, V flight deck" if a == jumbo else ("Snowmobile" if a is Snowmobile else (("DSB IC3 · København H – Aarhus H" if a.dk else "SJ Rc6 and InterCity coaches") if a is Train else (("JAS 39 Gripen E · F 17 · I starts it, V for the cockpit" if a is Gripen else "VX-1 VTOL fighter") if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat"))))))))
+	hud.show_toast("Helicopter OH-HKJ" if a == heli else ("Cessna 172 OH-CSK" if a == plane else ("Boeing 747 SE-LNA \"Linnéa\" · I quick start, V flight deck" if a == jumbo else ("Snowmobile" if a is Snowmobile else (("DSB IC3 · København H – Aarhus H" if a.dk else "SJ Rc6 and InterCity coaches") if a is Train else (("XF-41 Nightjar · Hrafnsnes · I powers up, V for the cockpit" if a is XF41 else ("JAS 39 Gripen E · F 17 · I starts it, V for the cockpit" if a is Gripen else "VX-1 VTOL fighter")) if a is Jet else ("…" if a is AlienCraft else ("Nordstjärnan · Kiruna rymdbas" if a is Rocket else "Speedboat"))))))))
 
 func _exit_air() -> void:
 	if aircraft == null: return
@@ -3923,7 +4073,7 @@ func _force_exit() -> void:
 
 ## Everything that flies (and so can explode, be bailed out of, and has its own loop).
 func _air_list() -> Array:
-	return [heli, plane, jumbo, jet, gripen, alien, rocket] + ([lhg] if lhg else [])
+	return [heli, plane, jumbo, jet, gripen, alien, rocket] + ([lhg] if lhg else []) + ([xf41] if xf41 else [])
 
 ## In the air (or moving fast on the runway's not enough: in the air).
 func _airborne(a) -> bool:
@@ -4386,6 +4536,7 @@ func _place_pickups() -> void:
 func _interaction(me: Vector3) -> String:
 	if interiors.inside != "": return interiors.interaction(me)
 	if iceland and iceland.nearby_logbook(me) >= 0: return "is_log"
+	if hrafn and hrafn.nearby_doc(me) >= 0: return "hr_doc"
 	_carcass = wildlife.carcass_near(me)
 	if not _carcass.is_empty(): return "carcass"
 	if Jaktbod.counter != Vector3.INF and me.distance_to(Jaktbod.counter) < 2.6: return "counter"
@@ -4401,6 +4552,10 @@ func _interaction(me: Vector3) -> String:
 	return ""
 
 func _interact(what: String, me: Vector3) -> void:
+	if what == "hr_doc":
+		var d: Array = hrafn.docs[hrafn.nearby_doc(me)]
+		note_ui.show_note(d[1], d[2], d[3])
+		return
 	if what == "is_log":
 		var i := iceland.nearby_logbook(me)
 		if i < 0: return
@@ -4853,6 +5008,7 @@ func _process(delta: float) -> void:
 	_frame += 1
 	for v in _air_list():
 		if _runs(v): v.fly(dt)
+	if hrafn: hrafn.update(dt, xf41)
 	_tk("aircraft")
 	if home:
 		speedboat.fly(dt)
@@ -5102,6 +5258,8 @@ func _update_hint() -> void:
 		t = is_rides.board_hint(Vector3(player.x, player.y, player.z))
 	elif plane.near(Vector3(player.x, player.y, player.z)):
 		t = "Press F to board the Cessna."
+	elif xf41 and xf41.near(Vector3(player.x, player.y, player.z)):
+		t = "Press F to climb into the XF-41 Nightjar."
 	elif jumbo.near(Vector3(player.x, player.y, player.z)):
 		t = "Press F to board Linnéa, the 747 (up the airstairs to the flight deck)."
 	elif ferry.at_stop >= 0 and Vector2(player.x, player.z).distance_to(arch.stops[ferry.at_stop].gang) < 10.0:
@@ -5112,6 +5270,7 @@ func _update_hint() -> void:
 		var w := _interaction(Vector3(player.x, player.y, player.z))
 		match w:
 			"is_log": t = "F: read the red logbook"
+			"hr_doc": t = "F: read it"
 			"carcass": t = "F: field-dress the %s" % Wildlife.SPECIES[_carcass.sp].name.split(" (")[0].to_lower()
 			"door": t = interiors.door_hint(_door)
 			"counter": t = "F: Jakt & Fiske, the counter (buy, sell)"
@@ -5199,6 +5358,13 @@ func _feed_menu() -> void:
 	mk.append([Vector2(jumbo.global_position.x, jumbo.global_position.z), Color("4a8ad8"), "747 Linnéa", true])
 	mk.append([Vector2(jet.global_position.x, jet.global_position.z), Color("b8c4d0"), "VX-1", true])
 	mk.append([Vector2(gripen.global_position.x, gripen.global_position.z), Color("b8c4d0"), "Gripen", true])
+	if xf41:
+		mk.append([Vector2(xf41.global_position.x, xf41.global_position.z), Color("2ad8ff"), "XF-41", true])
+		mk.append([Hrafnsnes.C, Color("f4f0e6"), "Hrafnsnes", true])
+		if xf41.mission_i >= 0:
+			for k in range(xf41.mission_i, xf41.gates.size()):
+				var gp: Vector3 = (xf41.gates[k] as Node3D).global_position
+				mk.append([Vector2(gp.x, gp.z), Color("e070ff"), "Gate %d" % (k + 1), true])
 	mk.append([north.pumps[0], Color("3fd07a"), "Fuel", true])
 	mk.append([Vector2(speedboat.global_position.x, speedboat.global_position.z), Color("d84aff"), "Speedboat", true])
 	mk.append([Vector2(ferry.global_position.x, ferry.global_position.z), Color("ffe04a"), "M/S Tärnan", true])

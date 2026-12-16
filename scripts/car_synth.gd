@@ -56,7 +56,7 @@ func _ready() -> void:
 	player.play()
 	pb = player.get_stream_playback()
 
-## One-shot sounds: "tick", "tock", "chime", "clunk", "click", "thunk".
+## One-shot sounds: "tick", "tock", "chime", "clunk", "click", "thunk", and more below (gun, rocket, boom...).
 func play(kind: String) -> void:
 	_ev.append([kind, 0.0])
 
@@ -166,6 +166,16 @@ func _oneshot(kind: String, a: float, noise: float) -> float:
 			_lp[5] += (noise - _lp[5]) * 0.08
 			var env := sin(clampf(a / 1.1, 0.0, 1.0) * PI)
 			return (_lp[5] * 1.8 + sin(a * TAU * (70.0 + 25.0 * sin(a * 23.0))) * 0.6 + _saw(a * (46.0 - a * 10.0)) * 0.35) * env
+		# the XF-41's cannon (one burst-step of its buzz), a rocket off the rail, a target breaking up
+		"gun":
+			if a > 0.08: return 0.0
+			return (_saw(a * 95.0) * 0.55 + noise * 0.7) * exp(-a * 22.0) * 0.9
+		"rocket":
+			_lp[2] += (noise - _lp[2]) * 0.12
+			return _lp[2] * sin(clampf(a / 1.1, 0.0, 1.0) * PI) * 2.4 + noise * exp(-a * 40.0) * 0.5
+		"boom":
+			_lp[2] += (noise - _lp[2]) * 0.03
+			return _lp[2] * exp(-a * 2.2) * 3.0 + sin(a * TAU * (48.0 - a * 20.0)) * exp(-a * 4.0) * 0.8
 		"ding": return (sin(a * TAU * 1240.0) * 0.5 + sin(a * TAU * 1870.0) * 0.3 + sin(a * TAU * 2610.0) * 0.15) * exp(-a * 3.5) * 0.35
 		"thwack": return (noise * 0.6 + sin(a * TAU * 120.0)) * exp(-a * 45.0) * 0.55
 		"chime":

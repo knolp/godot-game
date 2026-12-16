@@ -405,6 +405,82 @@ To take off: I, wait for the spool, hold Space to about 50 m, N, a little forwar
 speeds up, then fly. To land: slow down, N (it brakes to a hover by itself), G for the gear,
 then Shift to sink onto the ground.
 
+## Hrafnsnes and the XF-41 Nightjar
+
+A small American research airfield on a bare headland about 750 m east of Húsavík, on Iceland's
+north coast: **Hrafnsnes Experimental Flight Station** (hrafnsnes.gd), runway middle at
+(-4850, -4780), 19 m up. It's on the map. Inside, a prototype stealth fighter, the **XF-41
+Nightjar** (xf41.gd), stands in the big hangar with its doors half open.
+
+- **The station:** one lit runway (02/20, 600 m), a parallel taxiway, an apron, the prototype's
+  hangar and two maintenance hangars, the tower, the comms hut and its mast, the radar dome, fuel
+  tanks, the ground crew's vehicles, a fence with a guarded gate, and an access road out to the
+  coast road. The Stars and Stripes and Iceland's flag fly at the tower.
+- **Inside the hangar:** the project's emblem across the back wall, work stands, tool carts, a
+  spare engine and the break room in the corner (coffee, a couch, the notice board). Somebody's
+  bicycle is somewhere it shouldn't be.
+- **Four papers to read (F):** the notice board, a test card on a tool cart, the tower's log and a
+  printout on the comms hut. Together they tell what happened on test flight 7. It ties in with the
+  ravens and the brass ring in the red logbooks.
+- **The place was surveyed** (`--hrsurvey` prints the candidates): the flattest dry strip along
+  the north coast clear of towns, roads, rivers and lakes, near the sea and a road. The ground is
+  graded flat under the runway, taxiway, apron and buildings and eased back into the land round
+  them; the access road is graded too.
+
+**The XF-41** is modelled in Blender (tools/models/xf41/xf41.py): a long chined nose, a blended
+body, swept wings, twin canted fins, caret intakes, flat nozzles and an amber bubble canopy that
+hinges up at the back. The tailplanes, flaperons, rudders, gear, bay doors and canopy all move.
+Matte graphite with low-visibility markings, nav lights, strobes, a landing light, glowing nozzles
+and afterburner flames.
+
+- **Flying it:** easy and fast. It's off the ground in about 160 m and rolls at about 160°/s. Dry
+  thrust alone takes it past the speed of sound (supercruise); the afterburner takes it to about
+  Mach 1.6.
+- **ASSIST** (on by default, J or the switch): let go of the stick and it levels the wings and
+  holds your height. It also won't let the nose hang up at low speed, and it eases a hard landing.
+  The undercarriage takes a firm arrival.
+- **The training kit**, all make-believe:
+  - a cannon firing tracers (left mouse when no switch is under it, or hold K; 480 rounds)
+  - eight rockets (R, or select them with X) that home on the target you designate with T
+  - ten **holographic targets** hanging over the bay; shoot them for points and they come back
+  - the **Raven Run**: a timed course of gates out over the nearest towns and home (RUN on the
+    mission display)
+
+  Stop by the hangar to be rearmed and refuelled.
+- **Keys:** I powers up and starts. Space/Shift throttle (full = afterburner), W/S pitch, A/D roll,
+  Q/E rudder and nosewheel, B brakes, G gear, L lights, O canopy, U the outside camera's angle
+  (chase, close, low, wingman), Y acknowledges a warning, V the cockpit, F out (in the air: the
+  ejection seat).
+
+**The cockpit** (xf41_cockpit.gd) wraps round you: three facets with the displays in them, a low
+glareshield with a cyan-lit lip and the HUD on its combiner. The side consoles hold the throttle
+on the left and the side-stick on the right.
+
+- **The displays:** a panoramic display with flight, navigation (moving map with waypoints) and
+  weapons pages; a systems display (engines, fuel, gear, canopy, radio); a mission display (score,
+  designated target, a plan of the range, the Raven Run); a standby attitude; the HUD (pitch
+  ladder, flight path marker, speed, height, heading, ammunition, a box on the designated target).
+- **All five are drawn into one 1024×640 viewport.** It's only updated while you're in the seat
+  with the power on, 15 times a second. Power-up runs a start-up: each display wakes in turn
+  with the maker's splash and a self-test.
+- **Every control works:** PWR, ENG, ASSIST, EXT LT, LDG LT, INT LT (dims the cyan glow and the
+  little flood), INST (display brightness), the canopy lever and the throttle on the left; CH
+  (radio station), WPT (waypoint), CAM (outside camera), HUD (brightness), NIGHT and RADIO on the
+  right; FLT/NAV/WPN, ZM-/ZM+ and WPT under the panoramic display; DAY/NT and RADIO under the
+  systems display; TGT, WPN, RUN and RST under the mission display; the master caution and
+  warning lamps (click to acknowledge); the gear lever; and the side-stick (click: fire once).
+
+**The budget:** the exterior is about 4,200 triangles near, plus moving parts; past 320 m it's one
+simplified mesh of about 1,550. The cockpit is one merged mesh with a few hundred small controls,
+and the station is three merged meshes (the build, its unshaded lights, its glass). The lights
+are emissive, not lamps: there are only the hangar's ceiling panels, the cockpit's small flood and
+the landing light. There's one display viewport. The cockpit's detail is hidden from outside.
+
+Test flags: `--xf41` (get in), `--xf41 --fly` (in the air near the base), `--xf41 --power`
+(powered up in the hangar), `--xf41apron` (out on the apron, for pictures), `--xf41test` (take
+off, climb, top speed, roll rate, the assist, the gun and a rocket at a target; printed),
+`--hrsurvey`.
+
 ## The craft at Area FemtioEtt
 
 Somewhere in the fells of the far north, as far from any road as the land allows and on no map,

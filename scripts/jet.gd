@@ -54,6 +54,12 @@ var nm := "VX-1"                 # what it's called in the messages
 var thrust_k := 1.0              # the Gripen's engine is no hover-jet's
 var rotates := false             # conventional: pull back on the take-off run to lift the nose
 var bot := {}                    # tests: {"ein", "ain", "rin", "up", "dn"} instead of the keyboard
+var rate_k := Vector3.ONE        # (the XF-41: how hard the stick turns it, pitch / yaw / roll)
+var vmax_k := 1.0                # (and how far out the wall of drag sits)
+var ab_mult := 2.5               # the afterburner's push over the dry thrust
+var rot_v := 52.0                # rotation speed, m/s
+var land_vy := 7.5               # the hardest landing the gear takes, m/s down
+var cd0_k := 1.0                 # the clean airframe's drag (the XF-41's is slipperier)
 
 var model: Node3D
 var nozzle_n: Node3D
@@ -436,7 +442,7 @@ func fly(dt: float) -> void:
 	# the afterburner (full throttle): two and a half times the dry thrust, and the airframe is
 	# cleared to go supersonic, so the wall of drag sits much further out
 	ab_k = move_toward(ab_k, 1.0 if burner else 0.0, dt * 0.8)
-	if burner: thrust *= 2.5
+	if burner: thrust *= ab_mult
 	thrust *= thrust_k
 	var force := tdir * thrust + Vector3(0, -MASS * G, 0)
 	# wings
@@ -450,8 +456,8 @@ func fly(dt: float) -> void:
 		if absf(alpha) > 0.42: cl *= 0.45
 		var lift_dir := (upv - vd * upv.dot(vd))
 		if lift_dir.length() > 0.01: force += lift_dir.normalized() * q * WING_S * cl * (1.0 if vf > 0 else 0.2)
-		var vmax := lerpf(215.0, 520.0, ab_k)
-		var cd := 0.045 + 0.09 * cl * cl + 0.035 * gear_pos + 0.6 * pow(maxf(0.0, (v - vmax) / 70.0), 2.0)
+		var vmax := lerpf(215.0, 520.0, ab_k) * vmax_k
+		var cd := 0.045 * cd0_k + 0.09 * cl * cl + 0.035 * gear_pos + 0.6 * pow(maxf(0.0, (v - vmax) / 70.0), 2.0)
 		force -= vd * q * WING_S * cd
 		# the fuselage resists sliding sideways and falling flat
 		var vside := vel.dot(left)
@@ -487,7 +493,7 @@ func fly(dt: float) -> void:
 		if hb.length() > 6.0: hb = hb.normalized() * 6.0
 		vel += hb * dt * nozzle * spool
 	else:
-		cmd = Vector3(ein * 1.3, -rin * 0.6, ain * 2.8) * maxf(eff, 0.25)
+		cmd = Vector3(ein * 1.3 * rate_k.x, -rin * 0.6 * rate_k.y, ain * 2.8 * rate_k.z) * maxf(eff, 0.25)
 		if v > 30.0: cmd.y += vel.dot(left) / v * 3.0       # weathervane into the airflow
 		# banked, the nose comes round with the turn (coordinated, the way the flight computer flies it)
 		cmd.y += -_bank() * 0.6 * (1.0 - nozzle)
@@ -495,7 +501,7 @@ func fly(dt: float) -> void:
 	if on_ground:
 		omega.z = 0.0
 		# a conventional take-off: past rotation speed, pulling back lifts the nose
-		omega.x = minf(cmd.x, 0.0) * 0.7 if rotates and vel.dot(fwd) > 52.0 and ein < 0.0 else 0.0
+		omega.x = minf(cmd.x, 0.0) * 0.7 if rotates and vel.dot(fwd) > rot_v and ein < 0.0 else 0.0
 		var roll_v := vel.dot(fwd)
 		omega.y = -rin * clampf(absf(roll_v) / 8.0, 0.0, 1.0) * 0.5 * signf(roll_v) - rin * 0.6 * nozzle * spool
 	b = b * Basis(Vector3.RIGHT, omega.x * dt) * Basis(Vector3.UP, omega.y * dt) * Basis(Vector3.BACK, omega.z * dt)
@@ -505,7 +511,7 @@ func fly(dt: float) -> void:
 	var gy := City.ground_y(pos.x, pos.z)
 	if pos.y <= gy + 0.02:
 		if not on_ground:
-			var bad := vel.y < -7.5 or gear_pos < 0.9 or absf(_bank()) > 0.45 or _nose() < -0.25
+			var bad := vel.y < -land_vy or gear_pos < 0.9 or absf(_bank()) > 0.45 or _nose() < -0.25
 			if bad:
 				_crash("Crashed on landing.")
 				return
