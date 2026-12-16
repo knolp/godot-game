@@ -347,8 +347,12 @@ func press(act: String, dir: int) -> void:
 func release() -> void:
 	pass
 
+# Called after the flight camera has followed this frame's aircraft movement.
 func aim_at_panel() -> void:
-	pass
+	if active_view and visible and jet.occupied and cam:
+		set_hover(pick(cam.global_position, -cam.global_basis.z, 1.2))
+	elif not hover.is_empty():
+		set_hover({})
 
 func update(dt: float) -> void:
 	if not visible:
@@ -408,10 +412,6 @@ func update(dt: float) -> void:
 		_redraw = 1.0 / 15.0
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		for display in displays: display.queue_redraw()
-	if active_view and cam:
-		set_hover(pick(cam.global_position, -cam.global_basis.z, 1.2))
-	elif not hover.is_empty():
-		set_hover({})
 
 func heading() -> float:
 	var f: Vector3 = jet.global_basis.z
