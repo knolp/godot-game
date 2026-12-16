@@ -4534,6 +4534,7 @@ func _place_pickups() -> void:
 func _interaction(me: Vector3) -> String:
 	if interiors.inside != "": return interiors.interaction(me)
 	if iceland and iceland.nearby_logbook(me) >= 0: return "is_log"
+	if iceland and not iceland.nearby_card(me).is_empty(): return "is_card"
 	if hrafn and hrafn.nearby_doc(me) >= 0: return "hr_doc"
 	_carcass = wildlife.carcass_near(me)
 	if not _carcass.is_empty(): return "carcass"
@@ -4553,6 +4554,17 @@ func _interact(what: String, me: Vector3) -> void:
 	if what == "hr_doc":
 		var d: Array = hrafn.docs[hrafn.nearby_doc(me)]
 		note_ui.show_note(d[1], d[2], d[3])
+		return
+	if what == "is_card":
+		var site := iceland.nearby_card(me)
+		if site.is_empty(): return
+		var key: String = "is_card_" + site[4]
+		if not inv.marks.has(key): inv.mark(key)
+		var total := 0
+		for stop in IcelandLand.Roadside.SITES:
+			if inv.marks.has("is_card_" + stop[4]): total += 1
+		var sig := "Summer tour   ·   %d / %d postcards" % [total,IcelandLand.Roadside.SITES.size()]
+		note_ui.show_note(site[0],IcelandLand.Roadside.CARDS[site[4]],sig)
 		return
 	if what == "is_log":
 		var i := iceland.nearby_logbook(me)
@@ -5269,6 +5281,7 @@ func _update_hint() -> void:
 		var w := _interaction(Vector3(player.x, player.y, player.z))
 		match w:
 			"is_log": t = "F: read the red logbook"
+			"is_card": t = "F: read the postcard"
 			"hr_doc": t = "F: read it"
 			"carcass": t = "F: field-dress the %s" % Wildlife.SPECIES[_carcass.sp].name.split(" (")[0].to_lower()
 			"door": t = interiors.door_hint(_door)
@@ -5382,6 +5395,9 @@ func _feed_menu() -> void:
 	for lp in landmarks.places: mk.append([lp[1], Color("b06ad8"), lp[2], true])
 	if fleet.hyper_car: mk.append([Vector2(fleet.hyper_car.x, fleet.hyper_car.z), Color("f28a12"), "Vind RS", true])
 	if fleet.rally_car: mk.append([Vector2(fleet.rally_car.x, fleet.rally_car.z), Color("2a5ad8"), "Ulv R4", true])
+	for site in IcelandLand.Roadside.SITES:
+		var collected := inv.marks.has("is_card_" + site[4])
+		mk.append([site[1], Color("68b99b" if collected else "e9ab53"), site[0], true])
 	for i in IcelandLand.STOPS.size():
 		var stop: Array = IcelandLand.STOPS[i]
 		var read := inv.marks.has("is_log_" + str(i))

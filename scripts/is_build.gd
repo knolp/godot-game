@@ -17,6 +17,7 @@ const VIS := {"iron_house": 420.0, "turf_house": 900.0, "fish_rack": 380.0, "fis
 const HOUSE_COLS := [[0xe8c040, 0xb02a22], [0x3a6aa0, 0xe8e4dc], [0xc83a30, 0x3a4048], [0xf0eee6, 0xb02a22]]
 
 var inst := {}                  # "path|cell x|cell z|range" -> [Transform3D]
+var yards := {}
 var far_houses := {}            # Vector2i(300 m cell) -> GeoBuilder: plain boxes drawn past the models' range
 var geysers: Array = []         # [column MeshInstance3D, period, phase, height]
 var lava_mat: StandardMaterial3D
@@ -95,8 +96,10 @@ func build_all() -> void:
 	lava_mat.emission_energy_multiplier = 2.2
 	_buildings()
 	_features()
+	_village_life()
 	var t1 := Time.get_ticks_msec()
 	_field_stops()
+	IcelandLand.Roadside.new().build(self)
 	_rivers()
 	_scatter()
 	_bridges()
@@ -216,7 +219,42 @@ func _spiral(p: Vector2) -> void:
 	_put("cairn",_v(p,_h(p)),0,1.6)
 
 func details() -> void:
-	pass
+	# Yellow guideposts on exposed stretches of Route 1. Group them by area
+	# and leave driveways, junctions and the one-lane bridges open.
+	var groups := {}
+	for road in L.roads:
+		if road.name != "Þjóðvegur 1": continue
+		var pts: PackedVector2Array = road.pts
+		var distance := 0.0
+		for i in range(1,pts.size()-1):
+			distance += pts[i-1].distance_to(pts[i])
+			if distance<43.0: continue
+			distance = 0
+			var p := pts[i]
+			if L._at_junction(p,road) or L.kind_at(p.x,p.y) in [IcelandLand.I_TOWN,IcelandLand.I_CITY]: continue
+			var side := (pts[i+1]-pts[i-1]).normalized().orthogonal()
+			for signum: float in [-1,1]:
+				var q: Vector2 = p+side*signum*(road.w+1.2)
+				var h := _h(q)
+				if absf(h-road.h[i])>0.85 or h<0.2 or not is_nan(L.river_at(q.x,q.y,2)): continue
+				if col.hits(q.x,q.y,h+0.5,0.6): continue
+				var clear := true
+				for site in IcelandLand.Roadside.SITES:
+					if q.distance_squared_to(site[1]) < 32*32: clear = false
+				if not clear: continue
+				var cell := Vector2i(floori(q.x/500),floori(q.y/500))
+				if not groups.has(cell): groups[cell] = []
+				groups[cell].append(_v(q,h))
+	for cell in groups:
+		A._begin("Island_posts_%d_%d" % [cell.x,cell.y],Rect2(Vector2(cell)*500,Vector2(500,500)))
+		for q: Vector3 in groups[cell]:
+			Props.bar(A.DEC,q-Vector3.UP*0.16,q+Vector3.UP*0.94,0.065,_c(0xf6ad1b))
+			Props.bar(A.DEC,q+Vector3.UP*0.69,q+Vector3.UP*0.91,0.07,_c(0x262525))
+			Props.bar(A.WIN,q+Vector3.UP*0.74,q+Vector3.UP*0.85,0.073,Color(_c(0xffe6a2),0.5))
+		A._end()
+		for child in A.cur.get_children():
+			if child is MeshInstance3D: City.vis(child,225)
+
 
 # ======================================================================= the features
 func _features() -> void:
@@ -286,6 +324,9 @@ func _house_is(p: Vector2, yaw: float, v: int) -> void:
 		Fyrisstad._walls(A.WALL, poly, lo - 0.4, y + 0.1, City.finish(_c(0x8a8a86), "stone"))
 	_put("iron_house_%d" % (v % 4), Vector3(p.x, y, p.y), yaw)
 	_solid_box(p, yaw, 7.2, 8.2, y - 1.0, y + 8.0)
+	var cell := Vector2i(floori(p.x/240.0),floori(p.y/240.0))
+	if not yards.has(cell): yards[cell] = []
+	yards[cell].append([p,y,yaw])
 	var key := Vector2i(floori(p.x / 300.0), floori(p.y / 300.0))
 	if not far_houses.has(key): far_houses[key] = GeoBuilder.new()
 	var B: GeoBuilder = far_houses[key]
@@ -295,6 +336,41 @@ func _house_is(p: Vector2, yaw: float, v: int) -> void:
 	var poly2 := PackedVector2Array([p - u * 3.5 - n * 4.0, p + u * 3.5 - n * 4.0, p + u * 3.5 + n * 4.0, p - u * 3.5 + n * 4.0])
 	Fyrisstad._walls(B, poly2, lo - 0.3, y + 5.8, wall)
 	Fyrisstad._roof(B, [p, n, u, 8.0, 7.0], y + 5.8, 2.5, 0.25, 0.0, roof, wall)
+
+# Keep the lit panes and the small things by the doors in short-range batches.
+# Window positions follow the iron_house GLBs (the step offsets the origin).
+func _village_life() -> void:
+	for cell in yards:
+		A._begin("Island_yards_%d_%d" % [cell.x,cell.y],Rect2(Vector2(cell)*240,Vector2(240,240)))
+		for house in yards[cell]:
+			var p: Vector2 = house[0]
+			var y: float = house[1]
+			var yaw: float = house[2]
+			var u := Vector2(cos(yaw),-sin(yaw))
+			var n := Vector2(-u.y,u.x)
+			var r := Props.R.new(hash(p))
+			for floor_y: float in [1.9,4.2]:
+				for k in range(-1,2):
+					if (floor_y>3 or k!=0) and r.f()<0.45:
+						_pane(p+u*k*2.2+n*3.91,u,n,y+floor_y)
+					if r.f()<0.32:
+						_pane(p+u*3.65+n*(2.6*k-0.239),n,u,y+floor_y)
+			var q := p+n*5.2+u*(2.25 if r.f()<0.5 else -2.25)
+			var h := _h(q)
+			if absf(y-h)>0.26 or L.mask_at(q.x,q.y)&NorwayLand.M_ROAD or col.hits(q.x,q.y,h+0.5,0.98): continue
+			match r.i(6):
+				0: Props.bike(A.DEC,_v(q,h),yaw+PI*0.5,r)
+				1: Props.wheelie_bins(A.DEC,_v(q,h),yaw)
+				2: Props.bench(A.DEC,_v(q,h),yaw)
+				3: Props.wheelbarrow(A.DEC,_v(q,h),yaw)
+		A._end()
+		for child in A.cur.get_children():
+			if child is MeshInstance3D: City.vis(child,320.0 if child.material_override is ShaderMaterial and child.material_override.shader == Archipelago.LIT_SHADER else 125.0)
+	yards.clear()
+
+func _pane(p: Vector2, axis: Vector2, out: Vector2, y: float) -> void:
+	var s := axis*0.365
+	A.WIN.face([_v(p-s,y-0.56),_v(p+s,y-0.56),_v(p+s,y+0.56),_v(p-s,y+0.56)],_v(out,0),Color(_c(0x23282e),0.84))
 
 ## A farm: the white house with its red roof, a big barn and a cowshed, white-wrapped bales in a
 ## row, horses in a paddock, sheep on the slope behind.
@@ -367,6 +443,7 @@ func _pier(p: Vector2, a: float, ln: float) -> void:
 	var con := City.finish(_c(0xa8a6a0), "stone")
 	var hw := 3.0
 	var e := p + u * ln
+	_waterfront(p,u,n,ln,y)
 	var poly := PackedVector2Array([p - n * hw, e - n * hw, e + n * hw, p + n * hw])
 	Fyrisstad._walls(A.WALL, poly, City.WATER_Y - 4.0, y, con)
 	Fyrisstad._flat(A.WALL, poly, y, con.darkened(0.05), con)
@@ -382,6 +459,122 @@ func _pier(p: Vector2, a: float, ln: float) -> void:
 		L.decks.append([q.x - 2.2, q.y - 2.2, q.x + 2.2, q.y + 2.2, y])
 		s += 4.0
 	Fyrisstad._solid(col, [p + u * ln * 0.5, u, n, ln, hw * 2.0], City.WATER_Y - 4.0, y - 0.05)
+
+# The working side of the quay. Keep the centre free for boarding and walking.
+var fishing: Array = []
+var flocks: Array = []
+var gull_mesh: ArrayMesh
+var call_player: AudioStreamPlayer3D
+var next_call := 0.0
+
+func _waterfront(p: Vector2, u: Vector2, n: Vector2, ln: float, y: float) -> void:
+	var r := Props.R.new(hash(p))
+	var forward := _v(u,0)
+	var across := _v(n,0)
+	var end := p+u*ln
+	for k in 4:
+		var q := _v(p+u*(ln*0.4+1.12*k)+n*1.95,y)
+		var count := 1+r.i(3)
+		var paint := _c(r.pick([0x187687,0xed9e35,0x3569ac,0xe2dfcf]))
+		for j in count:
+			var c := q+Vector3.UP*(0.2+j*0.42)
+			Props._obox(A.DEC,c,forward*0.48,across*0.36,0.2,paint)
+			Props._obox(A.DEC,c+Vector3.UP*0.16,forward*0.51,across*0.39,0.035,paint.lightened(0.25))
+		col.add_circle(q.x,q.z,0.46,y,y+0.42*count)
+	Props.seat(_v(end-u*3.2-n*1.7,y),atan2(-n.x,-n.y),1)
+	for side: float in [-1,1]:
+		var tip := _v(end-u*0.6+n*side*2.7,y)
+		Props.cyl(A.P,tip,0.1,2.4,_c(0x3f454a),6)
+		Props.cyl(A.WIN,tip+Vector3.UP*2.4,0.17,0.35,Color(_c(0xffc478),0.5),6)
+	Props._pool(_v(end-u*2,y),3.6,0.06)
+	if not gull_mesh:
+		var birds := GeoBuilder.new()
+		for j in 5:
+			var v := Vector3(9+j*1.7,1.5*sin(j*4.0),j*3-6)
+			for s: float in [-1,1]:
+				var elbow := v+Vector3(s*0.55,0.24,0)
+				Props.bar(birds,v,elbow,0.066,_c(0xfffdf1))
+				Props.bar(birds,elbow,v+Vector3(s,0.14,0.26),0.047,_c(0xabb7c4))
+			Props.bar(birds,v+Vector3.FORWARD*0.27,v+Vector3.BACK*0.34,0.088,_c(0xffffff))
+		gull_mesh = birds.to_mesh()
+	var flock := MeshInstance3D.new()
+	flock.mesh = gull_mesh
+	flock.material_override = _vcol()
+	flock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flock.position = _v(end+u*8,y+13+r.f()*6)
+	L.root.add_child(flock)
+	City.vis(flock,260)
+	flocks.append(flock)
+	# Reject a whole circuit if either side of the hull could run aground.
+	var radius := 85.0+r.f()*38.0
+	var centre := end+u*(radius+25)
+	for k in 72:
+		var a := TAU*k/72
+		var point := centre+radius*(u*cos(a)+n*0.55*sin(a))
+		for edge in [Vector2.ZERO, u*8, -u*8, n*8, -n*8]:
+			if _h(point+edge)>City.WATER_Y-0.8: return
+	var boat := MeshInstance3D.new()
+	boat.mesh = ModelLib.asset(M % ("fishing_boat_red" if r.i(2) else "fishing_boat"))
+	boat.material_override = ModelLib.asset_mat()
+	L.root.add_child(boat)
+	City.vis(boat,850)
+	fishing.append([boat,centre,u,n,radius,r.f()*TAU])
+
+# One short, softly falling two-note cry, reused at the closest visible flock.
+func _gull_voice() -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 16000
+	var pcm := PackedByteArray()
+	pcm.resize(32000)
+	var phase := 0.0
+	for i in 16000:
+		var t := float(i)/16000
+		var f := t/0.53 if t<0.55 else (t-0.55)/0.31
+		phase += TAU*(670+340*sin(f*PI*0.93)+40*sin(22*t)-130*f)/16000
+		var env := smoothstep(0,0.12,f)*(1.0-smoothstep(0.38,1.0,f))
+		var note := sin(phase)+0.4*sin(2*phase)+0.15*sin(3*phase)
+		pcm.encode_s16(2*i,int(10500*env*note))
+	wav.data = pcm
+	return wav
+
+func _harbour_motion(t: float) -> void:
+	var cam: Camera3D = L.root.get_viewport().get_camera_3d()
+	if not cam: return
+	var eye: Vector3 = L.root.to_local(cam.global_position)
+	var nearest: MeshInstance3D
+	var best := 104.0*104.0
+	for flock: MeshInstance3D in flocks:
+		var d := eye.distance_squared_to(flock.position)
+		if d>500*500: continue
+		flock.rotation.y = t*0.42+flock.position.x
+		flock.rotation.z = 0.13*sin(t*0.65+flock.position.z)
+		if d<best:
+			best = d
+			nearest = flock
+	if nearest and t>next_call and night<0.8:
+		if not call_player:
+			call_player = AudioStreamPlayer3D.new()
+			call_player.stream = _gull_voice()
+			call_player.max_distance = 115
+			call_player.unit_size = 24
+			call_player.volume_db = -13
+			L.root.add_child(call_player)
+		call_player.position = nearest.position
+		call_player.pitch_scale = 1.0+0.13*sin(t)
+		call_player.play()
+		next_call = t+14.0+6.0*sin(t*1.34)
+	for route in fishing:
+		var boat: MeshInstance3D = route[0]
+		var centre: Vector2 = route[1]
+		var u: Vector2 = route[2]
+		var n: Vector2 = route[3]
+		var radius: float = route[4]
+		var a: float = route[5]+t*4.6/radius
+		var q := centre+radius*(u*cos(a)+n*0.55*sin(a))
+		var dir := n*0.55*cos(a)-u*sin(a)
+		boat.position = _v(q,City.WATER_Y-0.15+0.1*sin(t*1.3+a))
+		boat.rotation = Vector3(0.02*sin(t+a),atan2(dir.x,dir.y),0.038*sin(t*1.4+a))
 
 func _lighthouse_is(p: Vector2, name: String) -> void:
 	if name == "Bjargtangaviti" or name == "Langanesviti":
@@ -1104,6 +1297,7 @@ func set_night(emis: float) -> void:
 
 func animate(dt: float, t: float) -> void:
 	super(dt, t)
+	_harbour_motion(t)
 	if aurora_mat: aurora_mat.set_shader_parameter("t", t)
 	if L.fall_mat: L.fall_mat.set_shader_parameter("t", t)
 	if lava_mat: lava_mat.emission_energy_multiplier = 2.0 + 0.5 * sin(t * 1.3) + 0.3 * sin(t * 3.1)

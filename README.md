@@ -1276,6 +1276,24 @@ Geysir, Gullfoss, Fagradalsfjall, Vík, Akureyri, Húsavík, Ísafjörður).
 - **Northern lights**: three curtains of aurora hang over the island at night, green at the foot
   and violet above, rays drifting along them (shaders/aurora.gdshader).
 
+### A summer tour of Iceland
+
+Look for amber pins on the pause map and the little orange-roofed **PÓSTKORT** racks beside
+the gravel drives. Walk up and press **F** to read a postcard from a travelling band. Each
+pin turns green as you go. The eight cards can be collected in any order and are saved
+separately from the red logbooks.
+
+- In the south, stop for waffles at **Kaffi Hella**, find the tents and washing line at
+  **Mosatjald** and look for the striped mast at **Jökulbjörg** rescue station.
+- In the east, look for the white dome and tripods at **Stjörnusel**, then follow the road
+  west to the spinning wind cups at **Vindás**.
+- In the north, visit **Ísbúðin** for the dairy terrace and **Ullarmarkaður** for the wool
+  stalls. Finish in the west at **Sjóminjar**, among the old boats and lifebuoys.
+
+The stops are outdoor scenes. At dusk the strings of bulbs, village windows and pier lights
+come on. Watch the fishing boats offshore and listen for gulls near the quays during the day.
+The fishing boats on circuits are scenery. The moored playable boats work as before.
+
 How it's made: like Denmark, offline. `python3 tools/iceland_gen.py` (with tools/iceland_plan.py)
 writes data/iceland.bin (heights, ground colours, kinds of ground, regions, distance to the sea, on
 a 10 m grid) and data/iceland.json (roads, rivers with their water levels, towns, buildings,

@@ -11,6 +11,7 @@ extends DenmarkLand
 ## class says what the land is, is_build.gd puts up what stands on it, mostly from the Blender
 ## models in assets/models/iceland/.
 
+const Roadside := preload("res://scripts/is_roadside.gd")
 const IS_DATA := "res://data/iceland.json"
 const IS_BIN := "res://data/iceland.bin"
 const IS_PLAN := "res://data/iceland_plan.bin"
@@ -49,6 +50,14 @@ const STOPS := [
 func logbook(i: int) -> Vector3:
 	var p: Vector2 = STOPS[i][1] + Vector2(0,10)
 	return Vector3(p.x,terrain(p.x,p.y),p.y)
+
+func nearby_card(me: Vector3) -> Array:
+	if not ok or not contains(me.x,me.z): return []
+	for site in Roadside.SITES:
+		if Vector2(me.x,me.z).distance_squared_to(site[1])>144: continue
+		var p := Roadside.card_pos(site)
+		if me.distance_squared_to(Vector3(p.x,terrain(p.x,p.y)+0.9,p.y))<6.25: return site
+	return []
 
 func nearby_logbook(me: Vector3) -> int:
 	if not ok or not contains(me.x,me.z): return -1
@@ -240,6 +249,11 @@ func _settlement_pads() -> void:
 		if f.k == "pier": _dredge(Vector2(f.x, f.z), float(f.yaw), float(f.len))
 		if f.k == "jokulsarlon": _deepen(Vector2(f.x, f.z), 170.0, 95.0, 9.0)
 
+	for site in Roadside.SITES:
+		var centre: Vector2 = site[1]
+		_stamp(centre.x, centre.y, 14.0, M_CLEAR)
+		_level(centre, 13.0, terrain(centre.x, centre.y))
+		places.append([site[0], centre.x, centre.y, 32.0, "Ísland"])
 	for stop in STOPS:
 		var p: Vector2 = stop[1]
 		_stamp(p.x,p.y,14.0,M_CLEAR)
