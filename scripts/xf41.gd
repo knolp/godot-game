@@ -703,6 +703,7 @@ func key(code: int, pressed: bool) -> bool:
 		KEY_J: cockpit.press("ASSIST", 1)
 		KEY_O: cockpit.press("CANOPY", 1)
 		KEY_U: cockpit.press("CAM", 1)
+		KEY_M: cockpit.press("PG_MTAC", 1)
 		KEY_Q, KEY_E, KEY_B: pass
 		_: return false
 	return true

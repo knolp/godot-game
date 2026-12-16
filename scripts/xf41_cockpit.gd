@@ -21,13 +21,23 @@ const R_STBY := Rect2(896, 0, 128, 128)
 const R_LEFT := Rect2(0, 320, 384, 320)
 const R_RIGHT := Rect2(384, 320, 384, 320)
 const R_HUD := Rect2(768, 320, 256, 320)
-const PAGES := ["FLT", "NAV", "WPN"]
+const PAGES := ["FLT", "NAV", "WPN", "MTAC"]
+const PORTRAIT := preload("res://assets/models/xf41/mtac.webp")
+const CHATTER := [
+	"Whoever parked a\nbike on runway 20,\nplease collect it.",
+	"That raven is back.\nHe knows the door\ncode, Nightjar.",
+	"Coffee machine is\nworking again. Keep\nthe brass rings out."
+]
 
 var xf                                  # the XF41
 var vp: SubViewport
 var displays: Array[Control] = []
 var screens: Array = []                 # [material, region, is_hud]
 var page := 0
+var previous_page := 0
+var transmission := 0
+var call_time := 0.0
+var caption := ""
 var map_km := 6.0
 var wpt := 0
 var int_lt := 0.6
@@ -111,11 +121,11 @@ func setup(j: Jet) -> void:
 	var edge := MeshBatch.new()
 	_frame(shell, mb, pc, 0.261, 0.128)
 	_screen(pc, Vector2(0.474, 0.1693), Vector3(0, 0.009, 0.004), R_CENTRE, false)
-	var osb := ["FLT", "NAV", "WPN", "ZM-", "ZM+", "WPT"]
-	var osb_act := ["PG_FLT", "PG_NAV", "PG_WPN", "ZOOM_OUT", "ZOOM_IN", "WPT"]
-	var osb_tip := ["Display: flight page", "Display: navigation map", "Display: weapons and loadout", "Map: zoom out", "Map: zoom in", "Navigation: next waypoint (right-click back)"]
-	for i in 6:
-		button(pc, Vector3((i - 2.5) * 0.077, -0.099, 0.006), 0.066, 0.029, osb[i], osb_tip[i], osb_act[i])
+	var osb := ["FLT", "NAV", "WPN", "MTAC", "ZM-", "ZM+", "WPT"]
+	var osb_act := ["PG_FLT", "PG_NAV", "PG_WPN", "PG_MTAC", "ZOOM_OUT", "ZOOM_IN", "WPT"]
+	var osb_tip := ["Display: flight page", "Display: navigation map", "Display: weapons and loadout", "Commander video link: open / return (M)", "Map: zoom out", "Map: zoom in", "Navigation: next waypoint (right-click back)"]
+	for i in osb.size():
+		button(pc, Vector3((i - 3) * 0.067, -0.099, 0.006), 0.060, 0.029, osb[i], osb_tip[i], osb_act[i])
 	for side: float in [-1.0, 1.0]:
 		var sc := node(self, Vector3(side * 0.352, 2.739, -0.631), Vector3(tilt, -side * 0.55, 0))
 		_frame(shell, mb, sc, 0.112, 0.119)
@@ -326,6 +336,15 @@ func press(act: String, dir: int) -> void:
 		"PG_FLT": page = 0
 		"PG_NAV": page = 1
 		"PG_WPN": page = 2
+		"PG_MTAC":
+			if page == 3:
+				page = previous_page
+			else:
+				previous_page = page
+				page = 3
+				transmission = 0
+				caption = ""
+				call_time = 0.0
 		"ZOOM_IN": map_km = maxf(1.5, map_km / 2.0)
 		"ZOOM_OUT": map_km = minf(48.0, map_km * 2.0)
 		"WPT": wpt = posmod(wpt + dir, maxi(1, xf.waypoints().size()))
@@ -343,6 +362,25 @@ func press(act: String, dir: int) -> void:
 		"ACK": xf.ack()
 		"NOZZLE": pass
 	jet.synth.play("click")
+
+# The commander sends short, silent check-ins. Latch each caption for its
+# entire transmission so digits don't change mid-sentence.
+func _check_in() -> String:
+	if xf.warning != "":
+		return "Nightjar, check your\nwarning panel.\n" + xf.warning
+	if xf.fuel < 0.18:
+		return "Fuel at %d percent.\nTime to head home,\nNightjar." % roundi(xf.fuel * 100)
+	if xf.mission_i >= 0:
+		return "Raven Run. Gate %d\nof %d coming up.\nClock reads %s." % [xf.mission_i + 1, xf.gates.size(), XF41._clock(xf.mission_t)]
+	if transmission % 3 == 0:
+		if xf.on_ground:
+			return "Nightjar, this is\nHrafnsnes. I have\nyou on the ground."
+		return "Nightjar, I read\n%d metres AGL.\nFuel at %d percent." % [roundi(xf.altitude()), roundi(xf.fuel * 100)]
+	if transmission % 3 == 1 and not xf.waypoints().is_empty():
+		var wp: Array = xf.waypoints()[wpt % xf.waypoints().size()]
+		var here := Vector2(jet.global_position.x, jet.global_position.z)
+		return "Your waypoint is\n%.1f km away. Check\nNAV for the route." % [here.distance_to(wp[1]) / 1000.0]
+	return CHATTER[(transmission / 3) % CHATTER.size()]
 
 func release() -> void:
 	pass
@@ -373,7 +411,7 @@ func update(dt: float) -> void:
 	for c in controls:
 		if states.has(c.act) and not c.node is MeshInstance3D:
 			c.node.rotation.x = -0.56 if states[c.act] else 0.56
-		elif c.act in ["PG_FLT","PG_NAV","PG_WPN","NIGHT","RADIO"]:
+		elif c.act in ["PG_FLT","PG_NAV","PG_WPN","PG_MTAC","NIGHT","RADIO"]:
 			var selected: bool = states.get(c.act,c.act == "PG_" + PAGES[page])
 			c.mi.material_override.albedo_color = Color("126582") if selected and xf.power else Color("273441")
 	if not xf.power:
@@ -407,6 +445,14 @@ func update(dt: float) -> void:
 			"WPT": v = float(wpt) / maxi(1,xf.waypoints().size()-1)
 			"CAM": v = float(xf.cam_mode) / (XF41.CAMS.size()-1)
 		(knobs[k] as Node3D).rotation.z = -v * 4.5 + 2.2
+	if page == 3 and xf.power and xf.boot_t >= 4.5:
+		if caption.is_empty() or call_time >= 5.5:
+			caption = _check_in()
+			transmission += 1
+			call_time = 0.0
+		call_time += dt
+	elif not xf.power:
+		caption = ""
 	_redraw -= dt
 	if xf.power and _redraw <= 0.0:
 		_redraw = 1.0 / 15.0
@@ -473,7 +519,7 @@ class Displays extends Control:
 					_t(r.position + Vector2(12, 56 + k * 20), ["PWR BUS", "IMU", "AIR DATA", "DISPLAY", "WPN SIM"][k] + ("  ....  GO" if ok else "  ...."), 13, GREEN if ok else ICE)
 				continue
 			if r == ck.R_LEFT: _systems(r, xf)
-			elif r == ck.R_CENTRE: [_flight, _nav, _weapons][ck.page].call(r, xf)
+			elif r == ck.R_CENTRE: [_flight, _nav, _weapons, _mtac][ck.page].call(r, xf)
 			elif r == ck.R_RIGHT: _mission(r, xf)
 			else: _standby(r, xf)
 
@@ -553,9 +599,52 @@ class Displays extends Control:
 		_t(Vector2(r.position.x + 8, mid + 11), fmt % int(v), 32, col)
 		_t(Vector2(r.position.x + 4, r.position.y - 16), unit, 21, ICE)
 
+	# Original four-pose sprite sheet. Keep the headset and eyes completely
+	# still by sampling just the lower face from the speaking frames.
+	func _mtac(r: Rect2, _xf) -> void:
+		var green := Color("79ff9c")
+		var dim := Color("389961")
+		var t: float = ck.call_time
+		var text: String = ck.caption
+		var i := int(t * 15.0)
+		var pose := 0
+		if i < text.length():
+			var ch := text[i].to_lower()
+			if ch in "ou": pose = 3
+			elif ch in "ae": pose = 2
+			elif ch not in "bmp .,!?:\n": pose = 1
+		var p := r.position
+		draw_rect(r, Color("021009"))
+		var portrait := Rect2(p + Vector2(10,10), Vector2(300,300))
+		draw_texture_rect_region(PORTRAIT, portrait, Rect2(0,0,256,256), _c(Color.WHITE))
+		if pose != 0:
+			var jaw := Rect2(98,138,68,42)
+			var dst := Rect2(portrait.position + jaw.position * 300 / 256, jaw.size * 300 / 256)
+			jaw.position += Vector2(pose % 2, pose >> 1) * 256
+			draw_texture_rect_region(PORTRAIT, dst, jaw, _c(Color.WHITE))
+		for y in range(0,300,4):
+			draw_rect(Rect2(p + Vector2(10,10+y), Vector2(300,1)), Color(0,0.07,0.03,0.34))
+		draw_rect(portrait, _c(dim), false, 2.0)
+		for corner in [portrait.position, portrait.end]:
+			var span: float = 25 if corner == portrait.position else -25
+			draw_line(corner,corner+Vector2(span,0),_c(green),5)
+			draw_line(corner,corner+Vector2(0,span),_c(green),5)
+		_t(p + Vector2(336,44), "MTAC   /   HRAFNSNES", 27, green)
+		_t(p + Vector2(338,79), "COMMANDER", 23, green)
+		draw_line(p + Vector2(338,94),p + Vector2(870,94),_c(dim),2)
+		var y := 144
+		for line in text.split("\n"):
+			_t(p + Vector2(336,y), line, 36, Color("c4ffd2"))
+			y += 45
+		draw_line(p + Vector2(338,259),p + Vector2(870,259),_c(dim),2)
+		draw_circle(p + Vector2(347,286),7,_c(green if i < text.length() else dim))
+		_t(p + Vector2(366,295), "RECEIVING" if i < text.length() else "STANDBY", 22, green)
+		_t(p + Vector2(710,295), "M   /   BACK", 22, green)
+		_pages(r)
+
 	func _pages(r: Rect2) -> void:
 		# Active tab directly above its physical key.
-		draw_rect(Rect2(r.position.x + 44 + ck.page * 145, r.end.y - 6, 119, 5), _c(CYAN))
+		draw_rect(Rect2(r.position.x + 13 + ck.page * 126.65, r.end.y - 6, 110, 5), _c(Color("79ff9c") if ck.page == 3 else CYAN))
 
 	# ---- the panoramic display: the navigation map, north up, the waypoints on it
 	func _nav(r: Rect2, xf) -> void:

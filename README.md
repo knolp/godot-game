@@ -456,17 +456,19 @@ and afterburner flames.
 glareshield with a cyan-lit lip and the HUD on its combiner. The side consoles hold the throttle
 on the left and the side-stick on the right.
 
-- **The displays:** a panoramic display with flight, navigation (moving map with waypoints) and
-  weapons pages; a systems display (engines, fuel, gear, canopy, radio); a mission display (score,
+- **The displays:** a panoramic display with flight, navigation (moving map with waypoints),
+  weapons and MTAC pages; a systems display (engines, fuel, gear, canopy, radio); a mission display (score,
   designated target, a plan of the range, the Raven Run); a standby attitude; the HUD (pitch
   ladder, flight path marker, speed, height, heading, ammunition, a box on the designated target).
+- Click **MTAC** below the centre display or press **M** for silent, captioned check-ins from
+  the Hrafnsnes commander. Use the same button or key to return to the previous page.
 - **All five are drawn into one 1024×640 viewport.** It's only updated while you're in the seat
   with the power on, 15 times a second. Power-up runs a start-up: each display wakes in turn
   with the maker's splash and a self-test.
 - **Every control works:** PWR, ENG, ASSIST, EXT LT, LDG LT, INT LT (dims the cyan glow and the
   little flood), INST (display brightness), the canopy lever and the throttle on the left; CH
   (radio station), WPT (waypoint), CAM (outside camera), HUD (brightness), NIGHT and RADIO on the
-  right; FLT/NAV/WPN, ZM-/ZM+ and WPT under the panoramic display; DAY/NT and RADIO under the
+  right; FLT/NAV/WPN/MTAC, ZM-/ZM+ and WPT under the panoramic display; DAY/NT and RADIO under the
   systems display; TGT, WPN, RUN and RST under the mission display; the master caution and
   warning lamps (click to acknowledge) and the gear lever. Mouse clicks are reserved for cockpit
   controls. The side-stick follows W/S and A/D.
