@@ -284,26 +284,97 @@ func _hangar(mb: MeshBatch, lit: MeshBatch) -> void:
 	for i in 3:
 		for j in 2:
 			_b(lit, HA - 14.0 + i * 14.0, HB - 8.0 + j * 16.0, HHT - 0.75, 4.0, 0.8, 0.1, Color(1.5, 1.5, 1.4))
-	_b(mb, JA, HB - 4, 0.08, 0.3, HDP + 4, 0.01, Color(0.92, 0.72, 0.12))
-	_b(mb, JA, HB + 6, 0.08, 18, 0.3, 0.01, Color(0.92, 0.72, 0.12))
+	_b(mb, JA, HB - 20.25, 0.097, 0.3, 52.5, 0.01, Color(0.92, 0.72, 0.12))
+	_b(mb, JA, HB + 6, 0.098, 18, 0.3, 0.01, Color(0.92, 0.72, 0.12))
 	# the project's emblem across the back wall: a dark shield, the bird in chevrons
-	_b(mb, HA, bk - 0.4, 4.0, 13.0, 0.2, 8.0, Color(0.08, 0.09, 0.1))
+	_b(mb, HA, bk - 0.4, 3.2, 13.0, 0.2, 8.8, Color(0.08, 0.09, 0.1))
 	for k in 3:
-		_b(mb, HA - 2.0, bk - 0.55, 6.8 - k * 1.6, 5.0, 0.1, 0.6, Color(0.2, 0.75, 0.9), 0.0)
-		_b(mb, HA + 2.0, bk - 0.55, 6.8 - k * 1.6, 5.0, 0.1, 0.6, Color(0.2, 0.75, 0.9), 0.0)
-	# round the aircraft: work stands, a ladder, tool carts, an engine on its stand, hoses, cones
+		for side: float in [-1.0,1.0]:
+			var end := Vector3(side*(5.2-k),10.85-k*1.14,(bk-0.64)*s)
+			mb.bar(Vector3(0,8.94-k*0.94,(bk-0.64)*s),end,0.26,Color("53cfeb"))
+	# Wheel chests, rolling platforms, stairs and the service bench.
 	var steel := Color(0.55, 0.57, 0.6)
-	var yel := Color(0.92, 0.72, 0.12)
-	for e: float in [-1.0, 1.0]:
-		_b(mb, JA + e * 8.5, HB + 2.0, 0, 2.0, 3.0, 1.6, yel)                              # work stands by the wings
-		_b(mb, JA + e * 8.5, HB + 2.0, 1.6, 2.2, 3.2, 0.08, steel)
-		_b(mb, JA + e * 9.5, HB + 12.0, 0, 1.2, 0.6, 0.9, Color(0.75, 0.12, 0.1))       # tool carts
-		_b(mb, JA + e * 9.5, HB + 12.0, 0.9, 1.25, 0.65, 0.05, Color(0.2, 0.2, 0.2))
-	_b(mb, JA + 1.6, HB - 1.6, 0, 0.6, 1.4, 2.6, steel)                                 # the ladder to the cockpit
-	_b(mb, HA + 8.0, HB + 9.0, 0, 3.0, 1.6, 0.9, steel)
-	_b(mb, HA + 8.0, HB + 9.0, 0.9, 3.4, 1.3, 1.3, Color(0.3, 0.29, 0.28))             # a spare engine
-	for k in 4:
-		_b(mb, JA - 7.5 + k * 5.0, HB - 20.0, 0, 0.4, 0.4, 0.6, Color(0.95, 0.4, 0.1))
+	# Fixed bays stay clear of the aircraft's full span down the yellow line.
+	# Keep the tiny hardware out of the airfield's long-distance mesh.
+	# Mark the tow lane, leaving a clear path between the platforms.
+	for side: float in [-1.0,1.0]:
+		_b(mb,JA+side*7.24,HB,0.094,0.095,35,0.008,Color("f7ce71"))
+		for i in 12:
+			_b(mb,JA+side*8.15,HB-12+i*1.3,0.094,1.45,0.33,0.008,Color("c39332"),0.45)
+	var kit := MeshBatch.new()
+	kit.xf = mb.xf
+	var frame := Color("303e49")
+	var red := Color("ba392c")
+	var stripe := Color("e6ad3d")
+	for i in 5:
+		var b := HB - 15 + i*7.5
+		for e: float in [-1.0,1.0]:
+			var a := HA + e*22.48
+			_b(mb,a,b,0,0.42,0.45,HHT,frame)
+			_b(mb,a,b,0,0.46,0.48,1.4,stripe)
+			mb.bar(Vector3(a,9.5,b*s),Vector3(a-e*4,13.4,b*s),0.24,frame)
+		_b(mb,HA,b,13.0,45,0.32,0.4,frame)
+		_b(mb,HA,b,11.86,45,0.18,0.18,frame)
+		for j in 18:
+			kit.bar(Vector3(-22.5+j*2.5,11.95+(j%2)*1.12,b*s),
+				Vector3(-20+j*2.5,13.07-(j%2)*1.12,b*s),0.11,frame)
+	for e: float in [-1.0,1.0]:
+		_b(mb,e*22.7,HB,3.8,0.07,35,0.5,frame)
+		_b(mb,e*22.7,HB,4.35,0.08,35,0.1,stripe)
+		_b(mb,e*11.7,bk-0.31,3.8,21,0.08,0.5,frame)
+		# Two rolling work platforms, with a chest underneath each one.
+		var a := JA + e*8.15
+		_b(mb,a,HB+2,1.48,1.18,3.2,0.14,stripe)
+		_b(mb,a,HB+2,0.22,0.95,1.9,1.22,frame)
+		_b(kit,a,HB+2,0.17,1.15,3.2,0.1,frame)
+		for j in 5:
+			_b(kit,a,HB+1.02,0.29+j*0.22,0.87,0.06,0.19,red)
+			_b(kit,a,HB+0.97,0.42+j*0.22,0.58,0.05,0.028,steel)
+		for r: float in [-1.0,1.0]:
+			_b(kit,a+e*0.49,HB+2+r*1.48,0.16,0.06,0.06,2.38,stripe)
+			_b(kit,a-e*0.49,HB+2+r*1.48,0.16,0.06,0.06,1.37,stripe)
+			for k: float in [-1.0,1.0]:
+				kit.cyl(0.11,0.085,Vector3(a+k*0.48,0.16,(HB+2+r*1.37)*s),frame,Vector3(0,0,PI/2),8)
+		_b(kit,a+e*0.49,HB+2,2.5,0.06,3.02,0.06,stripe)
+		_solid(a,HB+2,1.15,3.2,1.6)
+		# Keep the existing test card within reach of its cart.
+		var cart := JA + e*9.0
+		_b(mb,cart,HB+12,0.12,1.2,0.6,0.78,red)
+		_b(mb,cart,HB+12,0.9,1.25,0.65,0.05,frame)
+		_b(kit,cart,HB+12,0.955,0.27,0.36,0.01,Color.WHITE,0.18)
+		for j in 4:
+			_b(kit,cart,HB+11.68,0.26+j*0.17,1.05,0.04,0.028,steel)
+	# Mobile staircase parked in the adjacent bay, outside the taxi path.
+	for i in 9:
+		_b(mb,0,HB-7+i*0.31,0.21+i*0.24,1.14,0.34,0.07,steel)
+	for e: float in [-1.0,1.0]:
+		var a := e*0.56
+		for h: float in [0.19,1.21]:
+			mb.bar(Vector3(a,h,(HB-7)*s),Vector3(a,h+1.96,(HB-4.48)*s),0.065,stripe)
+		_b(mb,a,HB-4.48,0,0.07,0.07,3.16,stripe)
+		_b(mb,a,HB-7,0,0.07,0.07,1.22,stripe)
+		_b(mb,a,HB-5.74,0.08,0.08,2.76,0.09,frame)
+	_solid(0,HB-5.74,1.12,2.76,2.1)
+	# A lit test bench and parts bins next to the break room.
+	for j in 3:
+		var a := 3.0+j*3.0
+		_b(mb,a,HB+15,0,2.82,1.25,0.95,frame)
+		_b(mb,a,HB+15,0.95,2.9,1.36,0.08,steel)
+		_b(mb,a,HB+15.6,1,2.88,0.14,1.85,frame)
+		_b(lit,a,HB+15.41,2.76,2.6,0.3,0.055,Color("d9f9ff"))
+		_b(kit,a,HB+15.23,1.04,0.08,0.09,0.48,frame)
+		_b(kit,a,HB+15.23,1.38,1.15,0.1,0.68,Color("111820"))
+		_b(kit,a,HB+15.17,1.42,1.06,0.024,0.58,Color("32728d"))
+		for i in 4:
+			_b(kit,a-0.38,HB+15.15,1.86-i*0.087,0.21+0.073*i,0.02,0.02,Color("affeef"))
+		for e: float in [-1.0,1.0]:
+			_b(kit,a+e,HB+15,1.03,0.52,0.65,0.41,stripe if j==1 else red)
+	_solid(6,HB+15,8.9,1.3,1)
+	_b(mb,8,HB+9,0.12,3,1.6,0.79,frame)
+	mb.cyl(0.73,3.4,Vector3(8,1.61,(HB+9)*s),steel,Vector3(0,0,PI/2),14)
+	for i in 5:
+		kit.cyl(0.76,0.12,Vector3(6.34+i*0.82,1.61,(HB+9)*s),frame,Vector3(0,0,PI/2),14)
+	kit.commit(root,null,"shop_detail").visibility_range_end = 85.0
 	# the break room, walled off in the back corner: a table, the coffee machine, a couch, the board
 	var ra := HA + HWD * 0.5 - 6.0
 	var rb := bk - 5.0
@@ -325,7 +396,7 @@ func _hangar(mb: MeshBatch, lit: MeshBatch) -> void:
 	_b(lit, ra, rb, 2.9, 2.0, 0.5, 0.05, Color(1.4, 1.35, 1.2))
 	spawn = Transform3D(Basis(Vector3.UP, atan2(-n3.x, -n3.z)), w(JA, HB + 3.0, 0.0))
 	docs.append([w(ra + 1.0, rb + 4.0, 1.2), "On the break room's board", "MAINTENANCE NOTICE\n\nTo whoever keeps leaving a bicycle at the far end of runway 20: it is a RUNWAY. The aircraft does not have a bell.\n\nAlso, the coffee machine is not broken. It is FOD-damaged. Somebody put a brass ring in the bean hopper. Again.\n\nAnd the ravens are not to be fed. They have learned the door code.", "— Sgt. M. Okafor, crew chief"])
-	docs.append([w(JA + 9.5, HB + 12.0, 1.0), "A test card on the tool cart", "XF-41  ·  TEST CARD 7  ·  FLUTTER AND HANDLING\n\n1. Take-off rwy 20, climb to 3000 m over the bay.\n2. Roll doublets at 600, 900, 1100 km/h.\n3. Note: at 1100 km/h the radar painted an escort, off the left wingtip. Speed matched. No transponder. Size of a large bird.\n4. Chase plane saw nothing.\n5. On landing, intake inspection: three black feathers, one small brass ring.\n\nCard closed out, sign-off pending.", "test conductor's copy, coffee ring on it"])
+	docs.append([w(JA + 9.0, HB + 12.0, 1.0), "A test card on the tool cart", "XF-41  ·  TEST CARD 7  ·  FLUTTER AND HANDLING\n\n1. Take-off rwy 20, climb to 3000 m over the bay.\n2. Roll doublets at 600, 900, 1100 km/h.\n3. Note: at 1100 km/h the radar painted an escort, off the left wingtip. Speed matched. No transponder. Size of a large bird.\n4. Chase plane saw nothing.\n5. On landing, intake inspection: three black feathers, one small brass ring.\n\nCard closed out, sign-off pending.", "test conductor's copy, coffee ring on it"])
 
 # ---------------------------------------------------------------- the other buildings
 func _buildings(mb: MeshBatch, lit: MeshBatch, gl: MeshBatch) -> void:
@@ -400,7 +471,38 @@ func _buildings(mb: MeshBatch, lit: MeshBatch, gl: MeshBatch) -> void:
 	_b(mb, 37.0, 155, 1.4, 1.8, 2.3, 1.4, Color(0.35, 0.37, 0.32))
 	_b(mb, 70, 140, 0.35, 5.2, 2.0, 0.9, Color(0.12, 0.14, 0.18))
 	_b(mb, 71, 140, 1.25, 2.4, 1.9, 0.8, Color(0.12, 0.14, 0.18))
-	for p: Vector2 in [Vector2(-40, 150), Vector2(40, 155), Vector2(70, 140)]: _solid(p.x, p.y, 5.0, 2.4, 2.5)
+	var service := MeshBatch.new()
+	service.xf = mb.xf
+	# Expansion joints and unevenly patched concrete on the hardstand.
+	var seam := Color("44474a")
+	for i in 24:
+		_b(service,-115+i*10,125,0.082,0.048,100,0.002,seam)
+	for j in 9:
+		_b(service,0,85+j*10,0.082,250,0.047,0.002,seam)
+	for patch in [Vector2(-80,160),Vector2(-70,160),Vector2(10,150),Vector2(90,140),Vector2(-30,100),Vector2(40,90)]:
+		_b(service,patch.x,patch.y,0.082,9.92,9.92,0.002,Color("515353"))
+	for side: float in [-1.0,1.0]:
+		for i in 8:
+			_b(service,JA+side*2.7,160+i*2.0,0.086,0.28,1.98,0.002,Color("525355"))
+
+	for spec in [[-40,150,3.2,2.0],[40,155,8.0,2.4],[70,140,5.2,2.0]]:
+		var a: float = spec[0]
+		var b: float = spec[1]
+		_solid(a,b,spec[2],spec[3],2.5)
+		for side: float in [-1.0,1.0]:
+			_b(mb,a,b+side*2.2,0.089,10,0.13,0.01,Color("cac6af"))
+			for axle: float in [-1.0,1.0]:
+				var wheel := Vector3(a+axle*spec[2]*0.32,0.48,(b+side*spec[3]*0.48)*s)
+				service.cyl(0.41,0.26,wheel,Color("22252a"),Vector3(PI/2,0,0),10)
+				service.cyl(0.21,0.28,wheel,grey,Vector3(PI/2,0,0),8)
+	for i in 24:
+		_b(service,-115+i*10,167,0.09,4,0.19,0.01,Color("c2b9a2"))
+	for i in 3:
+		_b(service,10+i*3,164,0.08,2.7,2.1,2.4,Color("556771"))
+		for j in 8:
+			_b(service,8.82+i*3+j*0.33,162.92,0.19,0.064,0.08,2.17,grey)
+		_solid(10+i*3,164,2.7,2.1,2.4)
+	service.commit(root,null,"service_detail").visibility_range_end = 190.0
 	# the bicycle: at the far end of runway 20, by the approach lights, where it shouldn't be
 	bike_at = at(-HL - 18.0, 9.0)
 
@@ -488,7 +590,7 @@ func _labels() -> void:
 	var hs := Label3D.new()
 	hs.text = "AIRCRAFT  ·  HANGAR 1  ·  AUTHORIZED PERSONNEL"
 	hs.font_size = 64
-	hs.pixel_size = 0.03
+	hs.pixel_size = 0.022
 	hs.modulate = Color(0.85, 0.85, 0.82)
 	hs.position = w(HA, HB - HDP * 0.5 - 0.35, HHT - 1.2)
 	hs.rotation.y = atan2(-n3.x, -n3.z)
@@ -497,9 +599,9 @@ func _labels() -> void:
 	var em := Label3D.new()
 	em.text = "PROJECT NIGHTJAR\nXF-41"
 	em.font_size = 96
-	em.pixel_size = 0.02
+	em.pixel_size = 0.011
 	em.modulate = Color(0.55, 0.85, 0.95)
-	em.position = w(HA, HB + HDP * 0.5 - 0.7, 1.4)
+	em.position = w(HA, HB + HDP * 0.5 - 0.7, 5.2)
 	em.rotation.y = atan2(-n3.x, -n3.z)
 	em.visibility_range_end = 120.0
 	root.add_child(em)

@@ -9,7 +9,7 @@ extends JetCockpit
 ##
 ## All five displays are drawn into ONE small 2D viewport (Displays, below) and each screen shows
 ## its part of it, so there's one render target for the lot, updated only while you're in the seat
-## with the power on, and a dozen times a second at that. Everything you can see you can click:
+## with the power on, and up to 15 times a second at that. Everything you can see you can click:
 ## the list is in press(). Cabin space: +X right, +Y up (the aircraft's own heights), -Z forward;
 ## the node sits at (0, 0, 4.65) in the aircraft, turned round.
 
@@ -25,7 +25,7 @@ const PAGES := ["FLT", "NAV", "WPN"]
 
 var xf                                  # the XF41
 var vp: SubViewport
-var disp: Control
+var displays: Array[Control] = []
 var screens: Array = []                 # [material, region, is_hud]
 var page := 0
 var map_km := 6.0
@@ -53,7 +53,7 @@ func setup(j: Jet) -> void:
 	var charcoal := Color(0.14, 0.15, 0.165)
 	var gunmetal := Color(0.23, 0.245, 0.265)
 	var black := Color(0.06, 0.065, 0.07)
-	var rubber := Color(0.09, 0.09, 0.095)
+	var rubber := Color("111923")
 	var mb := MeshBatch.new()
 	# --- the displays, all from the one viewport
 	vp = SubViewport.new()
@@ -62,10 +62,21 @@ func setup(j: Jet) -> void:
 	vp.disable_3d = true
 	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(vp)
-	disp = Displays.new()
-	disp.ck = self
-	disp.size = Vector2(VP)
-	vp.add_child(disp)
+	# Separate clip rectangles prevent the rolled horizon or navigation
+	# labels from spilling onto adjacent screens in the shared atlas.
+	for region: Rect2 in [R_CENTRE,R_STBY,R_LEFT,R_RIGHT,R_HUD]:
+		var clip := Control.new()
+		clip.position = region.position
+		clip.size = region.size
+		clip.clip_contents = true
+		vp.add_child(clip)
+		var disp := Displays.new()
+		disp.ck = self
+		disp.region = region
+		disp.position = -region.position
+		disp.size = Vector2(VP)
+		clip.add_child(disp)
+		displays.append(disp)
 	# --- the tub, its floor, the sills with the canopy's locks along them
 	mb.box(Vector3(0.94, 0.03, 3.2), Vector3(0, 2.05, -0.55), black)
 	for sx: float in [-1.0, 1.0]:
@@ -73,7 +84,7 @@ func setup(j: Jet) -> void:
 		mb.box(Vector3(0.07, 0.04, 3.1), Vector3(sx * 0.48, 2.755, -0.55), gunmetal)
 		for z: float in [0.55, -0.25, -1.05]:
 			mb.box(Vector3(0.05, 0.05, 0.08), Vector3(sx * 0.46, 2.79, z), Color(0.5, 0.52, 0.55))
-			mb.box(Vector3(0.02, 0.03, 0.05), Vector3(sx * 0.44, 2.82, z - 0.02), Color(0.75, 0.6, 0.1))
+			mb.box(Vector3(0.02, 0.03, 0.05), Vector3(sx * 0.44, 2.82, z - 0.02), Color("45556a"))
 	# --- the seat: the pan, a tall back and headrest, the ejection handle between your knees
 	mb.box(Vector3(0.48, 0.1, 0.48), Vector3(0, 2.38, 0.05), charcoal)
 	mb.box(Vector3(0.5, 0.75, 0.12), Vector3(0, 2.78, 0.38), charcoal, Vector3(0.14, 0, 0))
@@ -90,124 +101,171 @@ func setup(j: Jet) -> void:
 		mb.box(Vector3(0.2, 0.005, 1.06), Vector3(0, 0.021, 0), black)
 		mb.xf = Transform3D.IDENTITY
 		mb.box(Vector3(0.2, 0.42, 1.1), Vector3(sx * 0.37, 2.29, -0.25), charcoal)
-	# --- the instrument panel: three facets wrapping round you, leaning back, the displays set in
-	# them; below, the knee panel down to the floor
-	var tilt := -0.32
-	var pc := node(self, Vector3(0, 2.7, -0.66), Vector3(tilt, 0, 0))
-	mb.xf = pc.transform
-	mb.box(Vector3(0.7, 0.34, 0.05), Vector3(0, 0, -0.03), charcoal)
-	mb.box(Vector3(0.66, 0.25, 0.02), Vector3(0, 0, -0.006), Color(0.03, 0.03, 0.035))
-	mb.box(Vector3(0.7, 0.025, 0.06), Vector3(0, 0.17, -0.03), gunmetal)
-	mb.xf = Transform3D.IDENTITY
-	_screen(pc, Vector2(0.62, 0.2214), Vector3(0, 0.0, 0.006), R_CENTRE, false)
+	# Keep both wings of the dash inside the 455 mm sill. The bottom of
+	# each display clears the switch decks even at the outermost corner.
+	var shell := Trim.new()
+	var tilt := -0.34
+	var pc := node(self, Vector3(0, 2.757, -0.705), Vector3(tilt, 0, 0))
+	var ink := Color("8edff1")
+	strip_m = glow(0x2ad8ff)
+	var edge := MeshBatch.new()
+	_frame(shell, mb, pc, 0.261, 0.128)
+	_screen(pc, Vector2(0.474, 0.1693), Vector3(0, 0.009, 0.004), R_CENTRE, false)
 	var osb := ["FLT", "NAV", "WPN", "ZM-", "ZM+", "WPT"]
 	var osb_act := ["PG_FLT", "PG_NAV", "PG_WPN", "ZOOM_OUT", "ZOOM_IN", "WPT"]
 	var osb_tip := ["Display: flight page", "Display: navigation map", "Display: weapons and loadout", "Map: zoom out", "Map: zoom in", "Navigation: next waypoint (right-click back)"]
 	for i in 6:
-		button(pc, Vector3(-0.25 + i * 0.1, -0.138, 0.004), 0.07, 0.02, osb[i], osb_tip[i], osb_act[i])
-	mb.box(Vector3(0.74, 0.5, 0.4), Vector3(0, 2.3, -0.82), black)
+		button(pc, Vector3((i - 2.5) * 0.077, -0.099, 0.006), 0.066, 0.029, osb[i], osb_tip[i], osb_act[i])
 	for side: float in [-1.0, 1.0]:
-		var a := side * 0.62
-		var sc := node(self, Vector3(side * 0.43, 2.68, -0.52), Vector3(tilt, -a, 0))
-		mb.xf = sc.transform
-		mb.box(Vector3(0.27, 0.3, 0.05), Vector3(0, 0, -0.03), charcoal)
-		mb.box(Vector3(0.23, 0.2, 0.02), Vector3(0, 0.01, -0.006), Color(0.03, 0.03, 0.035))
-		mb.box(Vector3(0.27, 0.025, 0.06), Vector3(0, 0.15, -0.03), gunmetal)
-		mb.xf = Transform3D.IDENTITY
-		mb.box(Vector3(0.26, 0.45, 0.3), Vector3(side * 0.47, 2.3, -0.62), black)
-		_screen(sc, Vector2(0.21, 0.175), Vector3(0, 0.01, 0.006), R_LEFT if side < 0 else R_RIGHT, false)
+		var sc := node(self, Vector3(side * 0.352, 2.739, -0.631), Vector3(tilt, -side * 0.55, 0))
+		_frame(shell, mb, sc, 0.112, 0.119)
+		_screen(sc, Vector2(0.189, 0.1575), Vector3(0, 0.01, 0.004), R_LEFT if side < 0 else R_RIGHT, false)
 		if side > 0:
-			button(sc, Vector3(-0.08, -0.105, 0.004), 0.05, 0.018, "TGT", "Designate the next target (T)", "TGT")
-			button(sc, Vector3(-0.027, -0.105, 0.004), 0.05, 0.018, "WPN", "Weapon: cannon / rockets (X)", "WPN")
-			button(sc, Vector3(0.027, -0.105, 0.004), 0.05, 0.018, "RUN", "Raven Run: start or abandon the timed course", "MSN")
-			button(sc, Vector3(0.08, -0.105, 0.004), 0.05, 0.018, "RST", "Training: reset the score", "RESET")
+			var tips := ["Designate the next target (T)", "Weapon: cannon / rockets (X)", "Raven Run: start or abandon the timed course", "Training: reset the score"]
+			for i in 4:
+				button(sc, Vector3((i - 1.5) * 0.048, -0.09, 0.006), 0.043, 0.026, ["TGT","WPN","RUN","RST"][i], tips[i], ["TGT","WPN","MSN","RESET"][i])
 		else:
-			button(sc, Vector3(-0.05, -0.105, 0.004), 0.08, 0.018, "DAY/NT", "Displays: night mode", "NIGHT")
-			button(sc, Vector3(0.05, -0.105, 0.004), 0.08, 0.018, "RADIO", "Radio: on / off", "RADIO")
-	# the glareshield: a low hood over the panel, its lip lit from under in cyan
-	mb.box(Vector3(0.78, 0.035, 0.3), Vector3(0, 2.885, -0.76), black)
+			button(sc, Vector3(-0.049, -0.09, 0.006), 0.089, 0.026, "DAY/NT", "Displays: night mode", "NIGHT")
+			button(sc, Vector3(0.049, -0.09, 0.006), 0.089, 0.026, "RADIO", "Radio: on / off", "RADIO")
+		for facet in [pc, sc]:
+			var width := 0.26 if facet == pc else 0.111
+			var h := 0.127 if facet == pc else 0.118
+			var a: Vector3 = facet.transform * Vector3(0, h, 0.016)
+			var b: Vector3 = facet.transform * Vector3(side * width, h, 0.016)
+			shell.rail(a, b, 0.13, 0.021, 0x101923)
+			edge.bar(a + Vector3(0,-0.01,0.065), b + Vector3(0,-0.01,0.065), 0.003, Color.WHITE)
+		shell.rail(Vector3(side * 0.46,2.84,-0.56), Vector3(side * 0.46,2.78,-0.31), 0.039,0.04,0x263645)
+		shell.rail(Vector3(side * 0.445,2.57,-0.51), Vector3(side * 0.445,2.57,0.21), 0.025,0.044,0x233440)
+		edge.bar(Vector3(side * 0.431,2.581,-0.51), Vector3(side * 0.431,2.581,0.2), 0.004, Color.WHITE)
+	# Recessed projector and edge supports leave the centre of the combiner clear.
+	shell.body([[Vector3(0,2.895,-0.87),0.17,0.042],[Vector3(0,2.89,-0.675),0.125,0.029]],0x1d2b37)
 	for side: float in [-1.0, 1.0]:
-		mb.box(Vector3(0.3, 0.035, 0.26), Vector3(side * 0.5, 2.86, -0.62), black, Vector3(0, -side * 0.62, side * 0.06))
-	strip_m = glow(0x2ad8ff)
-	box(self, Vector3(0.74, 0.008, 0.01), Vector3(0, 2.864, -0.612), strip_m)
-	# the HUD: its projector on the hood, two short posts, the combiner glass
-	mb.box(Vector3(0.16, 0.05, 0.14), Vector3(0, 2.925, -0.78), black)
-	for sx: float in [-1.0, 1.0]:
-		mb.box(Vector3(0.01, 0.06, 0.01), Vector3(sx * 0.085, 2.96, -0.75), gunmetal)
-	# the standby instrument, small and square, low on the left of the panel; the HUD on its combiner
-	var sb := node(self, Vector3(-0.3, 2.53, -0.6), Vector3(tilt, 0.2, 0))
-	mb.xf = sb.transform
-	mb.box(Vector3(0.09, 0.09, 0.025), Vector3(0, 0, -0.012), Color(0.03, 0.03, 0.035))
-	mb.xf = Transform3D.IDENTITY
-	_screen(sb, Vector2(0.075, 0.075), Vector3(0, 0, 0.002), R_STBY, false)
-	var hud_n := node(self, Vector3(0, 3.04, -0.74), Vector3(-0.15, 0, 0))
-	_screen(hud_n, Vector2(0.16, 0.2), Vector3.ZERO, R_HUD, true)
-	# the master caution and warning, on the hood's lip either side of the HUD: click to acknowledge
+		shell.rail(Vector3(side*0.115,2.90,-0.71),Vector3(side*0.142,3.015,-0.735),0.012,0.018,0x415767)
+	var hud_n := node(self, Vector3(0, 3.02, -0.74))
+	_screen(hud_n, Vector2(0.278, 0.3475), Vector3.ZERO, R_HUD, true)
 	lamp_mc = glow(0x3a2a08)
 	lamp_mw = glow(0x3a0808)
 	for spec in [[-0.2, lamp_mc, "CAUTION"], [0.2, lamp_mw, "WARN"]]:
-		var lp := box(self, Vector3(0.07, 0.03, 0.012), Vector3(spec[0], 2.92, -0.615), spec[1], Vector3(-0.2, 0, 0))
-		ctl(lp.get_parent(), Vector3(0.036, 0.017, 0.015), "Master caution / warning: acknowledge (Y)", "ACK", lp, lp.position)
-		var l := label(self, spec[2], Vector3(spec[0], 2.92, -0.607), 0.011, Color(0.1, 0.08, 0.05))
-		l.rotation.x = -0.2
-	# --- left console: power, engines, lights, canopy, assist; the throttle
-	var lc := node(self, Vector3(-0.35, 2.545, -0.25), Vector3(-PI / 2, 0, 0.22))
-	toggle(lc, Vector3(-0.05, 0.42, 0.006), "PWR", "Main power: the displays boot", "PWR")
-	toggle(lc, Vector3(0.0, 0.42, 0.006), "ENG", "Engines: start / stop (I)", "START")
-	toggle(lc, Vector3(0.05, 0.42, 0.006), "ASSIST", "Flight assist: wings level, height hold, stall guard (J)", "ASSIST")
-	toggle(lc, Vector3(-0.05, 0.32, 0.006), "EXT LT", "Exterior lights: nav and strobes (L)", "EXTLT")
-	toggle(lc, Vector3(0.0, 0.32, 0.006), "LDG LT", "Landing light (with the gear down)", "LDGLT")
-	_knob(lc, Vector3(0.0, 0.2, 0.006), "INT LT", "Interior lighting (right-click dimmer)", "INTLT")
-	_knob(lc, Vector3(-0.055, 0.2, 0.006), "INST", "Display brightness (right-click dimmer)", "INSTBRT")
-	var cn := node(lc, Vector3(0.06, 0.2, 0.006))
-	box(cn, Vector3(0.014, 0.05, 0.014), Vector3(0, 0, 0.025), mat(0x8a9098, 0.3, 0.8))
-	var ch := box(cn, Vector3(0.04, 0.02, 0.025), Vector3(0, 0, 0.05), mat(0xd8b020, 0.5))
-	ctl(cn, Vector3(0.02, 0.015, 0.03), "Canopy: open / close (O)", "CANOPY", ch, Vector3(0, 0, 0.04))
+		var mount := node(self, Vector3(spec[0], 2.899, -0.667), Vector3(-0.23,0,0))
+		mb.xf = mount.transform
+		mb.box(Vector3(0.093,0.037,0.06),Vector3(0,0,-0.029),black)
+		var lp := box(mount, Vector3(0.081, 0.026, 0.01), Vector3.ZERO, spec[1])
+		ctl(mount, Vector3(0.041, 0.017, 0.015), "Master caution / warning: acknowledge (Y)", "ACK", lp)
+		label(mount, spec[2], Vector3(0,0,0.005), 0.013, Color("c9ced0"))
+	# Sloping pedestal, with the backup instrument and lighting controls
+	# between the knees. All positions are relative to the panel face.
+	var ped := node(self, Vector3(0,2.544,-0.59),Vector3(-0.64,0,0))
+	_frame(shell, mb, ped, 0.234, 0.119)
+	shell.body([[Vector3(0,2.29,-0.72),0.25,0.27],[Vector3(0,2.29,-0.53),0.178,0.146]],0x13202b)
+	_screen(ped, Vector2(0.099,0.099), Vector3(0,0.035,0.006),R_STBY,false)
+	for side: float in [-1.0,1.0]:
+		mb.xf = ped.transform
+		mb.box(Vector3(0.139,0.117,0.005),Vector3(side*0.133,0.024,0.002),Color("1a2a3a"))
+		for i in 7:
+			mb.box(Vector3(0.009,0.038,0.006),Vector3(side*(0.092+i*0.015),-0.075,0.003),black)
+		edge.xf = ped.transform
+		edge.box(Vector3(0.126,0.002,0.002),Vector3(0.132*side,0.083,0.006),Color.WHITE)
+	label(ped,"POWER",Vector3(-0.133,0.095,0.003),0.012,ink)
+	label(ped,"LIGHTING",Vector3(0.133,0.095,0.003),0.012,ink)
+	toggle(ped,Vector3(-0.177,0.03,0.006),"PWR","Main power: the displays boot","PWR")
+	toggle(ped,Vector3(-0.133,0.03,0.006),"ENG","Engines: start / stop (I)","START")
+	toggle(ped,Vector3(-0.089,0.03,0.006),"ASSIST","Flight assist (J)","ASSIST")
+	_knob(ped,Vector3(0.089,0.03,0.006),"INST","Display brightness (right-click dimmer)","INSTBRT")
+	_knob(ped,Vector3(0.133,0.03,0.006),"INT LT","Interior lighting (right-click dimmer)","INTLT")
+	_knob(ped,Vector3(0.177,0.03,0.006),"HUD","HUD brightness (right-click dimmer)","HUDBRT")
+	gear_x = node(ped, Vector3(0,-0.064,0.004))
+	box(gear_x,Vector3(0.012,0.012,0.048),Vector3(0,0,0.024),mat(0x899cab,0.35,0.6))
+	var gk := disc(gear_x,0.019,0.015,Vector3(0,0,0.05),mat(0xe4e9de),14)
+	ctl(gear_x,Vector3(0.023,0.022,0.03),"Landing gear (G)","GEAR",gk,Vector3(0,0,0.043))
+	leds.GEAR = glow(0x0a2a0a)
+	box(ped,Vector3(0.023,0.009,0.005),Vector3(-0.047,-0.064,0.005),leds.GEAR)
+	label(ped,"GEAR",Vector3(0.047,-0.064,0.004),0.012,ink)
+	# Match the roll of the actual decks before turning local +Z upward.
+	var lc := _deck(mb, -1.0)
+	var rc := _deck(mb, 1.0)
+	toggle(lc,Vector3(-0.058,0.077,0.006),"EXT LT","Exterior lights: nav and strobes (L)","EXTLT")
+	toggle(lc,Vector3(0,0.077,0.006),"LDG LT","Landing light (with the gear down)","LDGLT")
+	_knob(rc,Vector3(-0.058,0.085,0.006),"CH","Radio channel (right-click back)","CH")
+	_knob(rc,Vector3(0,0.085,0.006),"WPT","Navigation waypoint (right-click back)","WPT")
+	_knob(rc,Vector3(0.058,0.085,0.006),"CAM","Outside camera for V: chase, close, low, wingman","CAM")
+	toggle(rc,Vector3(-0.058,-0.012,0.006),"NIGHT","Displays: night mode","NIGHT")
+	toggle(rc,Vector3(0.058,-0.012,0.006),"RADIO","Radio: on / off","RADIO")
+	var cn := node(lc, Vector3(0.058, 0.077, 0.006))
+	box(cn, Vector3(0.011,0.01,0.042),Vector3(0,0,0.021),mat(0x899cab,0.35,0.6))
+	var ch := disc(cn,0.013,0.039,Vector3(0,0,0.045),mat(0xf4b638),10)
+	ch.rotation = Vector3(0,0,PI/2)
+	ctl(cn, Vector3(0.021,0.017,0.028), "Canopy: open / close (O)", "CANOPY", ch, Vector3(0,0,0.033))
 	canopy_n2 = cn
-	label(lc, "CANOPY", Vector3(0.06, 0.16, 0.003), 0.008, Color(0.75, 0.85, 0.95))
+	label(lc,"CANOPY",Vector3(0.058,0.041,0.006),0.01,ink)
+	shell.finish(self)
+	edge.commit(self,strip_m,"light_pipes")
+	mb.xf = Transform3D.IDENTITY
 	thr_x = node(self, Vector3(-0.37, 2.6, -0.12))
 	var tg := box(thr_x, Vector3(0.05, 0.08, 0.1), Vector3(0, 0.1, -0.02), mat(0x1a1b1c, 0.8))
 	box(thr_x, Vector3(0.025, 0.1, 0.03), Vector3(0, 0.04, 0), mat(0x3a3f45, 0.4, 0.6))
 	box(thr_x, Vector3(0.012, 0.012, 0.012), Vector3(0.02, 0.135, -0.05), glow(0xd02020))
-	ctl(thr_x, Vector3(0.03, 0.06, 0.055), "Throttle: click forward, right-click back (Space / Shift; full = afterburner)", "THROTTLE", tg, Vector3(0, 0.08, -0.02))
-	# the gear lever, its wheel-shaped knob, on the panel's left wing
-	gear_x = node(self, Vector3(-0.36, 2.46, -0.5), Vector3(0, 0.5, 0))
-	box(gear_x, Vector3(0.012, 0.012, 0.09), Vector3(0, 0, 0.045), mat(0x8a9098, 0.3, 0.8))
-	var gk := disc(gear_x, 0.022, 0.016, Vector3(0, 0, 0.095), mat(0xe8e8e0, 0.6), 14)
-	ctl(gear_x, Vector3(0.025, 0.025, 0.06), "Landing gear (G)", "GEAR", gk, Vector3(0, 0, 0.06))
-	leds.GEAR = glow(0x0a2a0a)
-	box(self, Vector3(0.02, 0.012, 0.01), Vector3(-0.3, 2.5, -0.585), leds.GEAR, Vector3(0, 0.5, 0))
-	# --- right console: radio, navigation, camera, HUD; the side-stick
-	var rc := node(self, Vector3(0.35, 2.545, -0.25), Vector3(-PI / 2, 0, -0.22))
-	_knob(rc, Vector3(-0.05, 0.42, 0.006), "CH", "Radio channel (right-click back)", "CH")
-	_knob(rc, Vector3(0.0, 0.42, 0.006), "WPT", "Navigation waypoint (right-click back)", "WPT")
-	_knob(rc, Vector3(0.05, 0.42, 0.006), "CAM", "Outside camera for V: chase, close, low, wingman", "CAM")
-	_knob(rc, Vector3(-0.05, 0.2, 0.006), "HUD", "HUD brightness (right-click dimmer)", "HUDBRT")
-	toggle(rc, Vector3(0.0, 0.32, 0.006), "NIGHT", "Displays: night mode", "NIGHT")
-	toggle(rc, Vector3(0.05, 0.32, 0.006), "RADIO", "Radio: on / off", "RADIO")
+	ctl(thr_x, Vector3(0.043, 0.06, 0.055), "Throttle: click forward, right-click back (Space / Shift; full = afterburner)", "THROTTLE", tg, Vector3(0, 0.08, -0.02))
 	stick_n = node(self, Vector3(0.36, 2.58, -0.2))
 	box(stick_n, Vector3(0.02, 0.08, 0.02), Vector3(0, 0.04, 0), mat(0x3a3f45, 0.4, 0.6))
 	var sg := box(stick_n, Vector3(0.042, 0.11, 0.05), Vector3(0, 0.13, 0), mat(0x141516, 0.85))
 	box(stick_n, Vector3(0.014, 0.025, 0.014), Vector3(0, 0.17, -0.03), mat(0xb01818, 0.5))
 	box(stick_n, Vector3(0.02, 0.01, 0.02), Vector3(0, 0.193, -0.005), mat(0x2a2c30, 0.6))
-	ctl(stick_n, Vector3(0.025, 0.07, 0.03), "Side-stick (W/S A/D)  ·  click: fire the selected weapon once", "FIRE", sg, Vector3(0, 0.12, 0))
-	# labels on the consoles' faces, backlit
-	label(lc, "PWR    ENG   ASSIST", Vector3(0.0, 0.455, 0.003), 0.008, Color(0.75, 0.88, 1.0))
-	label(lc, "EXT LT  LDG LT", Vector3(-0.025, 0.355, 0.003), 0.008, Color(0.75, 0.88, 1.0))
-	label(lc, "INST   INT LT", Vector3(-0.03, 0.235, 0.003), 0.008, Color(0.75, 0.88, 1.0))
-	label(rc, "CH     WPT    CAM", Vector3(0.0, 0.455, 0.003), 0.008, Color(0.75, 0.88, 1.0))
-	label(rc, "NIGHT  RADIO", Vector3(0.025, 0.355, 0.003), 0.008, Color(0.75, 0.88, 1.0))
-	label(rc, "HUD", Vector3(-0.05, 0.235, 0.003), 0.008, Color(0.75, 0.88, 1.0))
+	ctl(stick_n, Vector3(0.039, 0.07, 0.035), "Side-stick (W/S A/D)  ·  click: fire the selected weapon once", "FIRE", sg, Vector3(0, 0.12, 0))
+	for grip in [stick_n,thr_x]:
+		mb.xf = grip.transform
+		mb.cyl(0.048,0.076,Vector3(0,-0.034,0),rubber,Vector3.ZERO,10,0.023)
+		var handle := Trim.new()
+		if grip == stick_n:
+			handle.body([[Vector3(0,0.08,0),0.027,0.034],[Vector3(0,0.142,0.009),0.03,0.032],
+				[Vector3(0,0.172,0),0.039,0.033]],0x273440,[],Basis(Vector3.RIGHT,PI/2))
+		else:
+			handle.body([[Vector3(-0.043,0.10,-0.02),0.052,0.039],[Vector3(0.042,0.10,-0.02),0.052,0.039]],
+				0x283644,[],Basis(Vector3.UP,PI/2))
+		var cover := handle.finish(grip)
+		for key in controls:
+			if key.node == grip: key.mi = cover
 	mb.commit(self, null, "pit")
 	# a little cyan light to see the pit by at night (dimmed with INT LT)
 	flood = OmniLight3D.new()
-	flood.position = Vector3(0, 2.95, -0.45)
+	flood.position = Vector3(0, 2.96, -0.16)
 	flood.omni_range = 1.4
 	flood.light_color = Color(0.5, 0.85, 1.0)
 	flood.shadow_enabled = false
 	add_child(flood)
+	# Matte, self-lit keycaps keep white captions legible under direct sun.
+	for key in controls:
+		if key.node is MeshInstance3D:
+			key.mi.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for c in find_children("*", "MeshInstance3D", true, false):
 		(c as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _frame(shell: Trim, mb: MeshBatch, panel: Node3D, x: float, y: float) -> void:
+	var rings := []
+	for offset in [Vector2(-0.082,0.008),Vector2(-0.011,0.0),Vector2(0,0.009)]:
+		var w: float = x - offset.y
+		var h: float = y - offset.y
+		var ring := []
+		for v in [Vector2(w-0.017,h),Vector2(w,h-0.017),Vector2(w,-h+0.017),Vector2(w-0.017,-h),
+				Vector2(-w+0.017,-h),Vector2(-w,-h+0.017),Vector2(-w,h-0.017),Vector2(-w+0.017,h)]:
+			ring.append(panel.transform * Vector3(v.x,v.y,offset.x))
+		rings.append(ring)
+	shell.loft(rings,0x182634)
+	mb.xf = panel.transform
+	for side: float in [-1.0,1.0]:
+		mb.box(Vector3(x*1.6,0.003,0.002),Vector3(0,side*(y-0.014),0.001),Color("46596b"))
+		for sy: float in [-1.0,1.0]:
+			mb.cyl(0.004,0.003,Vector3(side*(x-0.023),sy*(y-0.021),0.001),Color("859299"),Vector3(PI/2,0,0),6)
+
+func _deck(mb: MeshBatch, side: float) -> Node3D:
+	var deck := node(self,Vector3(side*0.35,2.52,-0.39))
+	deck.basis = Basis(Vector3.BACK,side*0.22) * Basis(Vector3.RIGHT,-PI/2)
+	deck.position += deck.basis.z * 0.024
+	mb.xf = deck.transform
+	mb.box(Vector3(0.183,0.211,0.006),Vector3(0,0.035,0),Color("1a2a3a"))
+	mb.box(Vector3(0.174,0.003,0.003),Vector3(0,0.028,0.004),Color("748498"))
+	for i in 9:
+		mb.box(Vector3(0.026,0.006,0.004),Vector3(side*0.073,-0.094-0.018*i,0.003),Color("425568"))
+	return deck
 
 func _screen(parent: Node3D, sz: Vector2, at: Vector3, region: Rect2, hud: bool) -> void:
 	var scr := MeshInstance3D.new()
@@ -221,7 +279,7 @@ func _screen(parent: Node3D, sz: Vector2, at: Vector3, region: Rect2, hud: bool)
 	sm.uv1_offset = Vector3(region.position.x / VP.x, region.position.y / VP.y, 0)
 	if hud:
 		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		sm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		sm.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
 		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	scr.material_override = sm
 	scr.position = at
@@ -230,6 +288,8 @@ func _screen(parent: Node3D, sz: Vector2, at: Vector3, region: Rect2, hud: bool)
 	screens.append([sm, region, hud])
 
 func _knob(parent: Node3D, pos: Vector3, txt: String, tip: String, act: String) -> void:
+	label(parent,txt,pos + Vector3(0,-0.028,0),0.01,Color("d4edff"))
+	disc(parent,0.02,0.005,pos,mat(0x687d8c,0.45,0.4),14)
 	var k := node(parent, pos)
 	var d := disc(k, 0.016, 0.018, Vector3(0, 0, 0.009), mat(0x1a1b1d, 0.7), 14)
 	box(k, Vector3(0.004, 0.012, 0.004), Vector3(0, 0.008, 0.02), glow(0xf2f2ee))
@@ -295,46 +355,63 @@ func aim_at_panel() -> void:
 	pass
 
 func update(dt: float) -> void:
-	# the moving things: they follow the aircraft even with nobody looking
+	if not visible:
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_redraw = 0.0
+		if not hover.is_empty(): set_hover({})
+		return
 	thr_x.rotation.x = -jet.throttle * 0.6
-	gear_x.rotation.x = -0.5 if jet.gear else 0.5
+	gear_x.rotation.x = 0.5 if jet.gear else -0.5
 	canopy_n2.rotation.x = -0.6 if xf.canopy_want else 0.3
 	var ein := 0.0
 	var ain := 0.0
 	if not jet.bot.is_empty():
 		ein = jet.bot.get("ein", 0.0); ain = jet.bot.get("ain", 0.0)
 	stick_n.rotation = stick_n.rotation.lerp(Vector3(-ein * 0.25, 0, -ain * 0.28), 0.3)
-	var on: bool = visible and xf.power
-	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
-	if not visible: return
+	var states := {"PWR":xf.power,"START":xf.engine,"ASSIST":xf.assist,"EXTLT":xf.lights,
+		"LDGLT":xf.landing_on,"RADIO":xf.synth.radio_on,"NIGHT":night}
+	for c in controls:
+		if states.has(c.act) and not c.node is MeshInstance3D:
+			c.node.rotation.x = -0.56 if states[c.act] else 0.56
+		elif c.act in ["PG_FLT","PG_NAV","PG_WPN","NIGHT","RADIO"]:
+			var selected: bool = states.get(c.act,c.act == "PG_" + PAGES[page])
+			c.mi.material_override.albedo_color = Color("126582") if selected and xf.power else Color("273441")
+	if not xf.power:
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_redraw = 0.0
 	# brightness: the displays (dark with no power), the HUD, the cyan strip and the flood
 	for s in screens:
 		var m: StandardMaterial3D = s[0]
 		var b: float = (hud_brt if s[2] else inst_brt) if xf.power else 0.0
 		m.albedo_color = Color(b, b, b, b if s[2] else 1.0) * (1.15 if not s[2] else 1.0)
 		if not s[2] and not xf.power: m.albedo_color = Color(0.02, 0.022, 0.025)
-	strip_m.albedo_color = Color(0.16, 0.85, 1.0) * (int_lt * 1.4 if xf.power else 0.0)
+	strip_m.albedo_color = Color(0.16, 0.85, 1.0) * (int_lt * 1.25 if xf.power else 0.0)
 	flood.visible = xf.power and int_lt > 0.05
-	flood.light_energy = int_lt * 0.6
+	flood.light_energy = int_lt
 	var t := Time.get_ticks_msec() / 1000.0
 	var unacked: bool = (xf.warning + "|" + xf.caution) != xf.acked
 	lamp_mc.albedo_color = Color(1.6, 0.9, 0.1) if xf.caution != "" and unacked and fmod(t, 0.8) < 0.5 else Color(0.22, 0.15, 0.04)
 	lamp_mw.albedo_color = Color(1.8, 0.15, 0.1) if xf.warning != "" and unacked and fmod(t, 0.5) < 0.3 else Color(0.22, 0.04, 0.03)
 	(leds.GEAR as StandardMaterial3D).albedo_color = Color(0.3, 1.2, 0.3) if jet.gear_pos > 0.98 else (Color(1.4, 0.8, 0.1) if jet.gear_pos > 0.02 else Color(0.04, 0.1, 0.04))
+	if not xf.power:
+		leds.GEAR.albedo_color = Color("101921")
+		lamp_mc.albedo_color = Color("211e17")
+		lamp_mw.albedo_color = Color("211819")
 	for k in knobs:
 		var v := 0.0
 		match k:
 			"INTLT": v = int_lt
 			"INSTBRT": v = inst_brt
 			"HUDBRT": v = hud_brt
-			"CH": v = radio_ch / 6.0
-			"WPT": v = wpt / 8.0
-			"CAM": v = xf.cam_mode / 4.0
+			"CH": v = float(radio_ch) / (STATIONS.size()-1)
+			"WPT": v = float(wpt) / maxi(1,xf.waypoints().size()-1)
+			"CAM": v = float(xf.cam_mode) / (XF41.CAMS.size()-1)
 		(knobs[k] as Node3D).rotation.z = -v * 4.5 + 2.2
 	_redraw -= dt
-	if on and _redraw <= 0.0:
+	if xf.power and _redraw <= 0.0:
 		_redraw = 1.0 / 15.0
-		disp.queue_redraw()
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		for display in displays: display.queue_redraw()
 	if active_view and cam:
 		set_hover(pick(cam.global_position, -cam.global_basis.z, 1.2))
 	elif not hover.is_empty():
@@ -348,6 +425,7 @@ func heading() -> float:
 ## Everything the displays show, drawn into the one viewport, region by region.
 class Displays extends Control:
 	var ck
+	var region: Rect2
 	const ICE := Color(0.62, 0.9, 1.0)
 	const CYAN := Color(0.2, 0.85, 1.0)
 	const AMBER := Color(1.0, 0.72, 0.15)
@@ -373,11 +451,12 @@ class Displays extends Control:
 		if ck == null: return
 		var xf = ck.xf
 		var bt: float = xf.boot_t
-		draw_rect(Rect2(0, 0, ck.VP.x, ck.VP.y), Color(0, 0, 0, 0))
-		# the boot: each display wakes in turn, the maker's splash, the self-test, then the pages
-		# (the centre first: its attitude picture runs over its edges, and the others paint over that)
+		if region == ck.R_HUD:
+			if bt > 3.0: _hud(region, xf)
+			return
 		var regs := [[ck.R_CENTRE, 0.9], [ck.R_LEFT, 0.4], [ck.R_RIGHT, 1.4], [ck.R_STBY, 0.2]]
 		for rr in regs:
+			if rr[0] != region: continue
 			var r: Rect2 = rr[0]
 			var t0: float = rr[1]
 			if bt < t0: draw_rect(r, Color(0, 0, 0)); continue
@@ -401,30 +480,29 @@ class Displays extends Control:
 			elif r == ck.R_CENTRE: [_flight, _nav, _weapons][ck.page].call(r, xf)
 			elif r == ck.R_RIGHT: _mission(r, xf)
 			else: _standby(r, xf)
-		if bt > 3.0: _hud(ck.R_HUD, xf)
 
 	# ---- the left display: engines, fuel, systems
 	func _systems(r: Rect2, xf) -> void:
 		_bg(r)
 		var p := r.position
-		_t(p + Vector2(12, 24), "SYS  ·  ENG", 16, CYAN)
+		_t(p + Vector2(12, 26), "SYS  /  ENGINES", 20, CYAN)
 		for k in 2:
-			var c := p + Vector2(80 + k * 130, 110)
+			var c := p + Vector2(99 + k * 186, 98)
 			var n2: float = xf.spool * (0.62 + 0.38 * xf.throttle)
 			draw_arc(c, 46, PI * 0.75, PI * 2.25, 40, _c(Color(0.2, 0.35, 0.42)), 6.0)
 			draw_arc(c, 46, PI * 0.75, PI * 0.75 + PI * 1.5 * n2, 40, _c(AMBER if xf.burner else CYAN), 6.0)
-			_t(c + Vector2(-46, 8), "%d" % int(n2 * 100), 22, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 92)
+			_t(c + Vector2(-46, 8), "%d" % int(n2 * 100), 30, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 92)
 			_t(c + Vector2(-46, 30), "N2 %s" % ["L", "R"][k], 12, ICE, HORIZONTAL_ALIGNMENT_CENTER, 92)
 		var egt := int(300 + xf.spool * (350 + 380 * xf.throttle) + (200 if xf.burner else 0))
-		_t(p + Vector2(20, 190), "EGT  %d °C" % egt, 15, WHITE)
-		_t(p + Vector2(20, 212), "FUEL %d kg" % int(xf.fuel * 8200), 15, AMBER if xf.fuel < 0.15 else WHITE)
-		draw_rect(Rect2(p + Vector2(170, 200), Vector2(190, 10)), _c(Color(0.2, 0.3, 0.35)))
-		draw_rect(Rect2(p + Vector2(170, 200), Vector2(190 * xf.fuel, 10)), _c(AMBER if xf.fuel < 0.15 else CYAN))
+		_t(p + Vector2(20, 180), "EGT  %d °C" % egt, 18, WHITE)
+		_t(p + Vector2(20, 212), "FUEL %d kg" % int(xf.fuel * 8200), 18, AMBER if xf.fuel < 0.15 else WHITE)
+		draw_rect(Rect2(p + Vector2(183, 199), Vector2(178, 10)), _c(Color(0.2, 0.3, 0.35)))
+		draw_rect(Rect2(p + Vector2(183, 199), Vector2(178 * xf.fuel, 10)), _c(AMBER if xf.fuel < 0.15 else CYAN))
 		var gear_s: String = "DOWN" if xf.gear_pos > 0.98 else ("UP" if xf.gear_pos < 0.02 else "TRANSIT")
-		_t(p + Vector2(20, 240), "GEAR %s   CANOPY %s" % [gear_s, "OPEN" if xf.canopy_open > 0.02 else "LOCKED"], 14, GREEN if gear_s == "DOWN" else (AMBER if gear_s == "TRANSIT" else WHITE))
-		_t(p + Vector2(20, 262), "HYD 4000 psi   ASSIST %s   AB %s" % ["ON" if xf.assist else "OFF", "LIT" if xf.burner else "--"], 13, ICE)
+		_t(p + Vector2(20, 240), "GEAR %s   CANOPY %s" % [gear_s, "OPEN" if xf.canopy_open > 0.02 else "LOCKED"], 17, GREEN if gear_s == "DOWN" else (AMBER if gear_s == "TRANSIT" else WHITE))
+		_t(p + Vector2(20, 262), "ASSIST %s   AB %s" % ["ON" if xf.assist else "OFF", "LIT" if xf.burner else "--"], 16, ICE)
 		var radio: String = ("RADIO " + JetCockpit.STATIONS[ck.radio_ch]) if xf.synth.radio_on else "RADIO OFF"
-		_t(p + Vector2(20, 290), radio + "   CAM " + XF41.CAMS[xf.cam_mode], 13, ICE)
+		_t(p + Vector2(20, 290), radio + "   CAM " + XF41.CAMS[xf.cam_mode], 16, ICE)
 
 	# ---- the panoramic display: the flight page
 	func _flight(r: Rect2, xf) -> void:
@@ -438,14 +516,14 @@ class Displays extends Control:
 		var ppd := 4.0
 		draw_set_transform(c, bank, Vector2.ONE)
 		var hz := pitch * ppd
-		draw_rect(Rect2(Vector2(-260, -400 + hz), Vector2(520, 400)), _c(Color(0.08, 0.28, 0.5)))
-		draw_rect(Rect2(Vector2(-260, hz), Vector2(520, 400)), _c(Color(0.28, 0.2, 0.1)))
+		draw_rect(Rect2(Vector2(-260, -400 + hz), Vector2(520, 400)), _c(Color(0.075, 0.26, 0.39)))
+		draw_rect(Rect2(Vector2(-260, hz), Vector2(520, 400)), _c(Color(0.24, 0.18, 0.15)))
 		draw_line(Vector2(-260, hz), Vector2(260, hz), _c(WHITE), 2.0)
 		for L in range(-30, 35, 10):
 			if L == 0: continue
 			var y := hz - L * ppd
 			draw_line(Vector2(-30, y), Vector2(30, y), _c(WHITE), 1.5)
-			_t(Vector2(34, y + 5), str(L), 11, WHITE)
+			_t(Vector2(39, y + 5), str(L), 16, WHITE)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_rect(Rect2(c.x - 270, p.y, 20, r.size.y), Color(0.02, 0.05, 0.08))
 		draw_line(c + Vector2(-60, 0), c + Vector2(-20, 0), _c(AMBER), 4.0)
@@ -453,12 +531,14 @@ class Displays extends Control:
 		draw_circle(c, 4, _c(AMBER))
 		# speed and height in their boxes, heading across the top
 		var tas: float = xf.speed_kmh()
-		_tape(Rect2(p + Vector2(16, 40), Vector2(150, 240)), tas, 50.0, "KM/H", "%d", WHITE)
-		_tape(Rect2(p + Vector2(r.size.x - 166, 40), Vector2(150, 240)), xf.altitude(), 100.0, "M AGL", "%d", WHITE)
+		_tape(Rect2(p + Vector2(12, 44), Vector2(154, 222)), tas, 50.0, "KM/H", "%d", WHITE)
+		_tape(Rect2(p + Vector2(r.size.x - 166, 44), Vector2(154, 222)), xf.altitude(), 100.0, "M AGL", "%d", WHITE)
+		draw_rect(Rect2(p,Vector2(896,38)),_c(Color("0c1a28")))
+		draw_rect(Rect2(p+Vector2(0,275),Vector2(896,45)),_c(Color("0c1a28")))
 		var hd: float = ck.heading()
-		_t(Vector2(c.x - 60, p.y + 26), "%03d°" % roundi(hd), 22, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 120)
-		_t(p + Vector2(16, 300), "M %.2f   G %.1f   AOA %d°   VS %+d m/s" % [xf.vel.length() / 340.0, xf.gload, roundi(xf._alpha()), roundi(xf.vel.y)], 14, ICE)
-		_t(p + Vector2(r.size.x - 300, 300), "THR %d%%%s" % [roundi(xf.throttle * 100), "  AB" if xf.burner else ""], 14, AMBER if xf.burner else ICE)
+		_t(Vector2(c.x - 60, p.y + 30), "%03d°" % roundi(hd), 28, WHITE, HORIZONTAL_ALIGNMENT_CENTER, 120)
+		_t(p + Vector2(16, 304), "M %.2f   G %.1f   AOA %d°   VS %+d m/s" % [xf.vel.length() / 340.0, xf.gload, roundi(xf._alpha()), roundi(xf.vel.y)], 19, ICE)
+		_t(p + Vector2(r.size.x - 210, 304), "THR %d%%%s" % [roundi(xf.throttle * 100), "  AB" if xf.burner else ""], 19, AMBER if xf.burner else ICE)
 		_pages(r)
 
 	func _tape(r: Rect2, v: float, step: float, unit: String, fmt: String, col: Color) -> void:
@@ -471,18 +551,15 @@ class Displays extends Control:
 			var y := mid - (val - v) * pps
 			if y < r.position.y + 6 or y > r.end.y - 6: continue
 			draw_line(Vector2(r.position.x, y), Vector2(r.position.x + 14, y), _c(ICE), 1.5)
-			_t(Vector2(r.position.x + 18, y + 5), fmt % int(val), 13, ICE)
-		draw_rect(Rect2(r.position.x, mid - 16, r.size.x, 32), _c(Color(0, 0, 0)))
-		draw_rect(Rect2(r.position.x, mid - 16, r.size.x, 32), _c(col), false, 2.0)
-		_t(Vector2(r.position.x + 8, mid + 8), fmt % int(v), 22, col)
-		_t(Vector2(r.position.x + 4, r.end.y + 14), unit, 11, ICE)
+			_t(Vector2(r.position.x + 18, y + 6), fmt % int(val), 17, ICE)
+		draw_rect(Rect2(r.position.x, mid - 22, r.size.x, 44), _c(Color(0, 0, 0)))
+		draw_rect(Rect2(r.position.x, mid - 22, r.size.x, 44), _c(col), false, 2.0)
+		_t(Vector2(r.position.x + 8, mid + 11), fmt % int(v), 32, col)
+		_t(Vector2(r.position.x + 4, r.position.y - 16), unit, 21, ICE)
 
 	func _pages(r: Rect2) -> void:
-		var names := ["FLT", "NAV", "WPN", "ZM-", "ZM+", "WPT"]
-		for i in 6:
-			var x := r.position.x + r.size.x * 0.5 + (-0.25 + i * 0.1) / 0.62 * r.size.x - 24
-			var on: bool = i == ck.page
-			_t(Vector2(x, r.end.y - 6), names[i], 12, CYAN if on else Color(0.5, 0.6, 0.65), HORIZONTAL_ALIGNMENT_CENTER, 48)
+		# Active tab directly above its physical key.
+		draw_rect(Rect2(r.position.x + 44 + ck.page * 145, r.end.y - 6, 119, 5), _c(CYAN))
 
 	# ---- the panoramic display: the navigation map, north up, the waypoints on it
 	func _nav(r: Rect2, xf) -> void:
@@ -596,17 +673,20 @@ class Displays extends Control:
 	# ---- the HUD: green-blue lines on the combiner, the world behind them
 	func _hud(r: Rect2, xf) -> void:
 		var c := r.get_center()
-		var col := Color(0.35, 1.0, 0.85)
+		var col := Color(0.4, 1.0, 0.8)
+		for x in [8,178]:
+			draw_rect(Rect2(r.position + Vector2(x,2),Vector2(70,25)),Color(0,0.06,0.08,0.72))
+		draw_rect(Rect2(r.position+Vector2(26,214),Vector2(144,26)),Color(0,0.06,0.08,0.72))
 		var b: Basis = xf.global_basis
 		var pitch := rad_to_deg(asin(clampf(b.z.y, -1.0, 1.0)))
-		var ppd := 9.0
+		var ppd := r.size.x * 0.74 / 0.278 * PI / 180.0
 		draw_set_transform(c, -xf._bank(), Vector2.ONE)
 		for L in range(-20, 25, 5):
 			var y := (pitch - L) * ppd
 			if absf(y) > 140: continue
 			var hw := 70.0 if L == 0 else 34.0
-			draw_line(Vector2(-hw, y), Vector2(-12, y), col, 2.0 if L == 0 else 1.2)
-			draw_line(Vector2(12, y), Vector2(hw, y), col, 2.0 if L == 0 else 1.2)
+			draw_line(Vector2(-hw, y), Vector2(-12, y), col, 2.5 if L == 0 else 1.8)
+			draw_line(Vector2(12, y), Vector2(hw, y), col, 2.5 if L == 0 else 1.8)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		# the flight path marker: where the aircraft is actually going
 		var v: Vector3 = xf.vel
@@ -618,10 +698,10 @@ class Displays extends Control:
 			draw_line(fpm - Vector2(7, 0), fpm - Vector2(16, 0), col, 2.0)
 			draw_line(fpm - Vector2(0, 7), fpm - Vector2(0, 13), col, 2.0)
 		draw_line(c + Vector2(-6, 0), c + Vector2(6, 0), col, 1.5)
-		draw_string(ThemeDB.fallback_font, r.position + Vector2(8, 20), "%d" % int(xf.speed_kmh()), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, col)
-		draw_string(ThemeDB.fallback_font, r.position + Vector2(r.size.x - 70, 20), "%d" % int(xf.altitude()), HORIZONTAL_ALIGNMENT_RIGHT, 62, 18, col)
-		draw_string(ThemeDB.fallback_font, Vector2(c.x - 30, r.end.y - 16), "%03d" % roundi(ck.heading()), HORIZONTAL_ALIGNMENT_CENTER, 60, 16, col)
-		draw_string(ThemeDB.fallback_font, r.position + Vector2(8, r.end.y - r.position.y - 16), ("GUN %d" % xf.gun_rounds) if xf.weapon == 0 else ("RKT %d" % xf.rockets), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+		draw_string(ThemeDB.fallback_font, r.position + Vector2(10, 20), "%d" % int(xf.speed_kmh()), HORIZONTAL_ALIGNMENT_CENTER, 66, 18, col)
+		draw_string(ThemeDB.fallback_font, r.position + Vector2(r.size.x - 70, 20), "%d" % int(xf.altitude()), HORIZONTAL_ALIGNMENT_CENTER, 66, 18, col)
+		draw_string(ThemeDB.fallback_font, Vector2(c.x - 30, r.end.y - 86), "%03d" % roundi(ck.heading()), HORIZONTAL_ALIGNMENT_CENTER, 60, 16, col)
+		draw_string(ThemeDB.fallback_font, r.position + Vector2(30, r.end.y - r.position.y - 86), ("GUN %d" % xf.gun_rounds) if xf.weapon == 0 else ("RKT %d" % xf.rockets), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
 		# the designated target: a box where it is, or an arrow to it
 		if xf.tgt_i >= 0 and xf.tgt_i < xf.targets.size():
 			var tg: Node3D = xf.targets[xf.tgt_i]

@@ -134,6 +134,46 @@ func _hinged(name: String, p: Vector3, side: float, m: Material) -> Node3D:
 	near_parts.append(mi)
 	return pv
 
+# Close-range trim uses the same stations as tools/models/xf41/xf41.py.
+# Keep the rim on the moving glass so it follows the canopy hinge.
+func _surface_trim() -> void:
+	var rim := MeshBatch.new()
+	rim.xf.origin = -PIV_CANOPY
+	var panels := MeshBatch.new()
+	var seal := Color("202935")
+	var alloy := Color("626976")
+	var stations := [Vector2(3.45,0.40),Vector2(3.8,0.50),Vector2(4.5,0.57),
+		Vector2(5.3,0.58),Vector2(6.1,0.52),Vector2(6.7,0.36),Vector2(7.1,0.06)]
+	for side: float in [-1.0,1.0]:
+		for i in stations.size()-1:
+			var a: Vector2 = stations[i]
+			var b: Vector2 = stations[i+1]
+			rim.bar(Vector3(side*a.y,2.85,a.x),Vector3(side*b.y,2.85,b.x),0.065,seal)
+		for p in [[3.45,0.4,0.36],[3.8,0.50,0.50],[6.7,0.36,0.2]]:
+			var prev := Vector3(side*p[1],2.85,p[0])
+			for i in range(1,6):
+				var t := i * PI / 10
+				var next := Vector3(side*cos(t)*p[1],2.85+sin(t)*p[2],p[0])
+				rim.bar(prev,next,0.042,seal)
+				prev = next
+		# Wing skin joints and clipped tip caps follow the sloping upper surface.
+		for line in [[2.28,2.42,6.63,-3.04],[3.2,0.82,3.2,-4.75],[3.2,-3.84,6.55,-3.14],[6.36,-2.36,6.36,-3.4]]:
+			panels.bar(Vector3(side*line[0],2.104-0.06*(line[0]-1.5),line[1]),
+				Vector3(side*line[2],2.104-0.06*(line[2]-1.5),line[3]),0.022,Color("414954"))
+		panels.box(Vector3(0.09,0.092,0.56),Vector3(side*6.77,1.748,-3.05),alloy)
+		var x := side * 0.78
+		panels.box(Vector3(0.99,0.64,0.03),Vector3(x,1.95,-9.35),Color("171920"))
+		for sy: float in [-1.0,1.0]:
+			panels.box(Vector3(1.0,0.05,0.105),Vector3(x,1.95+sy*0.31,-9.73),seal)
+			for i in 7:
+				panels.box(Vector3(0.134,0.036,0.72),Vector3(x+(i-3)*0.141,1.95+sy*0.35,-9.40),
+					alloy if i%2 else Color("505561"),Vector3(-sy*0.048,0,0))
+			panels.box(Vector3(0.062,0.61,0.16),Vector3(x+sy*0.48,1.95,-9.72),alloy)
+	for mi in [rim.commit(canopy_n,null,"seal"),panels.commit(model,null,"skin_detail")]:
+		mi.visibility_range_end = 95.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hide_inside.append(mi)
+
 func _build_xf41() -> void:
 	model = Node3D.new()
 	add_child(model)
@@ -144,10 +184,10 @@ func _build_xf41() -> void:
 	skin.metallic = 0.3
 	skin.metallic_specular = 0.4
 	var glassm := StandardMaterial3D.new()
-	glassm.albedo_color = Color(0.5, 0.38, 0.2, 0.42)
+	glassm.albedo_color = Color(0.37, 0.33, 0.24, 0.28)
 	glassm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glassm.roughness = 0.04
-	glassm.metallic = 0.65
+	glassm.metallic = 0.28
 	glassm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	glass_m = glassm
 	for nm2 in ["body", "nose"]: near_parts.append(_part(nm2, skin))
@@ -167,6 +207,7 @@ func _build_xf41() -> void:
 	canopy_mi.position = -PIV_CANOPY
 	canopy_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	near_parts.append(canopy_mi)
+	_surface_trim()
 	far_mi = _part("far", skin)
 	far_mi.visibility_range_begin = NEAR
 	far_mi.visibility_range_begin_margin = 20.0
@@ -184,11 +225,17 @@ func _build_xf41() -> void:
 		model.add_child(pv)
 		var r: float = spec[1]
 		var leg: float = spec[2]
-		_box(pv, Vector3(0.12, leg, 0.12), Vector3(0, -leg / 2, 0), steel)
+		_box(pv, Vector3(0.1, leg, 0.1), Vector3(0, -leg / 2, 0), steel)
 		_box(pv, Vector3(0.2, 0.22, 0.2), Vector3(0, -leg * 0.35, 0.08), bay)
 		_cyl(pv, 0.05, 0.05, 0.45, Vector3(0, -leg * 0.55, 0.22), steel, Vector3(0.6, 0, 0))
 		_cyl(pv, r, r, spec[4], Vector3(0, -leg, 0), tyre, Vector3(0, 0, PI / 2))
 		_cyl(pv, r * 0.55, r * 0.55, spec[4] + 0.02, Vector3(0, -leg, 0), _mat(0x5a5e64, 0.4, 0.6), Vector3(0, 0, PI / 2))
+		var strut := MeshBatch.new()
+		for side: float in [-1.0,1.0]:
+			strut.rod(Vector3(side*0.22,0,-0.23),Vector3(0,-leg*0.53,0),0.033,Color("a7b3ba"))
+			strut.cyl(r*0.3,0.028,Vector3(side*(spec[4]/2+0.02),-leg,0),Color("2b333c"),Vector3(0,0,PI/2),10)
+		strut.cyl(0.09,0.13,Vector3(0,-leg*0.55,0),Color("adbabc"))
+		strut.commit(pv).visibility_range_end = 85.0
 		gear_legs.append([pv, spec[3]])
 		gear_nodes.append(pv)
 	# the bay doors: two each side of the nose bay, one long one outboard of each main
@@ -634,8 +681,11 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 		var c := Vector3(p.x - sin(H) * cos(el) * D, p.y + sin(el) * D, p.z - cos(H) * cos(el) * D)
 		c.y = maxf(c.y, City.ground_y(c.x, c.z) + 1.0)
 		return Transform3D(Basis.looking_at(p - c, Vector3.UP), c)
+	# Tilt the neutral view eight degrees to include the console. Fade
+	# the bias at steep angles so the pilot retains full look travel.
+	var pitch := pitch_in - 0.145 * maxf(0.0, 1.0 - absf(pitch_in))
 	var eye := cockpit.global_transform * XF41Cockpit.PILOT_EYE
-	return Transform3D(cockpit.global_basis * Basis.from_euler(Vector3(pitch_in, look, 0), EULER_ORDER_YXZ), eye)
+	return Transform3D(cockpit.global_basis * Basis.from_euler(Vector3(pitch, look, 0), EULER_ORDER_YXZ), eye)
 
 func key(code: int, pressed: bool) -> bool:
 	if code == KEY_K: return true
@@ -657,7 +707,7 @@ func key(code: int, pressed: bool) -> bool:
 
 func set_cockpit(on: bool, cam: Camera3D = null) -> void:
 	super(on, cam)
-	glass_m.albedo_color.a = 0.08 if on else 0.42       # (from inside, the amber's only a tint)
+	glass_m.albedo_color.a = 0.08 if on else 0.28       # (from inside, the amber's only a tint)
 	far_mi.visible = not on
 
 func leave() -> bool:
