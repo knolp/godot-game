@@ -1134,6 +1134,12 @@ helps when reversing. Pull forward to straighten the trailer if the bend gets to
   straight up to the coupling, get out and press **F** beside it to hook up again.
   Unhitch before using fast travel with the car.
 
+**Strandcamp** is southwest of Løkken in northern Jutland, off Markvej 3.
+Look for the green map marker and the wooden sign. Pull into either row of
+marker posts, leave space beside your door and unhitch. Press **F** beside the
+stone fire ring to light or extinguish it, or beside a folding chair to sit down.
+Press **F** again to stand.
+
 ### Walking aboard
 
 On the Reykjavík bus and the SJ and DSB trains, press **F** beside a door while stopped.

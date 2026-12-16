@@ -93,6 +93,8 @@ func _outside() -> Array:
 
 func exterior_hint() -> String:
 	if vehicle: return "Doors opening…" if open<0.92 else "Walk in through the open door  ·  F to step aboard"
+	var camp_prompt: String = game.camp.hint(_me())
+	if camp_prompt!="": return camp_prompt
 	for van in game.col.vans:
 		var prompt: String = van.outside(_me())
 		if prompt!="": return prompt
@@ -106,6 +108,7 @@ func outside_use() -> bool:
 	if vehicle:
 		if open>=0.92: _board()
 		return true
+	if game.camp.interact(_me(),self): return true
 	for van in game.col.vans:
 		if van.use_outside(_me(),self): return true
 	var hit := _outside()
@@ -245,6 +248,7 @@ func _valid(p: Vector2) -> bool:
 	return absf(x)<0.14
 
 func _height() -> float:
+	if vehicle==game.camp: return game.camp.seats[0 if seat.y<0 else 1].y
 	if vehicle is Caravan: return 0.62
 	if coach:
 		return Coach.FLOOR+0.26*smoothstep(coach.half-3.48,coach.half-2.7,feet.y*coach.cab_side)
@@ -416,6 +420,9 @@ func action() -> String:
 	return ""
 
 func use() -> void:
+	if vehicle==game.camp:
+		_land(entry)
+		return
 	if driving:
 		stand()
 		return
@@ -464,6 +471,7 @@ func use() -> void:
 					yaw = side*PI/2*(1 if act=="passenger" else -1)
 
 func hint() -> String:
+	if vehicle==game.camp: return "F: stand up  ·  Strandcamp"
 	var act := action()
 	if vehicle is Caravan:
 		return {"stand":"F: stand up","lamp":"F: switch reading light","sleep":"F: sleep until morning",

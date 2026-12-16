@@ -74,6 +74,7 @@ var menu: PauseMenu
 var arch: Archipelago
 var speedboat: Boat
 var ferry: Boat
+var camp := preload("res://scripts/strandcamp.gd").new()
 var walk := preload("res://scripts/vehicle_walk.gd").new(self)
 var on_ferry := false
 var ferry_seat := -1
@@ -207,6 +208,8 @@ func _ready() -> void:
 	for spot in [[Vector2(-2300,2569.5),Color("247574")],[Vector2(-6821.375,4280.38),Color("ad473a")]]:
 		var car := fleet.nearest(spot[0].x,spot[0].y)
 		if car: preload("res://scripts/caravan.gd").new().setup(self,car,spot[1])
+	add_child(camp)
+	camp.setup(col)
 	player = Player.new(col)
 	_setup_view()
 	tod = TimeOfDay.new(env, $Sun, env.sky.sky_material, city, fleet)
@@ -5082,6 +5085,7 @@ func _process(delta: float) -> void:
 		for i in arch.stops.size(): arch.stops[i].sign.text = ferry.status_for(i)
 	if playing:
 		walk.tick(dt)
+		camp.tick(dt,cam.global_position)
 		if on_ferry:
 			_ride_ferry(dt)
 			if not ferry.helm: fishing.update(dt)
@@ -5456,6 +5460,8 @@ func _feed_menu() -> void:
 			if tr.get("world", "") == "moon": continue
 			if inv.marks.has(("fox_" + tr.id) if tr.kind == "fox" else ("radio_" + tr.kind)):
 				mk.append([Vector2(tr.find.x, tr.find.z), Color("ff8a2a"), "", false])
+	var site := camp.to_global(Vector3(16,0,5))
+	mk.append([Vector2(site.x,site.z),Color("54b88c"),"Strandcamp",true])
 	for van in col.vans:
 		mk.append([Vector2(van.position.x,van.position.z),Color("42caba"),"Caravan",true])
 	var tp: Vector2 = train.points()[0]
