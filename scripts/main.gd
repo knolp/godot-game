@@ -4897,6 +4897,7 @@ func _process(delta: float) -> void:
 			var wrecked: bool = aircraft.get("_wreck_t") != null and aircraft._wreck_t > 0.0
 			if wrecked: drive_look += dt * 0.3
 			cam.global_transform = aircraft.camera_transform(chase or wrecked, drive_look, player.pitch)
+			if aircraft == jet and not chase and not wrecked: jet.cockpit.aim_at_panel()
 			var hp: Vector3 = aircraft.global_position
 			player.x = hp.x; player.z = hp.z; player.y = hp.y
 			player.yaw = cam.rotation.y if chase else aircraft.heading_yaw() + PI + drive_look
