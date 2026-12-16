@@ -25,6 +25,7 @@ extends RefCounted
 var ci: CarInterior
 var jeep: Node3D
 var bus: Node3D
+var passenger_seats: Array[Vector2] = []
 var J := {}
 var B := {}
 var _ding_t := 50.0
@@ -350,7 +351,7 @@ func _build_bus() -> void:
 	for px: float in [-0.08, 0.5]:
 		mb.rod(Vector3(px, 1.78, 0.7), Vector3(px, 1.78, 10.3), 0.018, yellow, 8)
 	for dz in [DOOR1, DOOR2]:
-		mb.rod(Vector3(BX1 - 0.35, FL, (dz[0] + dz[1]) * 0.5), Vector3(BX1 - 0.35, CEIL, (dz[0] + dz[1]) * 0.5), 0.02, yellow, 8)
+		mb.rod(Vector3(BX1 - 0.18, FL, dz[1] - 0.04), Vector3(BX1 - 0.18, CEIL, dz[1] - 0.04), 0.02, yellow, 8)
 	# lights along the ceiling (switched by the driver), vents between
 	for x: float in [BX0 + 0.45, BX1 - 0.45]:
 		lights.box(Vector3(0.12, 0.02, L - 2.0), Vector3(x, CEIL - 0.01, cz + 0.6), Color(1, 1, 1))
@@ -438,6 +439,7 @@ func _build_bus() -> void:
 	bus.add_child(B.lamp)
 
 func _seat(mb: MeshBatch, x: float, z: float, base: float, c: Color, c2: Color, w := 0.43) -> void:
+	passenger_seats.append(Vector2(0.2-x,4.9-z))
 	mb.box(Vector3(w, 0.12, 0.44), Vector3(x, base + 0.44, z), c)
 	mb.box(Vector3(w, 0.55, 0.08), Vector3(x, base + 0.78, z + 0.24), c, Vector3(0.12, 0, 0))
 	mb.box(Vector3(w, 0.06, 0.085), Vector3(x, base + 1.04, z + 0.27), c2, Vector3(0.12, 0, 0))

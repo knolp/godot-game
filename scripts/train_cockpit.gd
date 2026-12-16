@@ -9,6 +9,7 @@ const EYE := Vector3(-0.55, 3.22, 0.3)     # cabin space: +X right, -Z forward, 
 
 var train: Train
 var cam: Camera3D
+var bulkhead := Node3D.new()
 var active_view := false
 var g := {}
 var lever_n: Node3D
@@ -27,8 +28,9 @@ func setup(t: Train) -> void:
 	# the shell: floor, ceiling, back wall, side walls with windows, the windscreen frame
 	box(self, Vector3(2.9, 0.05, 2.9), Vector3(0, 2.0, 0.25), dark)
 	box(self, Vector3(2.9, 0.05, 2.9), Vector3(0, 3.92, 0.25), shell)
-	box(self, Vector3(2.9, 1.95, 0.05), Vector3(0, 2.96, 1.68), shell)
-	box(self, Vector3(0.7, 1.9, 0.06), Vector3(0, 2.96, 1.64), mat(0x8a8a84, 0.6))    # door to the machine room
+	add_child(bulkhead)
+	box(bulkhead, Vector3(2.9, 1.95, 0.05), Vector3(0, 2.96, 1.68), shell)
+	box(bulkhead, Vector3(0.7, 1.9, 0.06), Vector3(0, 2.96, 1.64), mat(0x8a8a84, 0.6))    # door to the machine room
 	for sx in [-1.0, 1.0]:
 		box(self, Vector3(0.05, 0.85, 2.9), Vector3(sx * 1.45, 2.43, 0.25), shell)
 		box(self, Vector3(0.05, 0.25, 2.9), Vector3(sx * 1.45, 3.8, 0.25), shell)

@@ -26,6 +26,7 @@ var span := 0.0                  # loco centre to the far end of the trailer
 var line := Railway.TRUNK
 var s := 0.0                     # loco centre along the line
 var tail := 1.0                  # the rest of the train lies towards +tail (in s) from the loco
+var boarding_brake := false
 var cab_end := 0                 # 0: driving from the loco, 1: from the driving trailer
 var v := 0.0                     # speed along the driven direction (never negative)
 var lever := 0.0                 # -1 full service brake .. +1 full power
@@ -544,7 +545,7 @@ func fly(dt: float) -> void:
 	# rising in the driven direction slows us
 	var rise := (y0 - y1) / maxf(span, 1.0) * (1.0 if cab_end == 0 else -1.0)
 	var a := a_tr - drag - a_br - 9.8 * rise
-	v = maxf(0.0, v + a * dt)
+	v = 0.0 if boarding_brake else maxf(0.0, v + a * dt)
 	# the leading end decides the points when it runs into them from behind
 	var lead := _lead()
 	if dir < 0.0:
@@ -609,11 +610,11 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 func hint() -> String:
 	if cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
 	if dk:
-		if not pant_up: return "DSB IC3: I starts the engines. Then W/S move the power-brake lever, Space emergency brake, R changes ends when stopped, L lights, B horn. F gets off."
+		if not pant_up: return "DSB IC3: I starts the engines. Then W/S move the power-brake lever, Space emergency brake, R changes ends when stopped, L lights, B horn. F leaves the cab seat."
 		if not breaker: return "Engines starting…"
 		var nst := _next_station()
 		return "%d km/h  ·  lever %s%d%%%s  ·  W/S lever, Space emergency, R change ends" % [int(speed_kmh()), "+" if lever >= 0 else "−", int(absf(lever) * 100), "" if nst.is_empty() else "  ·  next: %s %.1f km" % [nst.name, nst.dist / 1000.0]]
-	if not pant_up: return "Train: I raises the pantograph. Then W/S move the power-brake lever, Space emergency brake, J sets the points at Vestdal (now %s), R changes ends when stopped, L lights, B horn. F gets off." % ("Norway" if rail.sw_branch else "Skåne")
+	if not pant_up: return "Train: I raises the pantograph. Then W/S move the power-brake lever, Space emergency brake, J sets the points at Vestdal (now %s), R changes ends when stopped, L lights, B horn. F leaves the cab seat." % ("Norway" if rail.sw_branch else "Skåne")
 	if not breaker: return "Pantograph rising…"
 	var st := _next_station()
 	var nxt := "" if st.is_empty() else "  ·  next: %s %.1f km" % [st.name, st.dist / 1000.0]

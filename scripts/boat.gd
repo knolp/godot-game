@@ -410,7 +410,10 @@ func heading_yaw() -> float: return yaw
 func speed_kmh() -> float: return absf(v) * 3.6
 func knots() -> float: return absf(v) * 1.944
 func near(p: Vector3, r := 4.0) -> bool:
-	return Vector2(p.x - global_position.x, p.z - global_position.z).length() < r + length * 0.3 and absf(p.y - global_position.y) < 4
+	if Vector2(p.x - global_position.x, p.z - global_position.z).length() >= r + length * 0.3: return false
+	if absf(p.y - global_position.y) < 4: return true
+	# A village quay can stand well above the waterline.
+	return kind in ["trilla","whaleboat"] and City.iceland != null and absf(City.iceland.deck_y(p.x,p.z)-p.y)<0.3
 
 func enter() -> void:
 	occupied = true
@@ -660,9 +663,9 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 func hint() -> String:
 	if cockpit and cockpit.active_view and not cockpit.hover.is_empty(): return cockpit.hover.name + "  ·  click"
 	if kind in ["trilla", "whaleboat"]:
-		if not engine: return "%s: I starts the diesel. W/S throttle, A/D rudder, B horn, G fuel at her harbour. F gets off alongside a pier." % title_s
+		if not engine: return "%s: I starts the diesel. W/S throttle, A/D rudder, B horn, G fuel at her harbour. F leaves the helm." % title_s
 		if fuel <= 0: return "Out of diesel."
-		return "%s · %.0f kn · W/S throttle %d%% · A/D rudder · V view · F off alongside a pier" % [title_s, knots(), roundi(throttle * 100.0)]
-	if not engine: return "Speedboat: I starts the outboard. W/S throttle, A/D steer, B horn. F gets off at a jetty."
+		return "%s · %.0f kn · W/S throttle %d%% · A/D rudder · V view · F leave helm" % [title_s, knots(), roundi(throttle * 100.0)]
+	if not engine: return "Speedboat: I starts the outboard. W/S throttle, A/D steer, B horn. F leaves the helm."
 	if fuel <= 0: return "Out of fuel. Paddle... or fast travel."
 	return "W/S throttle (it stays where you leave it), A/D steer, B horn, L nav lights"

@@ -74,7 +74,9 @@ var menu: PauseMenu
 var arch: Archipelago
 var speedboat: Boat
 var ferry: Boat
+var walk := preload("res://scripts/vehicle_walk.gd").new(self)
 var on_ferry := false
+var ferry_seat := -1
 var ferry_local := Vector2.ZERO
 var _ferry_yaw := 0.0
 var _sign_t := 0.0
@@ -3421,7 +3423,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				ui.close()
 				get_viewport().set_input_as_handled()
 			return
-	if on_foot and event is InputEventKey and event.pressed and not event.echo:
+	if walk.aboard and not walk.driving and walk.vehicle is Train and event.is_action_pressed("jump"):
+		walk.vehicle.cockpit.press("EMERG",1)
+		return
+	if (on_foot or (on_ferry and not ferry.helm)) and event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_I:
 			inv_ui.open()
 			return
@@ -3434,10 +3439,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if id != "" and inv.has(id): inv.hold("" if inv.held == id else id)
 			elif id == "" and inv.held != "": inv.hold("")
 			return
-		if event.physical_keycode == KEY_C:
+		if not walk.aboard and not on_ferry and event.physical_keycode == KEY_C:
 			player.crouch = not player.crouch
 			return
-		if event.physical_keycode == KEY_E:
+		if not walk.aboard and not on_ferry and event.physical_keycode == KEY_E:
 			# E: the door (or whatever's to hand, inside)
 			var ew := _interaction(Vector3(player.x, player.y, player.z))
 			if ew != "" and (interiors.inside != "" or ew == "door"):
@@ -3447,7 +3452,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if receiver.on and receiver.key(event.physical_keycode):
 			return
-	if on_foot and fishing.holding and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+	if (on_foot or (on_ferry and not ferry.helm)) and fishing.holding and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		fishing.press(event.pressed)
 		return
@@ -3499,7 +3504,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.pitch = 0.0 if chase else -0.15
 		aircraft.set_cockpit(not chase, cam)
 		cam.near = 0.15 if chase else 0.03
-	elif event.is_action_pressed("camera") and on_foot:
+	elif event.is_action_pressed("camera") and on_foot and not walk.aboard:
 		third = not third
 		hud.show_toast("Third person: you can see yourself now. V again for your own eyes. Mouse wheel: nearer / further." if third else "First person.")
 	elif third and on_foot and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -3638,6 +3643,10 @@ func _third_cam(dt: float) -> void:
 
 func _look(dx: float, dy: float, k: float) -> void:
 	k *= zoom_k
+	if walk.aboard and not walk.driving:
+		walk.yaw -= dx*k
+		player.pitch = clampf(player.pitch-dy*k,-1.45,1.45)
+		return
 	if skydiving:
 		drive_look -= dx * k
 		player.pitch = clampf(player.pitch - dy * k, -1.2, 1.2)
@@ -3650,6 +3659,9 @@ func _look(dx: float, dy: float, k: float) -> void:
 # ---------- cars ----------
 func _toggle_car() -> void:
 	if skydiving: return
+	if walk.aboard:
+		walk.use()
+		return
 	if interiors.inside != "":
 		var w := _interaction(Vector3(player.x, player.y, player.z))
 		if w != "": _interact(w, Vector3(player.x, player.y, player.z))
@@ -3664,6 +3676,7 @@ func _toggle_car() -> void:
 		_ferry_use()
 		return
 	var me := Vector3(player.x, player.y, player.z)
+	if not web.active() and not demon.active and walk.outside_use(): return
 	var here := _interaction(me)
 	if here != "":
 		_interact(here, me)
@@ -3678,7 +3691,7 @@ func _toggle_car() -> void:
 		_board_ferry()
 		return
 	if speedboat.near(me, 3.5):
-		_enter_air(speedboat)
+		walk.board_boat(speedboat)
 		return
 	for sled in sleds:
 		if sled.near(me):
@@ -3688,12 +3701,6 @@ func _toggle_car() -> void:
 		if tw.near(me):
 			_enter_air(tw)
 			return
-	if train.near(me):
-		_enter_air(train)
-		return
-	if dk_train and dk_train.near(me):
-		_enter_air(dk_train)
-		return
 	if heli.near(me):
 		_enter_air(heli)
 		return
@@ -3703,7 +3710,8 @@ func _toggle_car() -> void:
 	if is_rides:
 		var r = is_rides.near(me)
 		if r != null:
-			_enter_air(r)
+			if r is Boat: walk.board_boat(r)
+			else: _enter_air(r)
 			return
 	if plane.near(me):
 		_enter_air(plane)
@@ -3727,13 +3735,10 @@ func _toggle_car() -> void:
 		_enter_air(rocket)
 		return
 	var car := _near_car()
-	if car == null: return
+	if car == null or car.bus: return
 	_enter_car(car)
 	if car.jeep:
 		hud.show_toast("Super Jeep: 38-inch tyres and a snorkel. It fords the glacier rivers (up to about 1.1 m) that drown an ordinary car.")
-		return
-	if car.bus:
-		hud.show_toast("Strætó, route 14. A long one: swing wide at the corners.")
 		return
 	hud.show_toast("Road train: a prime mover and three trailers, 53 m of it. Keep left." if car.truck else "Vind RS: 340 km/h, careful" if car.hyper else ("Ulv R4 rally car · Space: handbrake" if car.rally else ("Taxi" if car.taxi else "Sedan")))
 
@@ -4189,6 +4194,9 @@ func _enter_car(car: Vehicle) -> void:
 	fleet.place(car)
 
 func _exit_car() -> void:
+	if walk.driving:
+		walk.stand()
+		return
 	var car := driving
 	if absf(car.v) > 3:
 		# out of a moving car: the door, the road, a lot of rolling; the car rolls on without you
@@ -4232,7 +4240,7 @@ func _drive(dt: float) -> void:
 	interior.set_pedals(accel, brake)
 	var x0 := car.x
 	var z0 := car.z
-	var bump := fleet.drive(car, dt, accel, brake, st, Input.is_action_pressed("jump") or interior.parked_brake(),
+	var bump := fleet.drive(car, dt, accel, brake, st, Input.is_action_pressed("jump") or interior.parked_brake() or (car.bus and (car.cab.d1>0 or car.cab.d2>0 or car.cab.d1_t or car.cab.d2_t)),
 			interior.gear(), interior.running())
 	_lap_timer(car, x0, z0, dt)
 	if car.drowned and interior.running():
@@ -4261,7 +4269,7 @@ func _drive(dt: float) -> void:
 func _inv_changed() -> void:
 	var on_foot: bool = driving == null and not flying and not on_ferry
 	fishing.set_holding(inv.held == "rod" and on_foot)
-	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot", "demon_heart"] and on_foot else "")
+	gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot", "demon_heart"] and on_foot and not walk.aboard else "")
 	gear.hunter_level = inv.level("hunting")
 	fishing.skill = inv.level("angling")
 	Stuga.refresh(inv)
@@ -5068,8 +5076,10 @@ func _process(delta: float) -> void:
 		_sign_t = 0.5
 		for i in arch.stops.size(): arch.stops[i].sign.text = ferry.status_for(i)
 	if playing:
+		walk.tick(dt)
 		if on_ferry:
 			_ride_ferry(dt)
+			if not ferry.helm: fishing.update(dt)
 		elif skydiving:
 			_skydive(dt)
 		elif flying:
@@ -5086,7 +5096,11 @@ func _process(delta: float) -> void:
 		elif driving:
 			_drive(dt)
 			_tk("drive")
-		if driving != null or flying or on_ferry or skydiving:
+		if walk.aboard and not walk.driving:
+			avatar.visible = false
+			fishing.update(dt)
+			gear.update(dt,0.0)
+		elif driving != null or flying or on_ferry or skydiving:
 			avatar.visible = false
 			if web.active(): web.stop()
 			if demon.active: _demon_end(false)
@@ -5128,8 +5142,8 @@ func _process(delta: float) -> void:
 				player.vz = 0.0
 				if _frame % 60 == 0: hud.show_toast("Locked. The sign by the path says it's for sale.")
 		var free_hands := driving == null and not flying and not on_ferry and not skydiving
-		fishing.set_holding(inv.held == "rod" and free_hands)
-		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot", "demon_heart"] and free_hands else "")
+		fishing.set_holding(inv.held == "rod" and ((free_hands and (not walk.aboard or walk.vehicle is Boat)) or (on_ferry and not ferry.helm)))
+		gear.set_mode(inv.held if inv.held in ["rifle", "rangefinder", "windmeter", "carbine", "pistol", "bat", "klubba", "kofot", "demon_heart"] and free_hands and not walk.aboard else "")
 		receiver.set_on(inv.held == "receiver" and free_hands)
 		foxhunt.night = {"Night": 1.0, "Dusk": 0.5}.get(tod.current_name(), 0.0)
 		_tk("player")
@@ -5162,7 +5176,7 @@ func _process(delta: float) -> void:
 	interiors.night = tod.night
 	demon.tick(dt, inv.held == "demon_heart")
 	if demon.active and demon.t_left <= 0.0: _demon_end(true)
-	if driving == null and not flying and not skydiving and not on_ferry:
+	if driving == null and not flying and not skydiving and not on_ferry and not walk.aboard:
 		var got := pickups.update(dt, Vector3(player.x, player.y, player.z), interiors.inside, inv)
 		if got != "":
 			_note = "Picked up %s%s" % [got, "  ·  it's on your action bar (I to rearrange)" if got in ["a baseball bat", "an ice hockey stick", "a crowbar"] or got.begins_with("a pistol") else ""]
@@ -5233,6 +5247,14 @@ func _process(delta: float) -> void:
 
 func _update_hint() -> void:
 	var t: String
+	if walk.aboard and not walk.driving:
+		hud.set_hint(walk.hint())
+		return
+	if not flying and not driving and not on_ferry and not skydiving and interiors.inside=="":
+		var boarding := walk.exterior_hint()
+		if boarding!="":
+			hud.set_hint(boarding)
+			return
 	if _note_t > 0.0:
 		hud.set_hint(_note)
 		return
@@ -5276,7 +5298,7 @@ func _update_hint() -> void:
 	elif ferry.at_stop >= 0 and Vector2(player.x, player.z).distance_to(arch.stops[ferry.at_stop].gang) < 10.0:
 		t = "M/S Tärnan is at the jetty: press F to board."
 	elif speedboat.near(Vector3(player.x, player.y, player.z), 3.5):
-		t = "Press F to take the speedboat."
+		t = "F: board the speedboat"
 	elif _interaction(Vector3(player.x, player.y, player.z)) != "":
 		var w := _interaction(Vector3(player.x, player.y, player.z))
 		match w:
@@ -5435,9 +5457,11 @@ func _feed_menu() -> void:
 	menu.world_map.lines = receiver.lines()
 	menu.world_map.planet_view = Planet.far
 	if Planet.far: menu.world_map.planet_info = _planet_info()
-	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, driving == null and not flying and not on_ferry, driving != null)
+	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, not walk.aboard and driving == null and not flying and not on_ferry, driving != null)
 
 func _fast_travel(to: Vector2) -> void:
+	if walk.aboard: return
+	if walk.vehicle: walk.abandon()
 	planet.go_home()
 	if not City.in_world(to.x, to.y, 0.5):
 		hud.show_toast("You can't travel into the water")
@@ -5494,6 +5518,8 @@ func _aus_settle() -> void:
 ## Fast travel to the other side of the world: you, on foot, beside the town, with the alien
 ## craft parked next to you so you can get about once you're there.
 func _travel_far(name: String) -> void:
+	if walk.aboard: return
+	if walk.vehicle: walk.abandon()
 	var ct: Continent = planet.islands.continent
 	if ct == null: return
 	planet.go_home()
@@ -5589,7 +5615,20 @@ func _board_ferry() -> void:
 	_ferry_yaw = ferry.yaw
 	hud.show_toast("Welcome aboard M/S Tärnan")
 
+func _near_ferry_bench() -> int:
+	if absf(ferry_local.x)<2.9:
+		for i in 3:
+			if absf(ferry_local.y+9+i*1.8)<0.88: return i
+	return -1
+
 func _ferry_use() -> void:
+	if ferry_seat>=0:
+		ferry_seat = -1
+		return
+	if not ferry.helm and _near_ferry_bench()>=0:
+		ferry_seat = _near_ferry_bench()
+		player.yaw = ferry.yaw+PI
+		return
 	if ferry.helm:
 		ferry.helm = false
 		ferry_local = Vector2(0, 11.0)
@@ -5629,6 +5668,14 @@ func _ride_ferry(dt: float) -> void:
 		cam.global_basis = ferry.global_basis * Basis.from_euler(Vector3(player.pitch, PI + drive_look, 0), EULER_ORDER_YXZ)
 		player.x = eye.x; player.z = eye.z
 		return
+	if ferry_seat>=0:
+		var seat := ferry.global_transform * Vector3(clampf(ferry_local.x,-2.5,2.5),Boat.DECK_H,-9.0-ferry_seat*1.8)
+		player.x=seat.x
+		player.y=seat.y
+		player.z=seat.z
+		cam.global_position=seat+Vector3.UP*1.2
+		cam.rotation=Vector3(player.pitch,player.yaw,0)
+		return
 	var f := Input.get_axis("back", "forward")
 	var s := Input.get_axis("left", "right")
 	var sp := 2.6 if Input.is_action_pressed("run") else 1.4
@@ -5645,6 +5692,9 @@ func _ride_ferry(dt: float) -> void:
 	player.fov = player.base_fov
 
 func _ferry_hint() -> String:
+	if fishing.holding and fishing.busy(): return fishing.hint()
+	if ferry_seat>=0: return "F: stand up"
+	if not ferry.helm and _near_ferry_bench()>=0: return "F: sit on the bench"
 	if ferry.helm: return "At the helm of M/S Tärnan: W/S engine, A/D rudder, mouse to look. F hands back to the autopilot."
 	if ferry.at_stop >= 0: return "%s. F at the jetty side goes ashore. Departs in %d s." % [arch.stops[ferry.at_stop].name, int(ferry.dwell)]
 	var nxt := ""

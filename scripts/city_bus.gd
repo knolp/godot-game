@@ -26,21 +26,25 @@ static func build(route := "14", dest := "Hlemmur") -> Node3D:
 	var L := HALF_LEN * 2.0
 	# the body: the skirt, the window band, the roof
 	# (the skirt in pieces between the wheel arches, a strip over them)
+	# The detailed cabin supplies the hollow walls when the doors are open.
+	var shell := Node3D.new()
+	root.add_child(shell)
+	root.set_meta("shell", shell)
 	var cuts := [-HALF_LEN]
 	for wz: float in [WHEEL_Z[1], WHEEL_Z[0]]: cuts.append_array([wz - 0.66, wz + 0.66])
 	cuts.append(HALF_LEN)
 	for k in range(0, cuts.size(), 2):
 		var z0: float = cuts[k]
 		var z1: float = cuts[k + 1]
-		_box(root, Vector3(2.55, 0.75, z1 - z0), Vector3(0, 0.7, (z0 + z1) * 0.5), paint)
-	_box(root, Vector3(2.55, 0.14, L), Vector3(0, 1.1, 0), paint)
-	_box(root, Vector3(1.6, 0.6, L - 0.2), Vector3(0, 0.75, 0), trim)        # the floor pan between the arches
-	_box(root, Vector3(2.5, 1.35, L - 0.3), Vector3(0, 1.85, -0.1), glass)
+		_box(shell, Vector3(2.55, 0.75, z1 - z0), Vector3(0, 0.7, (z0 + z1) * 0.5), paint)
+	_box(shell, Vector3(2.55, 0.14, L), Vector3(0, 1.1, 0), paint)
+	_box(shell, Vector3(1.6, 0.6, L - 0.2), Vector3(0, 0.75, 0), trim)        # the floor pan between the arches
+	_box(shell, Vector3(2.5, 1.35, L - 0.3), Vector3(0, 1.85, -0.1), glass)
 	_box(root, Vector3(2.55, 0.42, L), Vector3(0, 2.73, 0), paint)
 	# window pillars along both sides
 	var z := -5.4
 	while z < 5.0:
-		_box(root, Vector3(2.56, 1.35, 0.12), Vector3(0, 1.85, z), paint)
+		_box(shell, Vector3(2.56, 1.35, 0.12), Vector3(0, 1.85, z), paint)
 		z += 1.45
 	# the front: the windscreen in one sweep, the destination sign over it, the lamps
 	_box(root, Vector3(2.4, 1.6, 0.06), Vector3(0, 1.75, HALF_LEN + 0.02), glass, Vector3(-0.06, 0, 0))

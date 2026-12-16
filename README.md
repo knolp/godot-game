@@ -548,12 +548,11 @@ your best.
 
 ## Out in the air: parachutes, the ejection seat, and crashes
 
-**F gets you out of anything, anywhere.** In flight, out of the helicopter, the Cessna, Linnéa, the
+**F leaves your seat.** In flight, out of the helicopter, the Cessna, Linnéa, the
 VX-1, the Area FemtioEtt craft or the rocket, and you've a parachute on (skydiver.gd); so you do if
 you walk off something high. Out of the rocket up in space, the escape capsule brings you home and
-drops you 2.6 km over Midtown. Out of a boat away from a jetty, you go over the side and swim
-(Shift to swim faster; climb out at the shore); out of a moving train, snowmobile or boat near land,
-you jump and tumble. The craft at Area FemtioEtt comes down far faster now with Shift: the higher
+drops you 2.6 km over Midtown. On a bus, train or boat you stand up aboard. Jumping off a moving snowmobile
+can send you tumbling. The craft at Area FemtioEtt comes down far faster now with Shift: the higher
 you are the faster it sinks (from 8 km to the ground in about 20 s), easing off near the ground.
 
 - **Freefall**: belly to earth at about 190 km/h, the wind roaring and the speed streaking past.
@@ -1121,9 +1120,28 @@ Rc locomotive, two InterCity coaches and a driving trailer, so you can drive it 
 - Overhead wires and masts the whole way, buffer stops at the ends, platforms with canopies,
   benches and a station house at each station.
 
+### Walking aboard
+
+On the Reykjavík bus and the SJ and DSB trains, press **F** beside a door while stopped.
+Walk in when it opens or press **F** again. Use WASD and the mouse to move around.
+Look towards a seat and press **F** to sit. Press **F** again to stand in the aisle.
+To leave, face a side door while stopped, open it and walk out or press **F** again.
+
+- **Bus** — Use the front or middle doors on the kerb side. Take the driver's seat at the
+  front. Stop before standing up. The parking brake engages when you leave the seat.
+- **Train** — Set the power, press **F** to stand up and walk towards the end of the car.
+  Face the gangway and press **F** to change cars. The lever stays where you left it.
+  You are still responsible for stopping at stations. **Space** applies the emergency
+  brake even from a passenger seat. Return to the driving cab to resume control.
+- **Boats** — Press **F** to board the speedboat, trilla or whale boat. Look forward in
+  the speedboat or walk into the wheelhouse on the larger boats. Press **F** to steer,
+  then **F** again to release the helm. Let the boat coast, equip the rod from the
+  backpack (**I**) and click to cast over the side. Face out at the rail beside a jetty
+  and press **F** to step ashore. On M/S Tärnan, press **F** at an aft bench to ride seated.
+
 | Key | Train |
 | --- | --- |
-| F | Climb into the cab next to you (either end), or get off when stopped |
+| F | Open a door, board, sit, stand, cross a gangway or step onto the platform |
 | I | Raise the pantograph; the main breaker closes once it is on the wire |
 | W / S | Move the power–brake lever up / down (it stays where you leave it) |
 | Space | Emergency brake (W when stopped releases it) |
