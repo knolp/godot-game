@@ -3806,13 +3806,14 @@ func _roadside(L: NorwayLand, p: Vector2, off: float, half_len := 2.6, half_w :=
 		var pts: PackedVector2Array = r.pts
 		for k in range(0, pts.size() - 1, 2):
 			var d := pts[k].distance_to(p)
-			if d < 400.0: cands.append([d, pts[k], (pts[k + 1] - pts[k]).normalized(), float(r.w)])
+			if d < 400.0: cands.append([d, pts[k], (pts[k + 1] - pts[k]).normalized(), float(r.w), r])
 	cands.sort_custom(func(a, b): return a[0] < b[0])
 	for c in cands.slice(0, 60):
 		var u: Vector2 = c[2]
 		var n := Vector2(-u.y, u.x)
 		for side: float in [1.0, -1.0]:
 			var q: Vector2 = c[1] + n * side * (float(c[3]) + off)
+			if L is IcelandLand and L._at_junction(q, c[4]): continue
 			var ok := true
 			var y := City.ground_y(q.x, q.y)
 			var a := -half_len
@@ -4384,6 +4385,7 @@ func _place_pickups() -> void:
 
 func _interaction(me: Vector3) -> String:
 	if interiors.inside != "": return interiors.interaction(me)
+	if iceland and iceland.nearby_logbook(me) >= 0: return "is_log"
 	_carcass = wildlife.carcass_near(me)
 	if not _carcass.is_empty(): return "carcass"
 	if Jaktbod.counter != Vector3.INF and me.distance_to(Jaktbod.counter) < 2.6: return "counter"
@@ -4399,6 +4401,18 @@ func _interaction(me: Vector3) -> String:
 	return ""
 
 func _interact(what: String, me: Vector3) -> void:
+	if what == "is_log":
+		var i := iceland.nearby_logbook(me)
+		if i < 0: return
+		var stop: Array = IcelandLand.STOPS[i]
+		var key := "is_log_" + str(i)
+		if not inv.marks.has(key): inv.mark(key)
+		var total := 0
+		for k in IcelandLand.STOPS.size():
+			if inv.marks.has("is_log_" + str(k)): total += 1
+		var sig := "The red mitten   ·   %d / %d" % [total,IcelandLand.STOPS.size()]
+		note_ui.show_note(stop[2],stop[3],sig)
+		return
 	if what == "door":
 		third = false
 		_fog_was = 1 if env.fog_enabled else 0
@@ -5097,6 +5111,7 @@ func _update_hint() -> void:
 	elif _interaction(Vector3(player.x, player.y, player.z)) != "":
 		var w := _interaction(Vector3(player.x, player.y, player.z))
 		match w:
+			"is_log": t = "F: read the red logbook"
 			"carcass": t = "F: field-dress the %s" % Wildlife.SPECIES[_carcass.sp].name.split(" (")[0].to_lower()
 			"door": t = interiors.door_hint(_door)
 			"counter": t = "F: Jakt & Fiske, the counter (buy, sell)"
@@ -5202,6 +5217,10 @@ func _feed_menu() -> void:
 	for lp in landmarks.places: mk.append([lp[1], Color("b06ad8"), lp[2], true])
 	if fleet.hyper_car: mk.append([Vector2(fleet.hyper_car.x, fleet.hyper_car.z), Color("f28a12"), "Vind RS", true])
 	if fleet.rally_car: mk.append([Vector2(fleet.rally_car.x, fleet.rally_car.z), Color("2a5ad8"), "Ulv R4", true])
+	for i in IcelandLand.STOPS.size():
+		var stop: Array = IcelandLand.STOPS[i]
+		var read := inv.marks.has("is_log_" + str(i))
+		mk.append([stop[1],Color("68b99b" if read else "ea573c"),stop[0],true])
 	# Iceland's vehicles
 	for c in fleet.own_models:
 		mk.append([Vector2(c.x, c.z), Color("f2c418") if c.bus else Color("e8e8e4"), "Strætó" if c.bus else "Super Jeep", true])

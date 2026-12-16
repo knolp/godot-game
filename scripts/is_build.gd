@@ -96,12 +96,124 @@ func build_all() -> void:
 	_buildings()
 	_features()
 	var t1 := Time.get_ticks_msec()
+	_field_stops()
 	_rivers()
 	_scatter()
 	_bridges()
 	_aurora()
 	_flush()
 	print("  iceland: buildings+features %d ms, rivers+scatter+bridges %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
+
+# Each stop shares the island's materials and has its own distance-culled chunk.
+func _field_stops() -> void:
+	for i in IcelandLand.STOPS.size():
+		var p: Vector2 = IcelandLand.STOPS[i][1]
+		A._begin("Island_log_%d" % i,Rect2(p-Vector2(16,16),Vector2(32,32)))
+		match i:
+			0: _wool_bath(p)
+			1: _listening_post(p)
+			2: _boat_frames(p)
+			3: _spiral(p)
+		for j in 18:
+			var q := p+Vector2.from_angle(0.35*j)*(11.0+2.0*_r(p.x,p.y,j))
+			if absf(q.x-p.x)<3.0: continue
+			var asset: String = ["lupines","lava_bare","lava_moss_1","lava_moss_0"][i]
+			_put(asset,_v(q,_h(q)-0.07),j*2.7,0.6+_r(q.x,q.y))
+		var b: Vector3 = L.logbook(i)
+		var red := _c(0xd63825)
+		A.P.box(b.x-0.09,b.y-0.25,b.z-0.09,b.x+0.09,b.y+1.3,b.z+0.09,_c(0x51382a))
+		A.P.box(b.x-0.38,b.y+0.98,b.z-0.22,b.x+0.38,b.y+1.5,b.z+0.22,red)
+		A.P.box(b.x-0.42,b.y+1.5,b.z-0.26,b.x+0.42,b.y+1.58,b.z+0.26,_c(0x272c32))
+		A.DEC.box(b.x-0.25,b.y+1.26,b.z-0.23,b.x+0.25,b.y+1.33,b.z+0.23,_c(0xffedcc))
+		col.add_circle(b.x,b.z,0.38,b.y-0.3,b.y+1.58)
+		for k in 3:
+			var q := p+Vector2(-3.2,8+k*2)
+			_put("cairn",_v(q,_h(q)-0.07),k*1.7,0.7+k*0.16)
+		A._end()
+		_vis_chunk(A.cur,750.0)
+
+func _shed_door(p: Vector2, y: float) -> void:
+	var x := p.x
+	var z := p.y
+	A.P.box(x-0.6,y-0.3,z,x+0.6,y+2.03,z+0.09,_c(0xf7edd7))
+	A.P.box(x-0.49,y-0.3,z+0.09,x+0.49,y+1.93,z+0.13,_c(0x263e48))
+	A.DEC.box(x-0.34,y+1.2,z+0.13,x+0.34,y+1.75,z+0.14,_c(0x8db7bc))
+	A.DEC.box(x+0.26,y+0.84,z+0.13,x+0.43,y+0.9,z+0.22,_c(0xebbc50))
+
+func _wool_bath(p: Vector2) -> void:
+	var shed := p+Vector2(-7,-3)
+	var y := _shed(shed,0,5,4,2.4,_c(0x2b7069),_c(0xa63625))
+	_shed_door(shed+Vector2(1.35,2),y)
+	_windows_on(shed+Vector2(-2.2,2),shed+Vector2(0.55,2),Vector2.DOWN,y+1.1,2,0.89,0.82,_c(0xffedd4))
+	for k in 3:
+		var q: Vector2 = p + [Vector2(1,0),Vector2(5,-3),Vector2(-2,3)][k]
+		var r := 3.1 if k==0 else 1.65
+		_pool(q,r,_c(0x68c8c0))
+		_steam(_v(q,_h(q)+0.1),7,1.4,2.6,150)
+		for j in 17:
+			var t := q+Vector2.from_angle(j*TAU/17)*r
+			_cyl(_v(t,_h(t)-0.13),r*0.205,0.32+0.1*sin(j*4.0),_c(0x414844),6,A.P)
+	var a := p+Vector2(-9,4)
+	var b := p+Vector2(-4,4)
+	for q in [a,b]:
+		_cyl(_v(q,_h(q)-0.2),0.065,2.2,_c(0x735139),6)
+	Props.bar(A.P,_v(a,y+1.72),_v(b,y+1.72),0.022,_c(0x202225))
+	for k in 5:
+		var x := a.x+0.38+k*0.94
+		A.DEC.box(x,y+0.68,a.y,x+0.68,y+1.74,a.y+0.04,_c(0xe4ddbb if k%2 else 0xc54330))
+
+func _listening_post(p: Vector2) -> void:
+	var hut := p+Vector2(-7,1)
+	var y := _shed(hut,0,4.2,3.2,2.3,_c(0xe8762a),_c(0xb02a22),0.5)
+	_shed_door(hut+Vector2(0.88,1.6),y)
+	_windows_on(hut+Vector2(-1.9,1.6),hut+Vector2(-0.15,1.6),Vector2.DOWN,y+1.05,1,1.05,0.8,_c(0xffedd4))
+	var base := _v(p,_h(p))
+	var metal := _c(0xe3e0cd)
+	var orange := _c(0xe75523)
+	_cyl(base-Vector3.UP*0.55,1.45,1.0,_c(0x4d565b))
+	_cyl(base,0.52,6,orange)
+	col.add_circle(p.x,p.y,1.45,base.y-1,base.y+6)
+	var axis := Vector3(0,0.74,0.67).normalized()
+	var hub := base+Vector3.UP*6
+	var rim := hub+axis*1.7
+	var focus := hub+axis*3.4
+	for i in 20:
+		var a := rim+Vector3.RIGHT.rotated(axis,i*TAU/20)*5.5
+		var b := rim+Vector3.RIGHT.rotated(axis,(i+1)*TAU/20)*5.5
+		A.P.face([hub,a,b],axis,metal if i%2 else _c(0xb7c5c6))
+		A.P.face([hub,b,a],-axis,_c(0x62747d))
+		Props.bar(A.P,a,b,0.11,orange)
+		if i%5==0: Props.bar(A.P,a,focus,0.09,_c(0x263645))
+	_cyl(focus,0.32,0.55,orange,8)
+
+func _boat_frames(p: Vector2) -> void:
+	# A walk-through memorial made out of the curved ribs of a fishing boat.
+	for i in 9:
+		var z := p.y-8+i*2
+		var breadth := 1.1+2.6*sin(i*PI/8)
+		for side in [-1,1]:
+			var x: float = p.x+side*breadth
+			var y := _h(Vector2(x,z))
+			var foot := Vector3(x,y-0.2,z)
+			var elbow := Vector3(x+side*0.45,y+2.7,z)
+			var tip := Vector3(p.x+side*0.25,y+3.1+breadth*0.63,z)
+			Props.bar(A.P,foot,elbow,0.28,_c(0x925332))
+			Props.bar(A.P,elbow,tip,0.27,_c(0xb48050))
+			col.add_circle(x,z,0.24,y-1,y+2.7)
+	for i in 3:
+		var q := p+Vector2(7,-4+i*4)
+		_put("fish_rack",_v(q,_h(q)),0.0)
+
+func _spiral(p: Vector2) -> void:
+	# The outer entrance faces the red box. Leave a two-metre path between turns.
+	for i in 108:
+		var angle := i*TAU/36+PI/2+0.45
+		var radius := 1.4+7.0*i/108
+		var q := p+Vector2.from_angle(angle)*radius
+		var h := 0.48+0.22*cos(angle*3)+1.4*pow(float(i)/108,6)
+		_cyl(_v(q,_h(q)-0.18),0.32+0.27*i/108,h+0.18,_c(0x39383f if i%3 else 0x535553),6,A.P)
+		if h>0.6: col.add_circle(q.x,q.y,0.32+0.27*i/108,_h(q)-0.2,_h(q)+h)
+	_put("cairn",_v(p,_h(p)),0,1.6)
 
 func details() -> void:
 	pass
@@ -891,6 +1003,10 @@ func _airport(p: Vector2, yaw: float) -> void:
 ## Things strewn over the land: moss-grown lava boulders on the old flows, bare ones on the new
 ## and in the desert, lupines in their purple patches, sheep up on the heaths, horses about the
 ## farms, the whales in Skjálfandi bay, puffins on Heimaey.
+func _dry_patch(p: Vector2) -> bool:
+	if L.mask_at(p.x,p.y) & (NorwayLand.M_ROAD | NorwayLand.M_CLEAR): return false
+	return L.sd(p.x,p.y)>2 and _h(p)>0.2 and L.lake_at(p.x,p.y).is_empty() and is_nan(L.river_at(p.x,p.y,2))
+
 func _scatter() -> void:
 	var step := 12.0
 	var z: float = L.Z0 + 6.0
@@ -898,14 +1014,20 @@ func _scatter() -> void:
 		var x: float = L.X0 + 6.0
 		while x < L.X1:
 			var r := _r(x, z, 1)
-			var k: int = L.kind_at(x, z)
 			x += step
-			if k == IcelandLand.I_SEA or k == IcelandLand.I_CITY or k == IcelandLand.I_TOWN or k == IcelandLand.I_ICE: continue
-			if L.mask_at(x - step, z) & (NorwayLand.M_ROAD | NorwayLand.M_CLEAR): continue
 			var px := x - step + (_r(x, z, 2) - 0.5) * step
 			var pz := z + (_r(x, z, 3) - 0.5) * step
+			var k: int = L.kind_at(px, pz)
+			if k == IcelandLand.I_SEA or k == IcelandLand.I_CITY or k == IcelandLand.I_TOWN or k == IcelandLand.I_ICE: continue
+			if L.mask_at(px, pz) & (NorwayLand.M_ROAD | NorwayLand.M_CLEAR): continue
 			if L.sd(px, pz) < 2.0 or not L.lake_at(px, pz).is_empty() or not is_nan(L.river_at(px, pz, 3.0)): continue
 			var y: float = L.terrain(px, pz)
+			if y < 0.2: continue
+			# Small satellite rocks on the sheltered side of scattered desert outcrops.
+			if k in [IcelandLand.I_DESERT,IcelandLand.I_SANDUR] and r < 0.004:
+				for j in 2:
+					var q := Vector2(px,pz)+Vector2(2.4+j*1.6,4*_r(px,pz,21+j)-2)
+					if _dry_patch(q): _put("lava_bare",_v(q,_h(q)-0.1),j+px,0.36+0.26*j)
 			match k:
 				IcelandLand.I_MOSS:
 					if r < 0.55:
@@ -920,13 +1042,13 @@ func _scatter() -> void:
 					if r < 0.006:
 						for s in 3 + int(_r(px, pz, 7) * 6.0):
 							var q := Vector2(px + (_r(px, pz, 10 + s) - 0.5) * 18.0, pz + (_r(px, pz, 30 + s) - 0.5) * 18.0)
-							if L.mask_at(q.x, q.y) & NorwayLand.M_ROAD or L.sd(q.x, q.y) < 2.0: continue
+							if not _dry_patch(q): continue
 							_put("sheep_black" if s == 4 else "sheep_white", Vector3(q.x, L.terrain(q.x, q.y), q.y), _r(q.x, q.y, 8) * TAU)
 			# lupines: their own finer grid within the patch
 			if k == IcelandLand.I_LUPINE:
 				for s in 5:
 					var q := Vector2(px + (_r(px, pz, 50 + s) - 0.5) * step, pz + (_r(px, pz, 70 + s) - 0.5) * step)
-					if L.kind_at(q.x, q.y) != IcelandLand.I_LUPINE or L.mask_at(q.x, q.y) & NorwayLand.M_ROAD: continue
+					if L.kind_at(q.x, q.y) != IcelandLand.I_LUPINE or not _dry_patch(q): continue
 					_put("lupines", Vector3(q.x, L.terrain(q.x, q.y) - 0.05, q.y), _r(q.x, q.y, 9) * TAU, 0.8 + _r(q.x, q.y, 12) * 0.6)
 		z += step
 	# (the whales in Skjálfandi are IcelandRides', is_rides.gd: they surface, blow and dive)

@@ -34,6 +34,28 @@ const I_LUPINE := 14
 const I_HEATH := 15
 const I_SANDUR := 16
 
+# Fictional field stations. The red logbooks can be found in any order.
+const STOPS := [
+	["Ullarlaug", Vector2(-7038,-2443), "In the changing shed",
+		"Somebody left a red mitten on the radiator. I pinned it to the line outside.\n\nAt dusk a raven came down, picked out the white wool stitch by stitch and flew off with the thumb. There was a brass ring sewn inside it.\n\nIf this is yours, ask at the listening station on Kjölur."],
+	["Hlustun", Vector2(-6546,-3406), "Receiver log, F35",
+		"Spent three hours chasing a regular tap in the receiver. Pulled the fuse. Still tapping.\n\nA raven was knocking a little brass ring against the dish. It said SÓL on the inside. I know that boat. Her ribs are still up in the Westfjords."],
+	["Sól", Vector2(-7649,-3653), "The boatbuilder’s daughter",
+		"Dad used to say he could build another Sól from the measurements he kept in his head. When the names started going, we stood the last frames up here so he could walk the length of her.\n\nHe took the brass curtain rings home. My sister put them in our mittens so we could hang them up in pairs."],
+	["Hrafnahringur", Vector2(-5631,-2389), "A pencilled map of the spiral",
+		"Walk all the way in. Count the black stones if you like. I laid them out for the ravens and they have rearranged the small ones.\n\nThis morning there was a red wool thumb in the middle. I am beginning to suspect they want me to mend it."],
+]
+
+func logbook(i: int) -> Vector3:
+	var p: Vector2 = STOPS[i][1] + Vector2(0,10)
+	return Vector3(p.x,terrain(p.x,p.y),p.y)
+
+func nearby_logbook(me: Vector3) -> int:
+	if not ok or not contains(me.x,me.z): return -1
+	for i in STOPS.size():
+		if me.distance_squared_to(logbook(i)) < 8.0: return i
+	return -1
+
 var rivers: Array = []            # [{n, pts: PackedVector2Array, lvl: PackedFloat32Array, w: PackedFloat32Array, falls}]
 var river_cells := {}             # Vector2i(20 m cell) -> [[river index, k]]
 var lagoon_mat: StandardMaterial3D
@@ -217,6 +239,51 @@ func _settlement_pads() -> void:
 		if f.k == "airport": _airfield(Vector2(f.x, f.z), float(f.yaw), f.get("fixed", false))
 		if f.k == "pier": _dredge(Vector2(f.x, f.z), float(f.yaw), float(f.len))
 		if f.k == "jokulsarlon": _deepen(Vector2(f.x, f.z), 170.0, 95.0, 9.0)
+
+	for stop in STOPS:
+		var p: Vector2 = stop[1]
+		_stamp(p.x,p.y,14.0,M_CLEAR)
+		_level(p,14.0,terrain(p.x,p.y))
+		places.append([stop[0],p.x,p.y,28.0,"Ísland"])
+	graded = true
+	_clear_road_beds()
+
+# Keep the original survey during road design. After grading, use the same
+# b--c diagonal as NorwayLand._tile_mesh for feet, tyres and model anchors.
+var graded := false
+
+func terrain(x: float, z: float) -> float:
+	if not graded: return super(x,z)
+	var fx := clampf((x-X0)/CS,0.0,NXC-0.001)
+	var fz := clampf((z-Z0)/CS,0.0,NZC-0.001)
+	var stride := NXC+1
+	var a := int(fz)*stride+int(fx)
+	var u := fx-int(fx)
+	var v := fz-int(fz)
+	if u+v <= 1.0:
+		return H[a]*(1.0-u-v)+H[a+1]*u+H[a+stride]*v
+	return H[a+stride+1]*(u+v-1.0)+H[a+1]*(1.0-v)+H[a+stride]*(1.0-u)
+
+# Pads and river banks can rise through a road after the main carving pass.
+# Only lower vertices supporting an exposed section. Leave fords and decks alone.
+func _clear_road_beds() -> void:
+	var stride := NXC+1
+	for r in roads:
+		var pts: PackedVector2Array = r.pts
+		for i in pts.size()-1:
+			var p := pts[i]
+			if bridge_y(p.x,p.y)>-90.0: continue
+			if r.kind == "track" and not is_nan(river_at(p.x,p.y,6.0)): continue
+			var across := (pts[i+1]-p).normalized().orthogonal()*float(r.w)
+			for offset in [-1.0,-0.5,0.0,0.5,1.0]:
+				var q := p+across*float(offset)
+				var excess := terrain(q.x,q.y)-float(r.h[i])
+				if excess <= 0.045: continue
+				var grid := (q-Vector2(X0,Z0))/CS
+				var a := int(grid.y)*stride+int(grid.x)
+				var corner := a if grid.x+grid.y-int(grid.x)-int(grid.y)<=1 else a+stride+1
+				for n in [a+1,a+stride,corner]:
+					H[n] -= excess
 
 ## A lagoon's bed lowered (Jökulsárlón is Iceland's deepest lake, not a puddle): deeper the further
 ## from its shore, down to `depth` under the sea's level, within an ellipse round c.

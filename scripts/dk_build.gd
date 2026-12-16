@@ -1512,6 +1512,8 @@ func _bridges() -> void:
 				var eb := b + n * (w + 0.5) * e
 				A.P.face([_v(ea, ya - 1.3), _v(eb, yb - 1.3), _v(eb, yb + 0.25), _v(ea, ya + 0.25)], Vector3(n.x * e, 0, n.y * e), concrete)
 				A.P.face([_v(ea, ya + 0.25), _v(eb, yb + 0.25), _v(eb - n * 0.5 * e, yb + 0.25), _v(ea - n * 0.5 * e, ya + 0.25)], Vector3.UP, concrete)
+				# Keep the mouth of an Icelandic side road open through the parapet.
+				if L is IcelandLand and L._at_junction((ea + eb) * 0.5, r): continue
 				# the parapet rail
 				var ra := a + n * (w + 0.35) * e
 				var rb := b + n * (w + 0.35) * e
