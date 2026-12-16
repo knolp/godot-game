@@ -24,8 +24,8 @@ func setup(m: Node) -> void:
 	col = m.col
 	_rng.seed = 354
 	# trillas at three villages' piers, and the whale boat at Húsavík's
-	var moor := {"Grindavík": ["fishing_boat", 1.0, "trilla", "Sæbjörg GK"], "Ólafsvík": ["fishing_boat_red", 1.0, "trilla", "Bárður SH"],
-		"Djúpivogur": ["fishing_boat", 1.0, "trilla", "Búlandstindur SU"], "Húsavík": ["fishing_boat_red", 1.9, "whaleboat", "Skjálfandi"]}
+	var moor := {"Grindavík": ["trilla_blue", 1.0, "trilla", "Sæbjörg GK"], "Ólafsvík": ["trilla_red", 1.0, "trilla", "Bárður SH"],
+		"Djúpivogur": ["trilla_blue", 1.0, "trilla", "Búlandstindur SU"], "Húsavík": ["whaleboat", 1.9, "whaleboat", "Skjálfandi"]}
 	for f in L.D.features:
 		if f.k != "pier": continue
 		var town := _town_at(Vector2(f.x, f.z))
@@ -53,20 +53,39 @@ func _moor(p: Vector2, a: float, ln: float, spec: Array) -> Boat:
 	var n := Vector2(-u.y, u.x)
 	var k: float = spec[1]
 	var half_b := 1.45 * k
-	for spot in [[0.55, 1.0], [0.55, -1.0], [0.75, 1.0], [0.75, -1.0], [0.9, 1.0], [0.9, -1.0]]:
+	var spots := []
+	for clear in [true, false]:          # (clear of the harbour's own boats if there's a way)
+		for f in [0.55, 0.75, 0.9, 0.65, 0.45, 0.82, 0.35, 0.95, 0.25, 0.6, 0.7, 0.5, 0.4, 0.3]:
+			for side in [1.0, -1.0]: spots.append([f, side, clear])
+	for spot in spots:
 		var side: float = spot[1]
 		var c: Vector2 = p + u * ln * float(spot[0]) + n * side * (3.0 + half_b + 0.5)
 		var ok := true
 		for o in [u * 4.0 * k, -u * 4.0 * k, n * side * half_b, Vector2.ZERO]:
 			var q: Vector2 = c + o
 			if City.land_y(q.x, q.y) > City.WATER_Y - 0.9 * k * 0.6 - 0.2 or col.hits(q.x, q.y, City.WATER_Y - 1.0, 0.2): ok = false
+		# (clear of the harbour's own boats lying there)
+		if spot[2]:
+			for f2 in L.D.features:
+				if f2.k == "boat" and c.distance_to(Vector2(f2.x, f2.z)) < 4.0 * k + 5.0: ok = false
 		if not ok: continue
 		var b := Boat.new()
 		add_child(b)
 		b.setup_model(col, Transform3D(Basis(Vector3.UP, atan2(u.x, u.y)), Vector3(c.x, City.WATER_Y, c.y)), spec[0], k, spec[2], spec[3])
 		b.toast.connect(main.hud.show_toast)
 		rides.append(b)
-		print("  %s %s at (%.0f, %.0f)" % [spec[2], spec[3], c.x, c.y])
+		# (where the only berth with the water for her was taken by one of the harbour's own boats,
+		# that one has gone out fishing)
+		var gone := 0
+		for mi in L.root.get_children():
+			if not (mi is MultiMeshInstance3D and String(mi.get_meta("model", "")).begins_with("fishing_boat")): continue
+			var mm: MultiMesh = (mi as MultiMeshInstance3D).multimesh
+			for i in mm.instance_count:
+				var o := mm.get_instance_transform(i).origin
+				if Vector2(o.x, o.z).distance_to(c) < 4.0 * k + 5.0:
+					mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), o - Vector3(0, 60, 0)))
+					gone += 1
+		print("  %s %s at (%.0f, %.0f)%s" % [spec[2], spec[3], c.x, c.y, (", %d harbour boat(s) moved off for her" % gone) if gone else ""])
 		return b
 	return null
 

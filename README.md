@@ -1427,19 +1427,54 @@ The landscape aims at a photo look rather than flat colour:
   jeep with its snorkel 1.25 m), and nothing drives on into water much deeper than that.
   Water depth comes from `City.water_surface()` / `City.water_depth()` (the sea, open lakes,
   Iceland's rivers).
+  - **Its cabin** (cab_kits.gd, over the shared working controls): an upright windscreen between
+    thick pillars, the big flat bonnet with its scoop and black arch flares ahead, the snorkel up
+    the right-hand pillar, high-backed seats, grab handles, recovery boards and a cool box in the
+    back. A GPS on the dash shows heading, height above the sea and speed; an inclinometer shows
+    pitch and roll.
+  - **The roof console:** the CB, the diff locks (F-LÁS, A-LÁS) and the tyre air (LOFT - lets them
+    down to 6 psi in about 20 s, LOFT + pumps them back up with the engine running). Soft tyres grip
+    loose ground and snow much better but hold you to 80 km/h.
+  - **The transfer lever** by the gear selector: 4L (only when stopped) halves the top speed and
+    gives you far more pull, for the steep tracks and the rivers.
 - **Strætó** (city_bus.gd): Reykjavík's yellow 12 m city bus, drivable, route 14 to Hlemmur. It's
   in no hurry, with a low first gear for the hills. Iceland's traffic buses are yellow too, and its
   timber lorries are hired campervans (there are no forests to log).
+  - **Its cabin** (cab_kits.gd): you sit up on the driver's platform behind a windscreen that
+    reaches nearly to the road, with the mirrors out on their arms and a big wheel almost flat on
+    its column. Behind you is the whole saloon: rows of seats, the yellow poles with their stop
+    buttons, the wheelchair bay at the middle doors, the raised back over the engine, the ceiling
+    lights, the fare box and the Klapp card reader.
+  - **The bus's own switches** on the dash: DYR 1 and DYR 2 open and close the doors, inside and
+    out on the bus. They won't open on the move, and the bus won't roll with one open. There are
+    also KRJÚPA (kneel) and LJÓS (saloon lights). Passengers press for the next stop now and then:
+    the STOPP lamp lights with a ding, and the next-stop sign moves on when you open up.
 - **Landhelgisgæslan's helicopter**: the coast guard's, orange and white with its blue band
   (TF-LHG), on the hard standing by Reykjavík harbour. It's the helicopter you know, in its colours.
 - **A snowmobile on Vatnajökull**: up on the ice cap, past its steep snout, where it's gentle
   enough to ride off. Snowmobiles count the ice caps as snow, and there's fuel where it was parked.
-- **Trillas** (`Boat.setup_model`, the Blender fishing boat): Sæbjörg GK at Grindavík, Bárður SH
-  at Ólafsvík and Búlandstindur SU at Djúpivogur, moored alongside their piers. I starts the
-  diesel, W/S set the throttle (it stays where you leave it), A/D the rudder, B the horn, G fuel at
-  her own harbour, V the wheelhouse. The harbours are dredged to about 5 m along the piers so they
-  float there.
-- **Whale watching from Húsavík**: Skjálfandi, the old oak boat, the same lines at twice the size.
+- **Trillas** (`Boat.setup_model`; tools/models/iceland/trilla.py): Sæbjörg GK at Grindavík,
+  Bárður SH at Ólafsvík and Búlandstindur SU at Djúpivogur, moored alongside their piers. I starts
+  the diesel, W/S set the throttle (it stays where you leave it), A/D the rudder, B the horn, G fuel
+  at her own harbour, V the wheelhouse. The harbours are dredged to about 5 m along the piers so
+  they float there.
+  - **The boat** (Blender): a hull with bulwarks round a proper deck. The wheelhouse forward has
+    open window frames, a console, the helm chair, the bench, an overhead console, oilskins and
+    boots by the door, a radar, mast, liferaft and buoys on the roof. On the working deck aft are
+    the fish tubs on ice, the net bin with its net and floats, the stern roller, the dan buoy and
+    the ensign.
+  - **The wheelhouse** (trilla_cockpit.gd, everything clickable): the glass, a spoked wheel, the
+    engine gauges (revs, temperature, oil, fuel), the key, the horn, the light switches (NAV, DECK,
+    BILGE) and the single throttle lever by your right hand. The compass card stays level and
+    north.
+  - **The electronics:** a chart plotter, north up and drawn from the real seabed in depth bands,
+    with your track, depth, speed and course (+ and - change the range). Overhead are the echo
+    sounder scrolling the bottom and the odd fish, the VHF on channel 16, and the rudder angle
+    indicator. The screens go dark with the engine off.
+  - **The lights:** side lights, masthead and stern light, the deck floodlight, and a lamp in the
+    wheelhouse while you're in it.
+- **Whale watching from Húsavík**: Skjálfandi, the old oak boat, 15 m, built at full size with
+  the same wheelhouse, passenger benches down the deck, and a lookout's barrel up the mast.
   Out in the bay three humpbacks breathe at the surface, blowing every ten seconds. They arch over
   into the dive with the flukes lifting clear, stay down a minute or so, and come up somewhere
   else; now and then one breaches clean out of the water. Within 400 m you're told when you've

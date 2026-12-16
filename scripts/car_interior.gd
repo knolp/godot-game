@@ -65,6 +65,16 @@ var mirror_on := true             # the live rear-view mirror renders the world 
 # materials
 var M := {}
 var sedan_bits: Array = []   # parts only the ordinary sedans have (hidden in the hypercar)
+var shell_bits: Array = []   # the sedan's windshield, pillars, cowl, floor and mirrors (hidden in the jeep and the bus)
+var door_r_bits: Array = []  # the passenger door's panel (the bus has its doors there instead)
+var sedan_rear_l: Array = [] # the rear door on the driver's side (the bus has its wall there)
+var mirror_node: Node3D
+var wheel_pivot: Node3D
+var column: MeshInstance3D
+var wiper_pivots: Array = []
+var _defaults := {}          # node -> transform as built, for the layouts to start from
+var kits: CabKits            # the Super Jeep's and the bus's own cabins (cab_kits.gd)
+var dev_eye := Vector3.ZERO  # (tests: move the eye about the cabin, in cabin space)
 var hyper_kit: Node3D        # the hypercar's own cockpit, laid over the shared controls
 var hyper_leds: Array = []
 var hyper_spd: Label3D
@@ -72,6 +82,8 @@ var hyper_gear: Label3D
 var hyper_rpm: Node3D
 var _base_cols := {}
 var rally_kit: Node3D        # the rally car's cockpit: roll cage, buckets, hydraulic handbrake
+var rally_wheel: Node3D      # its wheel's hub and marker (on the shared wheel)
+var hyper_wheel: Node3D      # the hypercar's on the wheel: flat bottom, marker, shift lights, paddles
 var rally_spd: Label3D
 var rally_gear: Label3D
 var rally_lap: Label3D
@@ -105,6 +117,11 @@ func _ready() -> void:
 	_build_mirror()
 	_build_hyper()
 	_build_rally()
+	for nd in [mirror_node, wheel_pivot] + wiper_pivots:
+		_defaults[nd] = (nd as Node3D).transform
+	for g in windows:
+		_defaults[g[0]] = [(g[0] as Node3D).transform, g[1], (g[0] as MeshInstance3D).mesh]
+	kits = CabKits.new(self)
 	visible = false
 
 # ---------- helpers ----------
@@ -219,7 +236,7 @@ func _knob(parent: Node3D, pos: Vector3, r: float, name: String, act: String, ke
 # ---------- the cabin shell ----------
 func _build_cabin() -> void:
 	# floor, footwell and firewall
-	_box(cab, Vector3(1.8, 0.06, 2.5), Vector3(0, 0.33, 0.25), M.carpet)
+	shell_bits.append(_box(cab, Vector3(1.8, 0.06, 2.5), Vector3(0, 0.33, 0.25), M.carpet))
 	_box(cab, Vector3(1.8, 0.36, 0.15), Vector3(0, 0.54, -0.93), M.carpet)
 	# pedals
 	for p in [[-0.48, "Accelerator"], [-0.3, "Brake"]]:
@@ -228,7 +245,7 @@ func _build_cabin() -> void:
 	# hood seen through the windshield, painted like the car
 	sedan_bits.append(_box(cab, Vector3(1.84, 0.1, 1.3), Vector3(0, 0.93, -1.62), hood_mat, Vector3(-0.05, 0, 0)))
 	sedan_bits.append(_box(cab, Vector3(1.9, 0.5, 1.3), Vector3(0, 0.6, -1.62), hood_mat))
-	_box(cab, Vector3(1.7, 0.03, 0.12), Vector3(0, 0.97, -1.02), M.dash)   # cowl
+	shell_bits.append(_box(cab, Vector3(1.7, 0.03, 0.12), Vector3(0, 0.97, -1.02), M.dash))   # cowl
 	# seats: driver, passenger, rear bench
 	for sx in [-0.38, 0.38]:
 		var s := _node(cab, Vector3(sx, 0, 0.35))
@@ -250,8 +267,9 @@ func _build_cabin() -> void:
 	ws.position = Vector3(0, 1.175, -0.71)
 	ws.rotation.x = 1.0
 	cab.add_child(ws)
+	shell_bits.append(ws)
 	for sx in [-1.0, 1.0]:
-		_box(cab, Vector3(0.07, 0.75, 0.08), Vector3(sx * 0.84, 1.175, -0.71), M.pad, Vector3(1.0, 0, sx * -0.12))
+		shell_bits.append(_box(cab, Vector3(0.07, 0.75, 0.08), Vector3(sx * 0.84, 1.175, -0.71), M.pad, Vector3(1.0, 0, sx * -0.12)))
 		sedan_bits.append(_box(cab, Vector3(0.07, 0.42, 0.1), Vector3(sx * 0.88, 1.16, 0.47), M.liner))       # B-pillar
 		sedan_bits.append(_box(cab, Vector3(0.07, 0.45, 0.25), Vector3(sx * 0.86, 1.15, 1.35), M.liner, Vector3(0.4, 0, 0)))
 	sedan_bits.append(_box(cab, Vector3(1.84, 0.05, 1.95), Vector3(0, 1.4, 0.55), M.liner))
@@ -266,8 +284,8 @@ func _build_cabin() -> void:
 	sedan_bits.append(rw)
 	# side mirror housings outside the front windows
 	for sx in [-1.0, 1.0]:
-		_box(cab, Vector3(0.2, 0.12, 0.08), Vector3(sx * 1.04, 1.02, -0.62), hood_mat)
-		_box(cab, Vector3(0.17, 0.09, 0.005), Vector3(sx * 1.04, 1.02, -0.578), M.mirror)
+		shell_bits.append(_box(cab, Vector3(0.2, 0.12, 0.08), Vector3(sx * 1.04, 1.02, -0.62), hood_mat))
+		shell_bits.append(_box(cab, Vector3(0.17, 0.09, 0.005), Vector3(sx * 1.04, 1.02, -0.578), M.mirror))
 	# driver's seatbelt strap, visible when buckled
 	belt_strap = _box(cab, Vector3(0.05, 0.85, 0.01), Vector3(-0.42, 0.95, 0.12), M.belt, Vector3(0, 0, 0.72))
 
@@ -282,8 +300,9 @@ func _build_dash() -> void:
 		var v := _box(cab, Vector3(0.11, 0.05, 0.01), Vector3(vx, 0.935, -0.615), M.button)
 		for k in 3: _box(v, Vector3(0.1, 0.004, 0.006), Vector3(0, -0.015 + k * 0.015, 0.005), M.trim)
 	# steering column and wheel
-	_box(cab, Vector3(0.07, 0.07, 0.36), Vector3(-0.38, 0.8, -0.46), M.pad, Vector3(0.35, 0, 0))
+	column = _box(cab, Vector3(0.07, 0.07, 0.36), Vector3(-0.38, 0.8, -0.46), M.pad, Vector3(0.35, 0, 0))
 	var sw := _node(cab, Vector3(-0.38, 0.86, -0.28), Vector3(0.38, 0, 0))
+	wheel_pivot = sw
 	wheel_rot = _node(sw, Vector3.ZERO)
 	var rim := MeshInstance3D.new()
 	var tor := TorusMesh.new()
@@ -503,12 +522,14 @@ func _build_doors() -> void:
 	var names := ["Driver window", "Passenger window", "Rear left window", "Rear right window"]
 	for side in [-1.0, 1.0]:
 		var x: float = side * 0.9
-		_box(cab, Vector3(0.06, 0.62, 1.3), Vector3(x, 0.67, -0.2), M.door)
-		_box(cab, Vector3(0.06, 0.62, 0.9), Vector3(x, 0.67, 0.9), M.door)
-		_box(cab, Vector3(0.012, 0.06, 1.2), Vector3(x - side * 0.03, 0.95, -0.22), M.wood)
-		_box(cab, Vector3(0.1, 0.05, 0.5), Vector3(x - side * 0.07, 0.62, -0.15), M.door)   # armrest
-		_box(cab, Vector3(0.04, 0.12, 0.4), Vector3(x - side * 0.04, 0.45, -0.3), M.carpet) # pocket
-		_box(cab, Vector3(0.012, 0.05, 0.12), Vector3(x - side * 0.034, 0.76, 0.9), M.button)
+		var dp := [_box(cab, Vector3(0.06, 0.62, 1.3), Vector3(x, 0.67, -0.2), M.door),
+			_box(cab, Vector3(0.06, 0.62, 0.9), Vector3(x, 0.67, 0.9), M.door),
+			_box(cab, Vector3(0.012, 0.06, 1.2), Vector3(x - side * 0.03, 0.95, -0.22), M.wood),
+			_box(cab, Vector3(0.1, 0.05, 0.5), Vector3(x - side * 0.07, 0.62, -0.15), M.door),   # armrest
+			_box(cab, Vector3(0.04, 0.12, 0.4), Vector3(x - side * 0.04, 0.45, -0.3), M.carpet), # pocket
+			_box(cab, Vector3(0.012, 0.05, 0.12), Vector3(x - side * 0.034, 0.76, 0.9), M.button)]
+		if side > 0: door_r_bits.append_array(dp)
+		else: sedan_rear_l.append(dp[1])
 		# window glass: front and rear on each side
 		for wi in 2:
 			var g := MeshInstance3D.new()
@@ -625,15 +646,18 @@ func _build_hyper() -> void:
 	_box(dd, Vector3(0.3, 0.008, 0.002), Vector3(0, 0.04, 0.006), _glow(0x1a1d22))
 	hyper_rpm = _node(dd, Vector3(-0.15, 0.04, 0.008))
 	_box(hyper_rpm, Vector3(1, 0.008, 0.002), Vector3(0.5, 0, 0), glow_o)
-	# the wheel: flat bottom, an orange top marker, shift lights, paddles
-	_box(wheel_rot, Vector3(0.2, 0.04, 0.03), Vector3(0, -0.17, 0), alc)
-	_box(wheel_rot, Vector3(0.014, 0.02, 0.03), Vector3(0, 0.178, 0), orange)
+	# the wheel: flat bottom, an orange top marker, shift lights, paddles (on the shared wheel, so
+	# they turn with it, but only shown in the hypercar)
+	hyper_wheel = _node(wheel_rot, Vector3.ZERO)
+	hyper_wheel.visible = false
+	_box(hyper_wheel, Vector3(0.2, 0.04, 0.03), Vector3(0, -0.17, 0), alc)
+	_box(hyper_wheel, Vector3(0.014, 0.02, 0.03), Vector3(0, 0.178, 0), orange)
 	for i in 9:
 		var hx := -0.08 + i * 0.02
-		var led := _box(wheel_rot, Vector3(0.012, 0.008, 0.008), Vector3(hx, 0.12, 0.02), _glow(0x202020))
+		var led := _box(hyper_wheel, Vector3(0.012, 0.008, 0.008), Vector3(hx, 0.12, 0.02), _glow(0x202020))
 		hyper_leds.append(led)
 	for sx in [-1.0, 1.0]:
-		_box(wheel_rot, Vector3(0.03, 0.09, 0.012), Vector3(sx * 0.14, 0.03, -0.04), carbon)
+		_box(hyper_wheel, Vector3(0.03, 0.09, 0.012), Vector3(sx * 0.14, 0.03, -0.04), carbon)
 	# the glass roof and its carbon spine; the low nose and fender tops ahead
 	var roof := MeshInstance3D.new()
 	var rq := QuadMesh.new()
@@ -719,15 +743,18 @@ func _build_rally() -> void:
 		_box(b, Vector3(0.36, 0.05, 0.01), Vector3(0, 0.56, 0.0), blue_s)
 		_box(b, Vector3(0.08, 0.09, 0.02), Vector3(0, 0.56, -0.01), M.chrome)
 	# the wheel: suede, deep dish, a yellow top marker
-	_box(wheel_rot, Vector3(0.03, 0.022, 0.034), Vector3(0, 0.178, 0), yellow)
-	_box(wheel_rot, Vector3(0.36, 0.04, 0.03), Vector3(0, 0.0, -0.03), black)
+	# (on the shared wheel, so it turns with it, but only shown in the rally car)
+	rally_wheel = _node(wheel_rot, Vector3.ZERO)
+	rally_wheel.visible = false
+	_box(rally_wheel, Vector3(0.03, 0.022, 0.034), Vector3(0, 0.178, 0), yellow)
+	_box(rally_wheel, Vector3(0.36, 0.04, 0.03), Vector3(0, 0.0, -0.03), black)
 	# the display on the column: speed, gear, rpm bar, shift lights, the lap timer
 	var dd := _node(k, Vector3(-0.38, 0.975, -0.6), Vector3(-0.32, 0, 0))     # over the sedan dials, above the rim
 	_box(dd, Vector3(0.34, 0.13, 0.01), Vector3.ZERO, _glow(0x050607))
 	_box(dd, Vector3(0.37, 0.15, 0.03), Vector3(0, 0, -0.016), black)
 	_box(dd, Vector3(0.39, 0.015, 0.08), Vector3(0, 0.075, 0.02), black)
 	# a plain hub over the wheel's centre
-	var hc := _box(wheel_rot, Vector3(0.12, 0.1, 0.01), Vector3(0, 0, 0.031), black)
+	var hc := _box(rally_wheel, Vector3(0.12, 0.1, 0.01), Vector3(0, 0, 0.031), black)
 	_label(hc, "ULV", Vector3(0, 0, 0.006), 0.022, Color(0.95, 0.78, 0.1))
 	rally_spd = _label(dd, "", Vector3(-0.08, 0.008, 0.007), 0.05, Color(1, 1, 1), 96)
 	rally_gear = _label(dd, "", Vector3(0.06, 0.008, 0.007), 0.06, Color(1.0, 0.8, 0.15), 96)
@@ -798,6 +825,7 @@ func _build_mirror() -> void:
 	mirror_cam.far = 500
 	mirror_vp.add_child(mirror_cam)
 	var mp := _node(cab, Vector3(0, 1.28, -0.47), Vector3(0.08, -0.18, 0))
+	mirror_node = mp
 	_box(mp, Vector3(0.012, 0.06, 0.012), Vector3(0, 0.05, -0.01), M.pad)
 	_box(mp, Vector3(0.27, 0.08, 0.025), Vector3(0, 0, -0.008), M.pad)
 	var face := MeshInstance3D.new()
@@ -829,6 +857,7 @@ func _build_wipers() -> void:
 		pv.basis = Basis(Vector3.RIGHT, up, Vector3.RIGHT.cross(up))
 		pv.position = Vector3(px, 0.99, -1.0)
 		cab.add_child(pv)
+		wiper_pivots.append(pv)
 		var arm := Node3D.new()
 		pv.add_child(arm)
 		var len := 0.62 if px < 0 else 0.56
@@ -908,6 +937,9 @@ func attach(c: Vehicle) -> void:
 	_hyper_on(c.hyper or c.rally)
 	hyper_kit.visible = c.hyper
 	rally_kit.visible = c.rally
+	rally_wheel.visible = c.rally
+	hyper_wheel.visible = c.hyper
+	_layout(c)
 	if c.rally:
 		for key in ["dash", "pad", "door"]:
 			(M[key] as StandardMaterial3D).albedo_color = City.hexc(0x2a2c30) if key != "door" else RallyCar.WHITE.darkened(0.1)
@@ -915,6 +947,19 @@ func attach(c: Vehicle) -> void:
 			(M[key] as StandardMaterial3D).metallic = 0.0
 		_trip0 = st.odo
 	_update_transform()
+
+## Put the shared parts back as built, then let the jeep's or the bus's own cabin move what it needs.
+func _layout(c: Vehicle) -> void:
+	for nd in _defaults:
+		var d = _defaults[nd]
+		if d is Transform3D: (nd as Node3D).transform = d
+	for g in windows:
+		var d: Array = _defaults[g[0]]
+		(g[0] as Node3D).transform = d[0]
+		g[1] = d[1]
+		(g[0] as MeshInstance3D).mesh = d[2]
+	for b in shell_bits + door_r_bits + sedan_rear_l + [column]: (b as Node3D).visible = true
+	kits.show(c)
 
 func detach() -> void:
 	if car: car.hidden = false
@@ -936,6 +981,7 @@ func set_pedals(accel: float, brake: float) -> void:
 
 # ---------- controls ----------
 func press(act: String, dir: int) -> void:
+	if kits.press(act, dir): return
 	var s := st
 	var acc_on: bool = s.ign >= 1
 	match act:
@@ -1171,7 +1217,7 @@ func set_mirror(on: bool) -> void:
 
 func eye_transform(pitch: float, look: float) -> Transform3D:
 	var xf := car.cab_xform()
-	var e := Vector3(-EYE.x, EYE.y - (0.12 if car.hyper else (0.06 if car.rally else 0.0)), -EYE.z)   # cabin space to car space (you sit lower in the hypercar)
+	var e := Vector3(-EYE.x, EYE.y - (0.12 if car.hyper else (0.06 if car.rally else (-0.27 if car.bus else (-0.06 if car.jeep else 0.0)))), -EYE.z) - dev_eye   # cabin space to car space (you sit lower in the hypercar)
 	return Transform3D(xf.basis * Basis.from_euler(Vector3(pitch, PI + look, 0), EULER_ORDER_YXZ), xf * e)
 
 func update(dt: float, cam: Camera3D) -> void:
@@ -1293,6 +1339,7 @@ func update(dt: float, cam: Camera3D) -> void:
 	_lamp("DOOR", lit and s.lock)
 	var g := gear()
 	prnd.text = (g + (str(s.ag) if g == "D" and run else "")) if lit else ""
+	kits.update(dt, lit)
 	if car.hyper:
 		hyper_spd.text = str(int(av * 3.6)) if lit else ""
 		hyper_gear.text = (g if g != "D" else str(s.ag)) if lit else ""

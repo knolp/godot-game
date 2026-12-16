@@ -28,6 +28,7 @@ var hidden := false # true while you sit inside it (the cockpit draws its own ca
 var top := 34.0    # top speed (m/s), pull and grip: the hypercar has more of all three
 var acc := 9.0
 var grip_k := 1.0
+var loose_k := 0.55      # the Super Jeep: how far its tyres make up loose ground's lost grip (more aired down, diffs locked)
 var drag_k := 0.00045
 var hyper := false
 var rally := false       # the Ulv R4: loose-surface tyres, a hydraulic handbrake, a sequential box

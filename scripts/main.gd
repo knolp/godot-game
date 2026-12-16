@@ -974,6 +974,10 @@ func _dev_args() -> void:
 		for c in fleet.cars:
 			if Vector2(c.x - player.x, c.z - player.z).length() < Vector2(car.x - player.x, car.z - player.z).length(): car = c
 		_enter_car(car)
+	var eo := args.find("--eyeoff")
+	if eo >= 0 and driving: interior.dev_eye = Vector3(float(args[eo + 1]), float(args[eo + 2]), float(args[eo + 3]))
+	if args.has("--ign") and driving:
+		driving.cab.ign = 2; driving.cab.lights = 2
 	_dev_auto = args.has("--autodrive")
 	if _dev_auto:
 		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false
@@ -2406,6 +2410,19 @@ func _dev_args() -> void:
 				dk_train.pant_up = true; dk_train.pant = 1.0; dk_train.breaker = true; dk_train.lights = true
 				dk_train.bot = 0.8
 				for f in 600: dk_train.fly(1.0 / 30.0)
+	if args.has("--ride") and is_rides:
+		# into the nearest of Iceland's rides (a trilla, a horse...)
+		var best = null
+		var bd := INF
+		for r in is_rides.rides:
+			var d := Vector2(r.global_position.x - player.x, r.global_position.z - player.z).length()
+			if d < bd: bd = d; best = r
+		if best != null:
+			_enter_air(best)
+			print("ride: %s at %s yaw %.2f" % [best.get("title_s"), best.global_position, best.get("yaw") if best.get("yaw") != null else 0.0])
+			if args.has("--engine") and best.get("engine") != null:
+				best.engine = true
+				if best.get("cockpit") != null and best.cockpit.get("nav") != null: best.cockpit.nav = true; best.cockpit.deck = true
 	if args.has("--cabview") and flying:
 		chase = false
 		aircraft.set_cockpit(true, cam)

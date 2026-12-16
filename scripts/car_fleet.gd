@@ -374,7 +374,7 @@ func make_bus(root: Node3D, x: float, z: float, yaw: float, route: String, dest:
 	car.half_len = CityBus.HALF_LEN
 	car.wheelbase = 6.0
 	car.wade = 0.7
-	car.cab_lift = Vector3(0.2, 1.05, 4.9)
+	car.cab_lift = Vector3(0.2, 0.55, 4.9)   # the driver's floor, up a step from the low floor of the saloon
 	car.paint = CityBus.YELLOW
 	car.model = CityBus.build(route, dest)
 	root.add_child(car.model)
@@ -490,7 +490,7 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	# the rally car's tyres bite into loose ground far better than street tyres (it still slides)
 	if car.rally and surf < 0.85: surf = lerpf(surf, 0.85, 0.45)
 	# so do the Super Jeep's 38-inch tyres let down soft (and it's heavy: it doesn't slide like one)
-	if car.jeep and surf < 0.85: surf = lerpf(surf, 0.85, 0.55)
+	if car.jeep and surf < 0.85: surf = lerpf(surf, 0.85, car.loose_k)
 	var G := GRIP * surf * car.grip_k
 	var stop_a := av / maxf(dt, 0.001)
 	var push := 0.0

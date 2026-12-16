@@ -59,6 +59,7 @@ func _flush() -> void:
 		mi.multimesh = mm
 		mi.material_override = ModelLib.asset_mat()
 		mi.name = "is_%s" % parts[0]
+		mi.set_meta("model", parts[0])      # (names repeat, and repeats get renamed)
 		var small := parts[0].begins_with("lupines") or parts[0].begins_with("puffin") or parts[0].begins_with("lava")
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if small else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		L.root.add_child(mi)

@@ -24,7 +24,7 @@ var turn := 1.1
 var draft := 0.6
 var col: CityCollision
 var synth: CarSynth
-var cockpit: SpeedboatCockpit
+var cockpit = null           # SpeedboatCockpit, or the trilla's wheelhouse (TrillaCockpit)
 
 var yaw := 0.0
 var v := 0.0
@@ -139,6 +139,7 @@ func _label(parent: Node3D, text: String, pos: Vector3, h: float, colr: Color, y
 	l.modulate = colr
 	l.position = pos
 	l.rotation.y = yaw_l
+	l.double_sided = false        # (painted on the outside: not seen through the hull from inside)
 	parent.add_child(l)
 	return l
 
@@ -204,13 +205,34 @@ func setup_speedboat(collision: CityCollision, at: Transform3D) -> void:
 	yaw = at.basis.get_euler().y
 	_place(0.0)
 
-## A boat from one of the Blender models (Iceland's trilla, assets/models/iceland/), scaled k: the
-## inshore fishing boat (kind "trilla", 8 m) or Húsavík's old oak boat taking people out to the
-## whales (kind "whaleboat", the same lines at about 15 m). A diesel thudding under the wheelhouse;
-## you steer from the wheelhouse (or V for the view from astern).
+## A boat from one of the Blender models (Iceland's, assets/models/iceland/): the inshore fishing boat
+## (kind "trilla", 8 m) or Húsavík's old oak boat taking people out to the whales (kind
+## "whaleboat", about 15 m). Both have a wheelhouse you sit in, with its instruments
+## (TrillaCockpit, laid over the model at the wheelhouse's place, WH); a diesel thudding under it.
+## (k scales the old models, which had no insides; the new ones are built full size.)
 var eye_local := Vector3.INF
 var title_s := ""
 var home_p := Vector3.INF
+## Where each boat's wheelhouse floor meets its aft wall, mid-ships, and the hull's lines: as in
+## tools/models/iceland/trilla.py's BOATS.
+const WH := {"trilla": Vector3(0, 1.0, 0.1), "whaleboat": Vector3(0, 1.35, 1.6)}
+const LINES := {"trilla": [8.2, 1.45, 1.0, 0.5, 0.45], "whaleboat": [15.2, 2.75, 1.35, 0.8, 0.7]}   # L, half beam, deck, bulwark, bow rise
+
+## The hull's half breadth at z along the boat (the same curve as the Blender loft).
+static func hull_half(which: String, z: float) -> float:
+	var ln: Array = LINES[which]
+	var L: float = ln[0]
+	var hb: float = ln[1]
+	var t := clampf((z + L * 0.475) / L, 0.0, 1.0)
+	if t < 0.45: return hb * (0.84 + 0.16 * sin(t / 0.45 * PI / 2))
+	var u := (t - 0.45) / 0.55
+	return hb * pow(maxf(0.015, 1.0 - pow(u, 2.1)), 0.62)
+
+static func hull_sheer(which: String, z: float) -> float:
+	var ln: Array = LINES[which]
+	var t := clampf((z + ln[0] * 0.475) / ln[0], 0.0, 1.0)
+	return ln[2] + ln[3] + ln[4] * t * t * t
+
 func setup_model(collision: CityCollision, at: Transform3D, glb: String, k: float, which: String, name_s: String) -> void:
 	kind = which
 	col = collision
@@ -226,13 +248,47 @@ func setup_model(collision: CityCollision, at: Transform3D, glb: String, k: floa
 	var mi := MeshInstance3D.new()
 	mi.mesh = ModelLib.asset("res://assets/models/iceland/%s.glb" % glb)
 	mi.material_override = ModelLib.asset_mat()
-	mi.scale = Vector3(k, k, k)
+	var inside := WH.has(which) and not glb.begins_with("fishing_boat")
+	if not inside: mi.scale = Vector3(k, k, k)
 	model.add_child(mi)
-	# her name on the bows and the stern
-	for sx in [-1.0, 1.0]:
-		_label(model, name_s, Vector3(sx * 1.3 * k, 1.0 * k, 2.6 * k), 0.24 * k, Color(0.1, 0.12, 0.16), sx * PI / 2)
-	_label(model, name_s, Vector3(0, 0.95 * k, -3.95 * k), 0.24 * k, Color(0.1, 0.12, 0.16), PI)
-	eye_local = Vector3(0.35 * k, 2.35 * k, -1.05 * k)
+	if inside:
+		cockpit = TrillaCockpit.new()
+		cockpit.position = WH[which]
+		cockpit.rotation.y = PI
+		model.add_child(cockpit)
+		cockpit.setup(self)
+		eye_local = cockpit.transform * TrillaCockpit.EYE
+		# her name on the bows and across the transom, her port of registry under it
+		var ln: Array = LINES[which]
+		var zb: float = ln[0] * 0.27
+		var yb: float = ln[2] + 0.12
+		# (turned to lie along the hull as it narrows towards the bow)
+		var taper := atan2(hull_half(which, zb - 0.5) - hull_half(which, zb + 0.5), 1.0)
+		for sx in [-1.0, 1.0]:
+			var lb := _label(model, name_s, Vector3(sx * (hull_half(which, zb) + 0.03), yb, zb), 0.22 if which == "trilla" else 0.34, Color(0.1, 0.12, 0.16) if which == "trilla" else Color(0.95, 0.95, 0.92), sx * PI / 2)
+			lb.rotation.y -= sx * taper
+		var zt: float = -ln[0] * 0.475 - 0.02
+		_label(model, name_s, Vector3(0, ln[2] + 0.12, zt), 0.2 if which == "trilla" else 0.3, Color(0.1, 0.12, 0.16) if which == "trilla" else Color(0.95, 0.95, 0.92), PI)
+		_label(model, "GRINDAVÍK" if name_s.ends_with("GK") else ("ÓLAFSVÍK" if name_s.ends_with("SH") else ("DJÚPIVOGUR" if name_s.ends_with("SU") else "HÚSAVÍK")),
+			Vector3(0, ln[2] - 0.12, zt), 0.12 if which == "trilla" else 0.2, Color(0.1, 0.12, 0.16) if which == "trilla" else Color(0.95, 0.95, 0.92), PI)
+		# the stern light, white, on the ensign staff's side
+		var sl := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.08, 0.1, 0.06)
+		sl.mesh = bm
+		var slm := StandardMaterial3D.new()
+		slm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		slm.albedo_color = Color(2.2, 2.2, 2.0)
+		sl.material_override = slm
+		sl.position = Vector3(0, hull_sheer(which, zt) + 0.1, zt + 0.1)
+		sl.visible = false
+		model.add_child(sl)
+		cockpit.lamps["stern"] = sl
+	else:
+		for sx in [-1.0, 1.0]:
+			_label(model, name_s, Vector3(sx * 1.3 * k, 1.0 * k, 2.6 * k), 0.24 * k, Color(0.1, 0.12, 0.16), sx * PI / 2)
+		_label(model, name_s, Vector3(0, 0.95 * k, -3.95 * k), 0.24 * k, Color(0.1, 0.12, 0.16), PI)
+		eye_local = Vector3(0.35 * k, 2.35 * k, -1.05 * k)
 	global_transform = at
 	yaw = at.basis.get_euler().y
 	home_p = at.origin

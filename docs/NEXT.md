@@ -58,6 +58,16 @@ The original list:
 - Amphibious boat at Jökulsárlón, the coast guard helicopter, a snowmobile on Vatnajökull (the
   existing one recoloured), Reykjavík's yellow bus, an Icelandair jet at Keflavík.
 
+### 2b. Interiors — DONE 16 Dec 2026
+
+The trilla and the whale boat were rebuilt in Blender (tools/models/iceland/trilla.py) with a
+deck, bulwarks and a hollow wheelhouse with its furniture and the deck clutter. The wheelhouse's
+instruments are in trilla_cockpit.gd: wheel, gauges, compass, throttle, plotter, sounder, VHF,
+rudder indicator and lights. The Super Jeep and Strætó got their own cabins (cab_kits.gd) instead
+of the sedan's. So step 3's Blender work for the fishing boat is done. The deck is laid out as
+step 3 needs it: tubs to port, the hauler's place to starboard just aft of the wheelhouse, the net
+bin and roller at the stern. The VHF has channels but no traffic yet; that comes with step 3.
+
 ## 3. Moving around on other vehicles
 
 Generalise the ferry's walk-on-deck (main.gd: on_ferry, ferry_local, deck_ok) into one system:

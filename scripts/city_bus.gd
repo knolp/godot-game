@@ -58,9 +58,12 @@ static func build(route := "14", dest := "Hlemmur") -> Node3D:
 	_box(root, Vector3(2.3, 1.1, 0.04), Vector3(0, 1.9, -HALF_LEN - 0.01), glass)                # rear window
 	RallyCar._lbl(root, route, Vector3(0, 2.72, -HALF_LEN - 0.04), 0.24, Color(1.0, 0.72, 0.12), PI)
 	# doors on the kerb side (local -X: they drive on the right), the name along both sides
+	var doors := []
 	for dz: float in [HALF_LEN - 1.0, 0.3]:
-		_box(root, Vector3(0.04, 2.25, 1.2), Vector3(-1.28, 1.3, dz), glass)
-		_box(root, Vector3(0.05, 2.25, 0.05), Vector3(-1.29, 1.3, dz), black)
+		doors.append([_box(root, Vector3(0.04, 2.25, 1.2), Vector3(-1.28, 1.3, dz), glass), _box(root, Vector3(0.05, 2.25, 0.05), Vector3(-1.29, 1.3, dz), black)])
+	root.set_meta("doors", doors)        # (the cab opens them: cab_kits.gd)
+	root.set_meta("route", route)
+	root.set_meta("dest", dest)
 	for sx: float in [-1.0, 1.0]:
 		RallyCar._lbl(root, "strætó", Vector3(sx * 1.285, 0.72, -2.4), 0.36, Color(0.05, 0.05, 0.06), sx * PI / 2)
 	# the roof: the air-conditioning pod, the hatch
