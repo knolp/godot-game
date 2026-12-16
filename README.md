@@ -1120,6 +1120,20 @@ Rc locomotive, two InterCity coaches and a driving trailer, so you can drive it 
 - Overhead wires and masts the whole way, buffer stops at the ends, platforms with canopies,
   benches and a station house at each station.
 
+### Caravan holidays in Denmark
+
+Look for **Caravan** on the map near Kongens Nytorv in Copenhagen or in Ribe.
+Both start attached to cars. Use **V** for the wider towing view. The angle readout
+helps when reversing. Pull forward to straighten the trailer if the bend gets too tight.
+
+- Park with space beside the door. Walk up to it, press **F** to open and **F** to step inside.
+- Walk around with WASD. Face the galley to toggle the reading light, the table to sit,
+  or the bed to sleep until morning. Use **F** for each action and to stand up.
+- Face the door and press **F** to step out. The door closes when you take the wheel.
+- Stand beside the coupling and press **F** to unhitch. Reverse a car or Super Jeep
+  straight up to the coupling, get out and press **F** beside it to hook up again.
+  Unhitch before using fast travel with the car.
+
 ### Walking aboard
 
 On the Reykjavík bus and the SJ and DSB trains, press **F** beside a door while stopped.

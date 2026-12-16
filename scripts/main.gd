@@ -203,6 +203,10 @@ func _ready() -> void:
 	if Racetrack.ready:
 		var rs := Racetrack.C + Racetrack.SPAWN_LOCAL
 		fleet.make_rally(self, rs.x, rs.y, PI / 2)
+	# Existing parking bays with a clear trailer footprint and kerb-side entrance.
+	for spot in [[Vector2(-2300,2569.5),Color("247574")],[Vector2(-6821.375,4280.38),Color("ad473a")]]:
+		var car := fleet.nearest(spot[0].x,spot[0].y)
+		if car: preload("res://scripts/caravan.gd").new().setup(self,car,spot[1])
 	player = Player.new(col)
 	_setup_view()
 	tod = TimeOfDay.new(env, $Sun, env.sky.sky_material, city, fleet)
@@ -4183,6 +4187,7 @@ func _on_exploded(p: Vector3, size: float, tint: Color) -> void:
 
 func _enter_car(car: Vehicle) -> void:
 	driving = car
+	if car.caravan: car.caravan.set_open(false)
 	car.set_meta("touched", true)
 	drive_look = 0.0
 	lap_t = -1.0
@@ -4251,8 +4256,8 @@ func _drive(dt: float) -> void:
 	if chase:
 		var H := car.yaw + drive_look
 		var el := clampf(0.3 - player.pitch, -0.08, 1.4)
-		var D := 22.0 if car.truck else (16.0 if car.bus else (9.0 if car.jeep else 7.5))
-		var ty := car.y + (3.2 if car.truck else (2.6 if car.bus else (1.6 if car.jeep else Vehicle.HEIGHT * 0.6)))
+		var D := 16.5 if car.caravan else 22.0 if car.truck else (16.0 if car.bus else (9.0 if car.jeep else 7.5))
+		var ty := car.y + (2.3 if car.caravan else 3.2 if car.truck else (2.6 if car.bus else (1.6 if car.jeep else Vehicle.HEIGHT * 0.6)))
 		var p := Vector3(car.x - sin(H) * cos(el) * D, ty + sin(el) * D, car.z - cos(H) * cos(el) * D)
 		p.y = maxf(p.y, City.ground_y(p.x, p.z) + 0.6)
 		cam.position = p
@@ -5283,6 +5288,9 @@ func _update_hint() -> void:
 			t += "  ·  F: " + ("EJECT" if aircraft is Jet else ("escape capsule" if aircraft == rocket and (rocket.zone == 1 or rocket.global_position.y > 15000.0) else "jump (you've a parachute)"))
 	elif driving:
 		t = interior.hint()
+		if driving.caravan:
+			var bend := roundi(rad_to_deg(angle_difference(driving.yaw,driving.caravan.angle)))
+			t = "Caravan  %d°  ·  " % bend + ("Pull forward to straighten" if absi(bend)>55 else t)
 	elif heli.near(Vector3(player.x, player.y, player.z)):
 		t = "Press F to board the helicopter."
 	elif lhg and lhg.near(Vector3(player.x, player.y, player.z)):
@@ -5448,6 +5456,8 @@ func _feed_menu() -> void:
 			if tr.get("world", "") == "moon": continue
 			if inv.marks.has(("fox_" + tr.id) if tr.kind == "fox" else ("radio_" + tr.kind)):
 				mk.append([Vector2(tr.find.x, tr.find.z), Color("ff8a2a"), "", false])
+	for van in col.vans:
+		mk.append([Vector2(van.position.x,van.position.z),Color("42caba"),"Caravan",true])
 	var tp: Vector2 = train.points()[0]
 	mk.append([tp, Color("e8742a"), "Train", true])
 	if dk_train: mk.append([dk_train.points()[0], Color("e8742a"), "IC3", true])
@@ -5460,6 +5470,9 @@ func _feed_menu() -> void:
 	menu.update_map(Vector3(player.x, player.z, player.yaw), mk, not walk.aboard and driving == null and not flying and not on_ferry, driving != null)
 
 func _fast_travel(to: Vector2) -> void:
+	if driving and driving.caravan:
+		hud.show_toast("Unhitch the caravan before fast travel")
+		return
 	if walk.aboard: return
 	if walk.vehicle: walk.abandon()
 	planet.go_home()
@@ -5518,6 +5531,9 @@ func _aus_settle() -> void:
 ## Fast travel to the other side of the world: you, on foot, beside the town, with the alien
 ## craft parked next to you so you can get about once you're there.
 func _travel_far(name: String) -> void:
+	if driving and driving.caravan:
+		hud.show_toast("Unhitch the caravan before fast travel")
+		return
 	if walk.aboard: return
 	if walk.vehicle: walk.abandon()
 	var ct: Continent = planet.islands.continent

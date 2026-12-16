@@ -14,6 +14,7 @@ var boxes := PackedFloat32Array()   # x0,z0,x1,z1,y0,y1 per box
 var circles := PackedFloat32Array() # x,z,r,y0,y1 per circle
 var box_grid: Array = []
 var circ_grid: Array = []
+var vans := []
 var car_grid: Array = []            # Vehicle objects per cell; checked as oriented rectangles
 ## Inside a building (interiors.gd): the rooms are built high over the map, out of sight, and while
 ## you're in one, any question asked up there is answered by that room alone: its boxes, and for
@@ -138,6 +139,8 @@ func hits(x: float, z: float, y: float, rad := 0.45, skip_car = null) -> bool:
 				var rr := circles[o + 2] + rad
 				if y < circles[o + 4] and y + 1.8 > circles[o + 3] and dx * dx + dz * dz < rr * rr:
 					return true
+	for van in vans:
+		if van.blocks(x,z,y,rad,skip_car): return true
 	for car in cars_near(x, z):
 		if car == skip_car: continue
 		if y < car.y + 1.4 and y + 1.8 > car.y and car.contains(x, z, rad):

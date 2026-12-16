@@ -500,6 +500,7 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	elif running and gear == "R":
 		push = (-ACC * 0.7 * accel if car.v > -9 else 0.0)
 		if brake < 0.05 and car.v > -1.2: push -= 1.0
+	if car.caravan: push *= 0.68
 	var resist := 0.25 + av * 0.012                    # rolling resistance
 	if running and gear == "D" and accel < 0.05: resist += 0.4 + av * 0.03   # engine braking
 	resist += 24.0 * brake
@@ -568,7 +569,10 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	var nx := car.x + (sn * car.v + cs * car.vs) * dt
 	var nz := car.z + (cs * car.v - sn * car.vs) * dt
 	var bumped := 0.0
-	if not _blocked(car, nx, nz, nyaw) or _blocked(car, car.x, car.z, car.yaw):
+	var clear := not _blocked(car, nx, nz, nyaw) or _blocked(car, car.x, car.z, car.yaw)
+	if clear and car.caravan and (nx!=car.x or nz!=car.z or nyaw!=car.yaw):
+		clear = car.caravan.follow(car,nx,nz,nyaw)
+	if clear:
 		car.x = nx; car.z = nz; car.yaw = nyaw
 	else:
 		bumped = absf(car.v) + absf(car.vs)

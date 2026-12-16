@@ -1,6 +1,7 @@
 extends RefCounted
 ## Foot position and view yaw live in the current vehicle's frame. Driving
 ## borrows the existing cockpit, leaving the passenger state intact.
+const Caravan := preload("res://scripts/caravan.gd")
 const Coach := preload("res://scripts/rail_saloon.gd")
 const BUS_DOORS := [5.0,0.3]
 var game: Node
@@ -92,6 +93,9 @@ func _outside() -> Array:
 
 func exterior_hint() -> String:
 	if vehicle: return "Doors opening…" if open<0.92 else "Walk in through the open door  ·  F to step aboard"
+	for van in game.col.vans:
+		var prompt: String = van.outside(_me())
+		if prompt!="": return prompt
 	var hit := _outside()
 	if hit.size()==1: return "Board at the front or middle doors on the kerb side"
 	if not hit.is_empty():
@@ -102,6 +106,8 @@ func outside_use() -> bool:
 	if vehicle:
 		if open>=0.92: _board()
 		return true
+	for van in game.col.vans:
+		if van.use_outside(_me(),self): return true
 	var hit := _outside()
 	if hit.is_empty(): return false
 	if hit.size()==1 or absf(hit[0].v)>0.1: return true
@@ -208,6 +214,7 @@ func move(delta: Vector2) -> void:
 func _valid(p: Vector2) -> bool:
 	var x := p.x
 	var z := p.y
+	if vehicle is Caravan: return vehicle.valid(p)
 	if vehicle is Boat:
 		match vehicle.kind:
 			"speedboat": return absf(x)<0.83 and z> -1.84 and z< -0.61
@@ -238,6 +245,7 @@ func _valid(p: Vector2) -> bool:
 	return absf(x)<0.14
 
 func _height() -> float:
+	if vehicle is Caravan: return 0.62
 	if coach:
 		return Coach.FLOOR+0.26*smoothstep(coach.half-3.48,coach.half-2.7,feet.y*coach.cab_side)
 	if vehicle is Vehicle: return 0.45+0.22*smoothstep(2.42,2.86,-feet.y)
@@ -360,6 +368,7 @@ func stand() -> void:
 # where a seat, an exterior door and a gangway may all be within reach.
 func action() -> String:
 	if seated: return "stand"
+	if vehicle is Caravan: return vehicle.action(feet,yaw)
 	var x := feet.x
 	var z := feet.y
 	var facing := Vector2(-sin(yaw),-cos(yaw))
@@ -411,6 +420,9 @@ func use() -> void:
 		stand()
 		return
 	var act := action()
+	if vehicle is Caravan and not seated:
+		vehicle.use_inside(act,self)
+		return
 	match act:
 		"stand":
 			seated = false
@@ -453,6 +465,9 @@ func use() -> void:
 
 func hint() -> String:
 	var act := action()
+	if vehicle is Caravan:
+		return {"stand":"F: stand up","lamp":"F: switch reading light","sleep":"F: sleep until morning",
+			"exit van":"F: step outside","sit at table":"F: sit at table"}.get(act,"Look towards the bed, galley, table or door")
 	var msg: String = {"stand":"F: stand up","pilot":"F: take the helm" if vehicle is Boat else "F: take the driver's seat",
 		"open":"F: open door","exit":"Walk out or press F" if open>=0.92 else "Opening…",
 		"sit":"F: sit down","passenger":"F: sit down","bench":"F: sit down","gangway":"F: through to the next carriage",

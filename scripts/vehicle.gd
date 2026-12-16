@@ -45,6 +45,7 @@ var drowned := false     # the water came in over the air intake this step
 var half_len := HALF_LEN
 var wheelbase := 2.8
 var cab_lift := Vector3.ZERO   # where the cabin sits, from the car's middle (up and forward in a truck)
+var caravan: Node3D
 var trailers: Array = []       # Node3D per trailer
 var t_pos: Array = []          # each trailer's axle centre (Vector3)
 var t_yaw: Array = []
