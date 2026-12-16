@@ -169,67 +169,98 @@ func reset() -> void:
 	p.y = City.ground_y(p.x, p.z)
 	global_position = p
 
+const VxMesh = preload("res://scripts/vx_mesh.gd")
+var vx_input := Vector2.ZERO
+
+func _foil(mesh: VxMesh, side: float, stations: Array, paint: int) -> void:
+	var rings := []
+	for st in stations:
+		var front := Vector3(side*st[0],2.08,st[1])
+		var rear := Vector3(front.x,2.08,st[2])
+		var rise := Vector3.UP*float(st[3])
+		rings.append([front,front.lerp(rear,0.27)+rise,front.lerp(rear,0.82)+rise*0.42,
+			rear,front.lerp(rear,0.36)-rise*0.62])
+	mesh.loft(rings,paint,[0xb7c9d0,paint,0x354858,0x445563,0x536b7d])
+
 func _build() -> void:
 	model = Node3D.new()
 	add_child(model)
-	var skin := _mat(0x7d848c, 0.55, 0.1)
-	var dark := _mat(0x3c4146, 0.6)
-	var black := _mat(0x15171a, 0.5)
-	var steel := _mat(0x9a9ea4, 0.3, 0.8)
-	var y0 := 2.0       # fuselage centre line above the wheels
-	_hull(model, [[8.6, y0 - 0.05, 0.02, 0.02], [7.6, y0, 0.38, 0.38], [5.8, y0 + 0.05, 0.78, 0.72], [3.6, y0 + 0.1, 1.05, 0.95],
-		[1.6, y0 + 0.05, 1.7, 1.0], [-1.0, y0, 1.95, 1.05], [-4.0, y0 + 0.05, 1.75, 0.95], [-6.4, y0 + 0.1, 1.05, 0.75], [-7.7, y0 + 0.1, 0.75, 0.6]], skin)
-	# the canopy bubble
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.2, 0.25, 0.22, 0.55)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.05
-	glass.metallic = 0.5
-	var can := _hull(model, [[5.4, y0 + 0.75, 0.05, 0.05], [4.8, y0 + 0.85, 0.42, 0.32], [3.8, y0 + 1.0, 0.55, 0.42], [2.6, y0 + 1.0, 0.52, 0.4], [1.6, y0 + 0.85, 0.35, 0.25], [1.0, y0 + 0.75, 0.05, 0.05]], glass)
-	hide_inside.append(can)
-	canopy_mi = can
-	# intakes either side of the cockpit
-	for sx in [-1.0, 1.0]:
-		_box(model, Vector3(0.7, 1.0, 3.0), Vector3(sx * 1.3, y0 - 0.05, 1.4), skin)
-		_box(model, Vector3(0.6, 0.9, 0.05), Vector3(sx * 1.3, y0 - 0.05, 2.92), black)
-	# the lift fan doors behind the canopy: they open for hover
-	fan_doors = Node3D.new()
-	fan_doors.position = Vector3(0, y0 + 0.98, 0.9)
-	model.add_child(fan_doors)
-	_box(fan_doors, Vector3(1.2, 0.06, 1.8), Vector3(0, 0, -0.9), skin)
-	_box(model, Vector3(1.1, 0.05, 1.6), Vector3(0, y0 + 0.92, 0.0), black)
-	# wings, tailplanes and canted fins
-	var wing := [Vector2(1.6, 1.4), Vector2(5.6, -2.4), Vector2(5.6, -3.6), Vector2(1.6, -4.6)]
-	for sx in [-1.0, 1.0]:
-		var poly := []
-		for p in wing: poly.append(Vector2(p.x * sx, p.y))
-		_plate(model, poly, 0.16, skin, Transform3D(Basis.IDENTITY, Vector3(0, y0 + 0.05, 0)))
-		var tp := [Vector2(1.0 * sx, -5.6), Vector2(3.2 * sx, -6.9), Vector2(3.2 * sx, -7.5), Vector2(1.0 * sx, -7.7)]
-		_plate(model, tp, 0.1, skin, Transform3D(Basis.IDENTITY, Vector3(0, y0 + 0.1, 0)))
-		var fin := [Vector2(0, -4.8), Vector2(2.3, -6.6), Vector2(2.3, -7.3), Vector2(0, -7.4)]
-		# a fin is a plate stood on its edge: its plane's x becomes height, tilted outwards
-		var fb := Basis(Vector3(0, 0, 1), -sx * (PI / 2 - 0.42))
-		_plate(model, fin, 0.1, skin, Transform3D(fb, Vector3(sx * 1.0, y0 + 0.6, 0)))
-		# nav lights on the wing tips (red on the left, green on the right)
-		var nl := _box(model, Vector3(0.12, 0.08, 0.2), Vector3(sx * 5.6, y0 + 0.08, -3.0), _mat(0xff2020 if sx > 0 else 0x20ff40))
+	# Glada: a broad graphite spine, ice-grey shoulders and orange identification bands.
+	var shell := VxMesh.new()
+	var y0 := 2.0
+	var black := _mat(0x151b26)
+	var steel := _mat(0x8597a1,0.38,0.55)
+	var trim := [0x344452,0x8297a4,0xb4c6cf,0x526576,0x374957,0x273342,0x374957,0x526576,0xb4c6cf,0x8297a4]
+	shell.body([[Vector3(0,1.94,8.6),0.018,0.02],[Vector3(0,2.01,7.15),0.47,0.39]],0x303e4d)
+	shell.body([[Vector3(0,2.01,7.15),0.47,0.39],[Vector3(0,2.04,5.5),0.78,0.61],
+		[Vector3(0,2.03,3.55),1.06,0.79],[Vector3(0,2,1.25),1.72,0.98],
+		[Vector3(0,2,-1.3),1.93,0.98],[Vector3(0,2.04,-4.2),1.64,0.88],
+		[Vector3(0,2.1,-6.8),0.93,0.69],[Vector3(0,2.1,-7.7),0.68,0.61]],0x647988,trim)
+	hide_inside.append(shell.finish(model))
+	var glass := _mat(0x204354,0.18,0.38)
+	canopy_mi = _hull(model,[[5.62,2.58,0.08,0.1],[4.72,2.77,0.52,0.49],
+		[3.57,2.87,0.68,0.68],[2.5,2.9,0.64,0.59],[1.32,2.89,0.42,0.24],
+		[1.1,2.86,0.22,0.07]],glass)
+	hide_inside.append(canopy_mi)
+	var air := VxMesh.new()
+	for side in [-1,1]:
+		var s := float(side)
+		# Swept, tapered sections with a separate dark trailing bevel.
+		_foil(air,s,[[0.86,3.82,-4.55,0.34],[2.22,0.95,-4.26,0.22],
+			[4.95,-1.93,-3.77,0.09]],0x879daa)
+		_foil(air,s,[[4.95,-1.93,-3.77,0.09],[5.19,-2.16,-3.72,0.08]],0xff702b)
+		_foil(air,s,[[5.19,-2.16,-3.72,0.08],[5.62,-2.49,-3.61,0.055]],0x243546)
+		_foil(air,s,[[0.6,-4.94,-7.72,0.14],[3.22,-6.98,-7.51,0.042]],0x627a8a)
+		# Paired outward-canted fins grow from the engine shoulders.
+		for section in [[0,1.66,0x263a4a],[1.66,1.84,0xff702b],[1.84,2.07,0xa9bbc0]]:
+			var rings := []
+			for h in [section[0],section[1]]:
+				var p := Vector3(s*(1.02+0.46*h),2.27+h,-4.04-1.24*h)
+				var end := Vector3(p.x,p.y,-7.29-0.09*h)
+				var dx := Vector3(s*(0.12-0.042*h),0,0)
+				rings.append([p,p.lerp(end,0.31)+dx,end+dx*0.24,end-dx*0.24,p.lerp(end,0.31)-dx])
+			air.loft(rings,section[2])
+		var lip := Vector3(s*1.29,1.98,3.13)
+		air.body([[lip,0.42,0.5],[Vector3(s*1.48,2.04,1.8),0.54,0.59],
+			[Vector3(s*1.59,2,-1.0),0.49,0.52],[Vector3(s*1.22,2.1,-5.7),0.36,0.28],
+			[Vector3(s*1.07,2.16,-7.22),0.13,0.13]],0x5d7486,trim)
+		air.body([[lip+Vector3.BACK*0.015,0.34,0.405],[lip,0.35,0.41]],0x0b1621)
+		air.rail(lip+Vector3(-0.26,0.42,0.02),lip+Vector3(0.26,0.42,0.02),0.03,0.046,0xff7229)
+		var nl := _box(model,Vector3(0.12,0.08,0.2),Vector3(s*5.6,2.1,-3.0),_mat(0xff2020 if s>0 else 0x20ff40))
 		(nl.material_override as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		nav.append(nl)
-	# markings
-	for sx in [-1.0, 1.0]:
-		var l := Label3D.new()
-		l.text = "VX-1"
-		l.font_size = 64
-		l.pixel_size = 0.01
-		l.modulate = Color(0.25, 0.28, 0.3)
-		l.position = Vector3(sx * 1.07, y0 + 0.2, -2.0)
-		l.rotation.y = sx * PI / 2
-		model.add_child(l)
+	# Recessed lift fan and contrasting turbine vanes.
+	for k in 12:
+		var d := Vector3(cos(k*TAU/12),0,sin(k*TAU/12))
+		air.rail(d*0.12+Vector3.UP*3.012,d.rotated(Vector3.UP,0.32)*0.63+Vector3.UP*3.012,0.086,0.012,0x688394)
+	air.finish(model)
+	_cyl(model,0.68,0.68,0.02,Vector3(0,2.995,0),black)
+	_cyl(model,0.14,0.17,0.04,Vector3(0,3.026,0),steel)
+	fan_doors = Node3D.new()
+	fan_doors.position = Vector3(0,3.09,-0.84)
+	model.add_child(fan_doors)
+	var hatch := VxMesh.new()
+	hatch.body([[Vector3(0,0,0),0.6,0.03],[Vector3(0,0,-0.27),0.78,0.035],
+		[Vector3(0,0,-1.43),0.78,0.035],[Vector3(0,0,-1.68),0.56,0.03]],0x617888)
+	hatch.rail(Vector3(0,0.037,-0.16),Vector3(0,0.037,-1.53),0.13,0.006,0xff762c)
+	hatch.finish(fan_doors).rotation.y = PI
 	# the swivelling rear nozzle, with an afterburner flame inside it
 	nozzle_n = Node3D.new()
 	nozzle_n.position = Vector3(0, y0 + 0.1, -7.7)
 	model.add_child(nozzle_n)
 	_cyl(nozzle_n, 0.62, 0.52, 1.2, Vector3(0, 0, -0.6), steel, Vector3(PI / 2, 0, 0))
 	_cyl(nozzle_n, 0.5, 0.5, 0.02, Vector3(0, 0, -1.2), black, Vector3(PI / 2, 0, 0))
+	var petals := VxMesh.new()
+	for i in 16:
+		var d := Vector3(cos(i*TAU/16),sin(i*TAU/16),0)
+		var t := Vector3(-d.y,d.x,0)
+		var rings := []
+		for p in [[-0.12,0.63,0.116],[-0.74,0.62,0.111],[-1.28,0.54,0.095]]:
+			var mid := d*float(p[1])+Vector3.BACK*float(p[0])
+			var w := t*float(p[2])
+			rings.append([mid-w,mid+w,mid+w-d*0.045,mid-w-d*0.045])
+		petals.loft(rings,0x475161 if i%2 else 0x647180)
+	petals.finish(nozzle_n)
 	flame_mat = StandardMaterial3D.new()
 	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -374,6 +405,7 @@ func fly(dt: float) -> void:
 		dn = 1.0 if Input.is_action_pressed("run") else 0.0
 		brakes = Input.is_physical_key_pressed(KEY_B)
 		if up > 0.0 and not engine: start_stop()      # opening the throttle starts it, too
+	vx_input = Vector2(ain,ein)
 	spool = move_toward(spool, 1.0 if engine else 0.0, dt * (0.25 if engine else 0.35))
 	nozzle = move_toward(nozzle, nozzle_target, dt * 0.16)
 	gear_pos = move_toward(gear_pos, 1.0 if gear else 0.0, dt * 0.6)
