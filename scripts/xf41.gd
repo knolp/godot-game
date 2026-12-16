@@ -425,8 +425,10 @@ func assisted(ein: float, ain: float) -> Vector2:
 	if not assist or on_ground or vel.length() < 40.0: return Vector2(ein, ain)
 	if absf(ain) < 0.05: ain = clampf(-_bank() * 1.4 - omega.z * 0.2, -0.7, 0.7)
 	if absf(ein) < 0.05 and absf(_bank()) < 0.9:
-		var k := 0.1 * clampf(140.0 / vel.length(), 0.12, 1.0)        # (gentler the faster it goes)
-		ein = clampf(vel.y * k + omega.x * 0.3, -0.6, 0.6)
+		# Level the flight path. A positive local X rate already pitches
+		# down, so oppose it before the climb turns into a dive.
+		var climb := vel.y / vel.length()
+		ein = clampf(1.65 * climb - 0.5 * omega.x, -0.6, 0.6)
 	if vel.length() < 75.0 and _nose() > 0.25: ein = maxf(ein, 0.4)
 	if gear and altitude() < 25.0 and vel.y < -5.5: ein = minf(ein, -0.35)
 	return Vector2(ein, ain)
@@ -500,7 +502,7 @@ func fire_rocket() -> void:
 func _weapons(dt: float) -> void:
 	_gun_t -= dt
 	rkt_cd = maxf(0.0, rkt_cd - dt)
-	var firing := trigger or (occupied and Input.is_physical_key_pressed(KEY_K))
+	var firing := trigger or (occupied and Input.is_physical_key_pressed(KEY_R))
 	if firing and power and not on_ground:
 		if weapon == 0 and gun_rounds > 0 and _gun_t <= 0.0:
 			_gun_t = 0.05
@@ -688,13 +690,13 @@ func camera_transform(chase: bool, look: float, pitch_in: float) -> Transform3D:
 	return Transform3D(cockpit.global_basis * Basis.from_euler(Vector3(pitch, look, 0), EULER_ORDER_YXZ), eye)
 
 func key(code: int, pressed: bool) -> bool:
-	if code == KEY_K: return true
+	if code == KEY_R: return true
 	if not pressed: return code in [KEY_Q, KEY_E, KEY_B]
 	match code:
 		KEY_I: cockpit.press("START", 1)
 		KEY_G: cockpit.press("GEAR", 1)
 		KEY_L: cockpit.press("EXTLT", 1)
-		KEY_R: fire_rocket()
+		KEY_K: fire_rocket()
 		KEY_X: cockpit.press("WPN", 1)
 		KEY_T: cockpit.press("TGT", 1)
 		KEY_Y: cockpit.press("ACK", 1)
@@ -728,4 +730,4 @@ func hint() -> String:
 	if on_ground:
 		return "%d km/h  ·  Space throttle (full: afterburner)  ·  hold S past 165 km/h to rotate  ·  Q/E nosewheel  ·  B brakes" % int(speed_kmh())
 	var w := "GUN %d" % gun_rounds if weapon == 0 else "RKT %d" % rockets
-	return "%d km/h  ·  %.1f G  ·  %s (LMB/K, X swaps, R rocket, T target)  ·  ASSIST %s (J)  ·  G gear" % [int(speed_kmh()), gload, w, "on" if assist else "off"]
+	return "%d km/h  ·  %.1f G  ·  %s (R fires, X swaps, K rocket, T target)  ·  ASSIST %s (J)  ·  G gear" % [int(speed_kmh()), gload, w, "on" if assist else "off"]

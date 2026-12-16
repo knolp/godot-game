@@ -207,10 +207,9 @@ func setup(j: Jet) -> void:
 	ctl(thr_x, Vector3(0.043, 0.06, 0.055), "Throttle: click forward, right-click back (Space / Shift; full = afterburner)", "THROTTLE", tg, Vector3(0, 0.08, -0.02))
 	stick_n = node(self, Vector3(0.36, 2.58, -0.2))
 	box(stick_n, Vector3(0.02, 0.08, 0.02), Vector3(0, 0.04, 0), mat(0x3a3f45, 0.4, 0.6))
-	var sg := box(stick_n, Vector3(0.042, 0.11, 0.05), Vector3(0, 0.13, 0), mat(0x141516, 0.85))
+	box(stick_n, Vector3(0.042, 0.11, 0.05), Vector3(0, 0.13, 0), mat(0x141516, 0.85))
 	box(stick_n, Vector3(0.014, 0.025, 0.014), Vector3(0, 0.17, -0.03), mat(0xb01818, 0.5))
 	box(stick_n, Vector3(0.02, 0.01, 0.02), Vector3(0, 0.193, -0.005), mat(0x2a2c30, 0.6))
-	ctl(stick_n, Vector3(0.039, 0.07, 0.035), "Side-stick (W/S A/D)  ·  click: fire the selected weapon once", "FIRE", sg, Vector3(0, 0.12, 0))
 	for grip in [stick_n,thr_x]:
 		mb.xf = grip.transform
 		mb.cyl(0.048,0.076,Vector3(0,-0.034,0),rubber,Vector3.ZERO,10,0.023)
@@ -342,9 +341,6 @@ func press(act: String, dir: int) -> void:
 		"MSN": xf.start_mission()
 		"RESET": xf.score = 0; xf.hits = 0
 		"ACK": xf.ack()
-		"FIRE":
-			if xf.weapon == 1: xf.fire_rocket()
-			else: xf.trigger = true; get_tree().create_timer(0.25).timeout.connect(func(): xf.trigger = false)
 		"NOZZLE": pass
 	jet.synth.play("click")
 

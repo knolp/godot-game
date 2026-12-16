@@ -440,8 +440,8 @@ and afterburner flames.
   holds your height. It also won't let the nose hang up at low speed, and it eases a hard landing.
   The undercarriage takes a firm arrival.
 - **The training kit**, all make-believe:
-  - a cannon firing tracers (left mouse when no switch is under it, or hold K; 480 rounds)
-  - eight rockets (R, or select them with X) that home on the target you designate with T
+  - a cannon firing tracers (hold R with cannon selected; 480 rounds)
+  - eight rockets (K, or select with X and fire with R) that home on the target you designate with T
   - ten **holographic targets** hanging over the bay; shoot them for points and they come back
   - the **Raven Run**: a timed course of gates out over the nearest towns and home (RUN on the
     mission display)
@@ -468,7 +468,8 @@ on the left and the side-stick on the right.
   (radio station), WPT (waypoint), CAM (outside camera), HUD (brightness), NIGHT and RADIO on the
   right; FLT/NAV/WPN, ZM-/ZM+ and WPT under the panoramic display; DAY/NT and RADIO under the
   systems display; TGT, WPN, RUN and RST under the mission display; the master caution and
-  warning lamps (click to acknowledge); the gear lever; and the side-stick (click: fire once).
+  warning lamps (click to acknowledge) and the gear lever. Mouse clicks are reserved for cockpit
+  controls. The side-stick follows W/S and A/D.
 
 **The budget:** the exterior is about 4,200 triangles near, plus moving parts; past 320 m it's one
 simplified mesh of about 1,550. The cockpit is one merged mesh with a few hundred small controls,

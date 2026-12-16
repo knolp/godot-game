@@ -3478,8 +3478,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and flying and not chase and aircraft.get("cockpit") != null and not aircraft.cockpit.hover.is_empty() \
 			and (event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT):
 		if event.pressed: aircraft.cockpit.press(aircraft.cockpit.hover.act, 1 if event.button_index == MOUSE_BUTTON_LEFT else -1)
-	elif event is InputEventMouseButton and flying and aircraft is XF41 and event.button_index == MOUSE_BUTTON_LEFT:
-		aircraft.trigger = event.pressed          # the XF-41's cannon (or a rocket), when no switch is under the mouse
 	elif event is InputEventMouseButton and not event.pressed:
 		if driving: interior.release()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
