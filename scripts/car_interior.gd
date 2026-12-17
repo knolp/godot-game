@@ -95,6 +95,9 @@ var rally_shift: Node3D
 var lap_text := "--:--.-"    # set by main while you're at Skåneringen
 var _trip0 := 0.0
 var _last_ag := 1
+var ev_display
+var legacy_cluster: Node3D
+var legacy_stack: Node3D
 
 func _ready() -> void:
 	synth = CarSynth.new()
@@ -117,6 +120,8 @@ func _ready() -> void:
 	_build_mirror()
 	_build_hyper()
 	_build_rally()
+	ev_display = preload("res://scripts/ev_dashboard.gd").new()
+	ev_display.setup(self)
 	for nd in [mirror_node, wheel_pivot] + wiper_pivots:
 		_defaults[nd] = (nd as Node3D).transform
 	for g in windows:
@@ -407,6 +412,7 @@ func _dial(parent: Node3D, pos: Vector3, r: float, labels: Array, redline: float
 
 func _build_cluster() -> void:
 	var cl := _node(cab, Vector3(-0.38, 0.9, -0.612))
+	legacy_cluster = cl
 	_box(cl, Vector3(0.46, 0.17, 0.004), Vector3(0, 0, -0.003), M.panel)
 	_dial(cl, Vector3(-0.115, 0, 0), 0.07, [0, 1, 2, 3, 4, 5, 6, 7, 8], 0.75, "rpm", "x1000 r/min")
 	_dial(cl, Vector3(0.115, 0, 0), 0.07, [0, 40, 80, 120, 160, 200, 240], 2.0, "speed", "km/h")
@@ -436,6 +442,7 @@ func _build_cluster() -> void:
 # ---------- centre stack: hazards, radio, climate ----------
 func _build_stack() -> void:
 	var s := _node(cab, Vector3(0, 0, -0.6))
+	legacy_stack = s
 	_box(s, Vector3(0.28, 0.46, 0.04), Vector3(0, 0.71, -0.01), M.dash)
 	_box(s, Vector3(0.27, 0.004, 0.005), Vector3(0, 0.905, 0.012), M.trim)
 	_box(s, Vector3(0.27, 0.004, 0.005), Vector3(0, 0.735, 0.012), M.trim)
@@ -929,7 +936,9 @@ func _default_state(c: Vehicle) -> Dictionary:
 
 func attach(c: Vehicle) -> void:
 	car = c
-	if c.cab.is_empty(): c.cab = _default_state(c)
+	if c.cab.is_empty():
+		c.cab = _default_state(c)
+		if c.electric: c.cab.fuel = .83
 	st = c.cab
 	visible = true
 	synth.active = true
@@ -940,6 +949,9 @@ func attach(c: Vehicle) -> void:
 	rally_wheel.visible = c.rally
 	hyper_wheel.visible = c.hyper
 	_layout(c)
+	legacy_cluster.visible = not c.electric
+	legacy_stack.visible = not c.electric
+	ev_display.show_for(c)
 	if c.rally:
 		for key in ["dash", "pad", "door"]:
 			(M[key] as StandardMaterial3D).albedo_color = City.hexc(0x2a2c30) if key != "door" else RallyCar.WHITE.darkened(0.1)
@@ -963,6 +975,7 @@ func _layout(c: Vehicle) -> void:
 
 func detach() -> void:
 	if car: car.hidden = false
+	ev_display.stop()
 	car = null
 	visible = false
 	synth.active = false
@@ -981,6 +994,9 @@ func set_pedals(accel: float, brake: float) -> void:
 
 # ---------- controls ----------
 func press(act: String, dir: int) -> void:
+	if act.begins_with("EV_") and car.electric:
+		ev_display.activate(int(act.trim_prefix("EV_")),dir,car)
+		return
 	if kits.press(act, dir): return
 	var s := st
 	var acc_on: bool = s.ign >= 1
@@ -994,13 +1010,17 @@ func press(act: String, dir: int) -> void:
 				synth.play("click")
 			elif _brake > 0.3:
 				if s.gear != 0 and s.gear != 2: toast.emit("Shift to P or N to start"); return
-				if s.fuel <= 0: toast.emit("Out of fuel"); return
+				if s.fuel <= 0: toast.emit("Battery empty" if car.electric else "Out of fuel"); return
+				if car.electric:
+					s.ign = 2
+					toast.emit("Ready to drive · release parking brake (P), shift to D (E)")
+					return
 				s.ign = 1
 				s.crank = 0.9
 			else:
 				s.ign = 1 if s.ign == 0 else 0
 				synth.play("click")
-				if s.ign == 1: toast.emit("Accessory power on. Hold the brake (S) and press START to run the engine")
+				if s.ign == 1: toast.emit("Accessory power on. Hold S and press I to drive" if car.electric else "Accessory power on. Hold the brake (S) and press START to run the engine")
 		"GEAR":
 			_shift(1 if dir > 0 else -1)
 		"PARKBRAKE":
@@ -1111,9 +1131,11 @@ func _shift(d: int) -> void:
 	synth.play("click")
 
 func at_pump() -> bool:
+	if car.electric: return false
 	return City.north != null and City.north.pump_near(car.x, car.z) and absf(car.v) < 0.5
 
 func _refuel() -> void:
+	if car.electric: toast.emit("Charging infrastructure is not installed yet"); return
 	if not at_pump(): toast.emit("No fuel pump here. Huoltoasema is on Road 51 north of the bridge, Fjordbu Bensin in Norway"); return
 	if running(): toast.emit("Switch the engine off before refuelling"); return
 	if st.fuel > 0.97: toast.emit("The tank is already full"); return
@@ -1232,7 +1254,13 @@ func update(dt: float, cam: Camera3D) -> void:
 			s.ign = 2
 			toast.emit("Engine running. Release the parking brake (P), shift to D (E)")
 	var run := running()
-	if run:
+	if run and car.electric:
+		# Approximate 75 kWh pack; traction and rolling energy plus bounded braking recovery.
+		var power := 0.8 + av * (0.27 + 4.5 * _accel)
+		var recovery := minf(55.0, av * (2.5 * _brake + (0.8 if _accel < .05 else 0.0)))
+		s.fuel = clampf(s.fuel-(power-recovery)*dt/(75.0*3600.0),0,1)
+		if s.fuel <= 0: s.ign = 1; toast.emit("Battery empty")
+	elif run:
 		s.fuel = maxf(0.0, s.fuel - (0.000004 + 0.00006 * _accel * (0.3 + av / 34.0)) * dt * 60.0)
 		if s.fuel <= 0: s.ign = 1; toast.emit("Out of fuel")
 		s.eng_temp = minf(90.0, s.eng_temp + dt * (0.6 + _accel))
@@ -1415,6 +1443,7 @@ func update(dt: float, cam: Camera3D) -> void:
 		_ext("blink_f_" + k, b, 0xffa020)
 		_ext("blink_r_" + k, b, 0xffa020)
 	_ext("brake_C", braking, 0xff2a1a)
+	if car.electric: ev_display.update_dash(car,dt,cockpit)
 	# picking and the mirror camera (cockpit only)
 	if cockpit:
 		var c := pick(cam.global_position, -cam.global_basis.z)
@@ -1424,9 +1453,9 @@ func update(dt: float, cam: Camera3D) -> void:
 		# the mirror's view: drawing the world again costs a whole second frame (shadows and all),
 		# so it's redrawn every third frame (20 a second at 60), which the eye doesn't notice
 		_mirror_n += 1
-		if mirror_on and visible and _mirror_n % 3 == 0: mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		if mirror_on and visible and _mirror_n % 3 == 0 and not (car.electric and ev_display.page == 1): mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	# sound
-	synth.running = run
+	synth.running = run and not car.electric
 	synth.cranking = s.crank > 0
 	synth.rpm = s.rpm
 	synth.load = _accel if run else 0.0
@@ -1477,7 +1506,7 @@ func hint() -> String:
 	var s := st
 	if s.get("refuel", false): return "Refuelling: %d%%" % int(s.fuel * 100)
 	if at_pump() and not running() and s.fuel < 0.97: return "Fuel pump: press G to fill up."
-	if s.ign == 0: return "Hold S (brake) and press I to start. Click any control, or use the keys in the README. V: outside view, F: get out."
+	if s.ign == 0: return "Hold S (brake) and press I for READY. Click screen tabs to navigate; V: outside view, F: get out." if car.electric else "Hold S (brake) and press I to start. Click any control, or use the keys in the README. V: outside view, F: get out."
 	if s.ign == 1 and s.crank <= 0: return "Ignition on. Hold S and press I to start the engine."
 	if s.parkbrake and gear() != "P": return "Parking brake is on: press P to release."
 	if gear() == "P": return "Hold S and press E to shift out of Park. E/Q change gear: P R N D."

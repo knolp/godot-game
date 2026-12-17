@@ -183,6 +183,11 @@ func add_roads() -> void:
 		var ctrl := []
 		for q in r.p: ctrl.append(Vector3(q[0], NAN, q[1]))
 		if ctrl.size() < 2: continue
+		# The central bridge in Fyrisstad used to stop at the edge of the
+		# riverfront street. Continue its existing alignment into that street's
+		# centre, so the asphalt and its driving graph both meet at the junction.
+		if area == "Fyrisstad" and n == 0 and r.k == "bridge":
+			ctrl.push_front(Vector3(-487.0, NAN, 1521.42))
 		var hw: float = maxf(1.3, float(r.w) * 0.5)
 		S._road("%s %d" % [area, n], ctrl, hw, "street")
 		n += 1

@@ -14,6 +14,7 @@ var col: CityCollision
 var mm := {}           # part name -> MultiMesh
 var hyper_car: Vehicle = null
 var rally_car: Vehicle = null
+var electric_car: Vehicle = null
 var own_models: Array = []      # the Super Jeeps and the bus: cars with their own models and lamps
 var head_mat: StandardMaterial3D
 var tail_mat: StandardMaterial3D
@@ -70,6 +71,22 @@ func _init(root: Node3D, collision: CityCollision, spots: Array, R: Rng) -> void
 		make_hyper(best, root)
 	for car in cars:
 		place(car)
+
+## Convert a real parking bay to the E4; do not obstruct a road or add a new collision slot.
+func make_electric(car: Vehicle, root: Node3D) -> void:
+	car.electric = true
+	car.top = 48.0
+	car.acc = 12.0
+	car.grip_k = 1.05
+	car.drag_k = 0.00034
+	car.wade = 0.5
+	car.paint = Color("7c9caa")
+	car.model = preload("res://scripts/electric_car.gd").build(car.paint)
+	root.add_child(car.model)
+	electric_car = car
+	own_models.append(car)
+	place(car)
+	print("  Fjell E4 at (%.1f, %.1f)" % [car.x,car.z])
 
 func make_hyper(car: Vehicle, root: Node3D) -> void:
 	car.hyper = true
@@ -286,6 +303,7 @@ func adopt(car: Vehicle) -> void:
 
 ## The bounds of the car's body as drawn (for its lamps), or the sedan's.
 func body_box(car: Vehicle) -> AABB:
+	if car.electric: return AABB(Vector3(-0.98, 0.2, -2.31), Vector3(1.96, 1.28, 4.62))
 	if car.rally: return AABB(Vector3(-0.88, 0.2, -2.04), Vector3(1.76, 1.25, 4.1))
 	if car.jeep: return AABB(Vector3(-1.0, 0.9, -2.45), Vector3(2.0, 1.4, 4.9))
 	if car.bus: return AABB(Vector3(-1.28, 0.3, -6.0), Vector3(2.56, 2.8, 12.0))
@@ -496,13 +514,13 @@ func drive(car: Vehicle, dt: float, accel: float, brake: float, steer_in: float,
 	var push := 0.0
 	if running and gear == "D":
 		push = (22.0 if car.v < -0.3 else car.acc * (1 - car.v / car.top)) * accel
-		if brake < 0.05 and car.v < 1.6: push += 1.2   # torque-converter creep
+		if not car.electric and brake < 0.05 and car.v < 1.6: push += 1.2   # torque-converter creep
 	elif running and gear == "R":
 		push = (-ACC * 0.7 * accel if car.v > -9 else 0.0)
-		if brake < 0.05 and car.v > -1.2: push -= 1.0
+		if not car.electric and brake < 0.05 and car.v > -1.2: push -= 1.0
 	if car.caravan: push *= 0.68
 	var resist := 0.25 + av * 0.012                    # rolling resistance
-	if running and gear == "D" and accel < 0.05: resist += 0.4 + av * 0.03   # engine braking
+	if running and gear == "D" and accel < 0.05: resist += (0.9 + av * 0.045 if car.electric else 0.4 + av * 0.03)   # engine braking
 	resist += 24.0 * brake
 	if gear == "P": resist += 14.0
 	if handbrake: resist += G * 0.6

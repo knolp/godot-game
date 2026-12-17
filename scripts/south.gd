@@ -371,7 +371,8 @@ func _layout_roads() -> void:
 	_road("Kyrkvägen", [Vector3(52, NAN, 962), Vector3(300, NAN, 962)], 2.8, "street")
 	_road("Skolgatan", [Vector3(64, NAN, 1048), Vector3(300, NAN, 1048)], 2.8, "street")
 	# Österby: Storgatan west from the square where the E4 ends
-	_road("Storgatan", [Vector3(328, NAN, 2992), Vector3(205, NAN, 2992)], 3.0, "street")
+	# Carry the square's west road all the way to the E4/Österlen junction.
+	_road("Storgatan", [Vector3(330, NAN, 2985), Vector3(317, NAN, 2992), Vector3(205, NAN, 2992)], 3.0, "street")
 	var vg := visby + Vector2(30, 10)
 	_road("Väg 148", [Vector3(vg.x, NAN, vg.y), Vector3(2150, NAN, 2050), Vector3(2250, NAN, 1950), Vector3(2340, NAN, 1810), Vector3(2410, NAN, 1650), Vector3(2440, NAN, 1560)], 3.0, "main")
 	_road("Flygfältsvägen", [Vector3(2150, NAN, 2050), Vector3(2185, NAN, 2250), Vector3(2195, NAN, 2380)], 2.8, "track")

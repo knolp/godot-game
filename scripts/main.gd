@@ -201,6 +201,18 @@ func _ready() -> void:
 	interiors.setup(col)
 	_place_pickups()
 	fleet = CarFleet.new(self, col, city.parked, city.R)
+	if denmark.network and denmark.network.towns.has("København"):
+		var origin: Vector2 = denmark.network.xy(denmark.network.towns["København"])
+		var best_ev: Vehicle
+		var best_distance := INF
+		for c: Vehicle in fleet.cars:
+			if c.model or c.taxi: continue
+			if Vector2(c.x,c.z).distance_to(Vector2(-2300,2569.5)) < 12.0: continue
+			var distance := Vector2(c.x,c.z).distance_to(origin)
+			if distance < best_distance:
+				best_ev = c
+				best_distance = distance
+		if best_ev: fleet.make_electric(best_ev,self)
 	if Racetrack.ready:
 		var rs := Racetrack.C + Racetrack.SPAWN_LOCAL
 		fleet.make_rally(self, rs.x, rs.y, PI / 2)
@@ -220,6 +232,9 @@ func _ready() -> void:
 	hud.time_pressed.connect(_next_time)
 	interior = CarInterior.new()
 	add_child(interior)
+	var continental := preload("res://scripts/scandinavian_roads.gd").new()
+	continental.setup(south,denmark)
+	interior.ev_display.navigation.register_network("Scandinavia",continental)
 	interior.toast.connect(hud.show_toast)
 	interior.exit_requested.connect(_exit_car)
 	heli = Helicopter.new()
@@ -372,6 +387,8 @@ func _ready() -> void:
 	var map_gpu := map_img.duplicate() as Image
 	map_gpu.convert(Image.FORMAT_RGB565)
 	hud.map.tex = ImageTexture.create_from_image(map_gpu)
+	interior.ev_display.panel.map.base_map = hud.map.tex
+	interior.ev_display.panel.map.base_origin = Vector2(City.WORLD_X0,City.WORLD_Z0)
 	grass = GrassField.new()
 	add_child(grass)
 	grass.setup(map_img, col)
@@ -504,7 +521,14 @@ func _ready() -> void:
 func _dev_args() -> void:
 	var args := OS.get_cmdline_user_args()
 	var i := args.find("--shot")
-	if i < 0: return
+	if i < 0:
+		if args.has("--ev") and fleet.electric_car:
+			_start()
+			_enter_car(fleet.electric_car)
+			driving.cab.ign = 2
+			interior.ev_display.selection = "Skagen"
+			interior.ev_display.navigation.set_destination("Skagen")
+		return
 	var path: String = args[i + 1]
 	var ti := args.find("--time")
 	if ti >= 0:
@@ -983,6 +1007,14 @@ func _dev_args() -> void:
 		_enter_car(fleet.hyper_car)
 		driving.cab.ign = 2; driving.cab.gear = 3; driving.cab.parkbrake = false; driving.cab.lights = 2
 		driving.cab.rpm = 7600.0
+	if args.has("--ev") and fleet.electric_car:
+		_enter_car(fleet.electric_car)
+		driving.cab.ign = 2
+		driving.cab.lights = 2
+		interior.ev_display.selection = "Skagen"
+		interior.ev_display.navigation.set_destination("Skagen")
+		if args.has("--ev-camera"): interior.ev_display.page = 1
+		if args.has("--ev-info"): interior.ev_display.page = 2
 	if args.has("--drive"):
 		var car := fleet.cars[0] as Vehicle
 		for c in fleet.cars:
@@ -4254,7 +4286,7 @@ func _drive(dt: float) -> void:
 	if car.drowned and interior.running():
 		interior.st.ign = 1
 		interior.synth.play("clunk")
-		hud.show_toast("Water over the air intake: the engine's drowned. Too deep for this one (a Super Jeep breathes through its snorkel).")
+		hud.show_toast("High-voltage protection shut down the drive: water too deep." if car.electric else "Water over the air intake: the engine's drowned. Too deep for this one (a Super Jeep breathes through its snorkel).")
 	player.x = car.x; player.z = car.z; player.y = car.y
 	if chase:
 		var H := car.yaw + drive_look

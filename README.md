@@ -2061,3 +2061,35 @@ and reports every call and any time the hull touches land. `--cam` fixes the cam
   Godot physics later; `CityBuilder` already knows every box it adds.
 - Fuel slowly runs down; refill at Huoltoasema north of the city or Fjordbu Bensin in Norway.
 - Shop signs show a block pattern instead of lettered words (Godot's `Image` cannot draw text).
+
+## Fjell E4 — electric car and offline navigation
+
+A modern electric fastback is parked near central København (the position prints as
+`Fjell E4 at ...` at startup). Use the usual brake + I to power up, then S + E
+to shift out of Park, and P to release the parking brake. It starts silently,
+has regenerative lift-off/braking and a simplified battery state. Charging
+stations and real vehicle-specific battery physics aren't implemented yet.
+
+The digital driver instrument shows speed, gear, remaining charge and READY.
+The in-dash screen has three pages: MAP, CAMERA and VEHICLE. Look at a screen
+tab and click, as with the aircraft displays. The map follows the actual car
+and highlights the graph's route; DEST buttons choose a mapped town, ROUTE
+starts guidance (right-click cancels), right-click MAP changes scale. Selecting
+reverse automatically opens the live rear camera; leaving reverse returns to
+the map if the camera is still selected. Camera rendering is restricted to that
+page while driving in cockpit view.
+
+The device-neutral `scripts/navigation_service.gd` holds position, destination,
+path, remaining distance and turn guidance; `navigation_map.gd` draws it with
+an optional shared world texture. A future phone can instantiate the same
+service and view without referencing CarInterior or the EV. Navigation uses
+real road lengths and graph links, not direct lines between destinations. It
+does not invent ferry routes, supports the currently mapped Danish and southern
+Swedish roads, and reports missing coverage elsewhere. The car is deliberately
+a test bed rather than a full EV simulator.
+
+Run `godot --path . -- --ev` to enter the test car directly with a Skagen route.
+For a screenshot: `godot --path . -- --shot /tmp/ev.png --ev` (add
+`--ev-camera` or `--ev-info` to exercise the other pages).
+Regression checks: `godot --headless --path . --script res://tools/check_ev_navigation.gd`
+and `godot --headless --path . --script res://tools/check_scandinavian_roads.gd`.

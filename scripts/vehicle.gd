@@ -30,6 +30,7 @@ var acc := 9.0
 var grip_k := 1.0
 var loose_k := 0.55      # the Super Jeep: how far its tyres make up loose ground's lost grip (more aired down, diffs locked)
 var drag_k := 0.00045
+var electric := false # battery electric drivetrain
 var hyper := false
 var rally := false       # the Ulv R4: loose-surface tyres, a hydraulic handbrake, a sequential box
 var slots: Array = []    # [MultiMesh, instance] pairs that draw this car

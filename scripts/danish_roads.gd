@@ -4,6 +4,8 @@ const NUMBERS := {"Øresundsbron":"E20", "E20":"E20", "E45":"E45", "E45 Syd":"E4
 	"E47":"E47", "Rute 9":"9", "Rute 11":"11", "Rute 15":"15"}
 const CLASSES := {"main":"regional", "street":"local", "road":"access", "track":"gravel"}
 var signs := []
+var board_color := City.col(0x10478a)
+var guard_obstacles := false
 var _by_name := {}
 var _boards := GeoBuilder.new()
 var _shared := {}
@@ -46,15 +48,22 @@ func setup(land) -> void:
 			["Rønne","Gudhjem"],["Gudhjem","Rønne"],["Helsingør","København"],
 			["København","Helsingør"],["Roskilde","København"],["København","Roskilde"]]:
 		_guide(land,route(pair[0],pair[1]),pair[1],false)
+	# The bridge is a real road into Sweden; the southern road and ferry
+	# approaches are signed only as far as their existing endpoints.
+	_guide(land,graph.get_id_path(towns["København"],gateways["DK-SE-E20"].node),"Sverige")
+	_guide(land,graph.get_id_path(towns["Kolding"],gateways["DK-DE-E45"].node),"Tyskland")
+	_finish_boards(land.root,"DanishWayfinding")
+
+func _finish_boards(parent: Node3D, mesh_name: String) -> void:
 	var mesh := MeshInstance3D.new()
-	mesh.name = "DanishWayfinding"
+	mesh.name = mesh_name
 	mesh.mesh = _boards.to_mesh()
 	var paint := StandardMaterial3D.new()
 	paint.vertex_color_use_as_albedo = true
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mesh.material_override = paint
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	land.root.add_child(mesh)
+	parent.add_child(mesh)
 	_boards = null
 	_plots.clear()
 	_signed.clear()
@@ -161,6 +170,7 @@ func _place(land,path: PackedInt64Array,dist: PackedFloat32Array,at: float,start
 		if land._at_junction(pos,r): continue
 		var y := graph.get_point_position(path[j]).y
 		var base: float = land.ground(pos.x,pos.y)
+		if guard_obstacles and land.col.hits(pos.x,pos.y,base+1.5,width*0.4): continue
 		var high: bool = absf(base-y)>2.0 or land.bridge_y(pos.x,pos.y) > -90 or _obstructed(pos,d,width)
 		if high and km: continue
 		if high:
@@ -196,7 +206,7 @@ func _board(parent: Node3D,p: Vector2,d: Vector2,y: float,base: float,width: flo
 		var a: Vector3 = right*(width/2-inset)
 		var b: Vector3 = Vector3.UP*(height/2-inset)
 		var c: Vector3 = center+normal*inset*0.4
-		_boards.face([c-a-b,c+a-b,c+a+b,c-a+b],normal,City.col(0xfafafa if inset==0 else 0x10478a))
+		_boards.face([c-a-b,c+a-b,c+a+b,c-a+b],normal,City.col(0xfafafa) if inset == 0 else board_color)
 	var rows := line.split("\n")
 	var directional := rows[0][0] in ["↑","←","→"]
 	# The default font lacks the arrows. Batch solid arrowheads with the boards.
