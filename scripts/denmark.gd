@@ -31,6 +31,7 @@ const K_MARSH := 11
 const K_PINE := 12
 const K_CITY := 13
 
+var network: RefCounted
 var D: Dictionary
 var DH := PackedFloat32Array()     # the land as generated (before the roads)
 var DC := PackedByteArray()        # ground colour, rgb per grid point
@@ -632,6 +633,7 @@ func _layout_roads() -> void:
 			ctrl.append(Vector3(q[0], y, q[1]))
 		if r.n == "Øresundsbron": ctrl[0].y = sweden_y
 		_road(r.n, ctrl, float(r.w), r.k)
+		if r.k == "main": roads[-1]["open_junctions"] = true
 		if r.has("terminus"): roads[roads.size() - 1]["terminus"] = r.terminus
 
 func centre_paint() -> Color: return City.col(0xdcdcd8)
@@ -690,7 +692,8 @@ func _details() -> void:
 	var G := GeoBuilder.new()
 	_furnish(F, G)
 	Props.commit(F, root, G)
-	_direction_signs()
+	network = preload("res://scripts/danish_roads.gd").new()
+	network.setup(self)
 	# flowers on the verges of the country roads and the cycle paths (poppies and all), not every
 	# stretch: the open fields would have them all the way along
 	var segs := []

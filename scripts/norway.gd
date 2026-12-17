@@ -850,17 +850,23 @@ func _road_meshes() -> void:
 			var A0 := a + na * w; var A1 := a - na * w
 			var B0 := b + nb * w; var B1 := b - nb * w
 			B.face([Vector3(A0.x, ya, A0.y), Vector3(B0.x, yb, B0.y), Vector3(B1.x, yb, B1.y), Vector3(A1.x, ya, A1.y)], Vector3.UP, surf)
+			# Keep the approach clear where two carriageways meet. A verge
+			# spanning the other strip can cover the asphalt on a slope.
+			var junction: bool = not quiet and (_at_junction(a, r) or _at_junction(b, r))
 			for sd in [1.0, -1.0]:
 				var ea: Vector2 = a + na * w * sd
 				var eb: Vector2 = b + nb * w * sd
 				var oa: Vector2 = a + na * (w + 2.5) * sd
 				var ob: Vector2 = b + nb * (w + 2.5) * sd
+				if junction and r.get("open_junctions", false):
+					var middle := oa.lerp(ob, 0.5)
+					if mask_at(middle.x, middle.y) & M_ROAD: continue
 				# no verge sloping down into a river channel: a bridge's own side covers that
 				if _keep_ground(oa.x, oa.y) or _keep_ground(ob.x, ob.y) or _keep_ground(ea.x, ea.y): continue
 				B.face([Vector3(ea.x, ya, ea.y), Vector3(eb.x, yb, eb.y), Vector3(ob.x, terrain(ob.x, ob.y) - 0.05, ob.y), Vector3(oa.x, terrain(oa.x, oa.y) - 0.05, oa.y)], Vector3.UP, bank_g.lerp(bank_w, winter))
 			# Norwegian paint: yellow centre dashes, white edges (none on the tracks or under snow)
 			# (mitred like the road and following its slope; none where another road crosses or joins)
-			if not quiet and winter < 0.6 and not _at_junction(a, r) and not _at_junction(b, r):
+			if not quiet and winter < 0.6 and not junction:
 				var cut := false
 				if not cut and int(dist / 4.5) % 2 == 0: _strip2(B, a, b, na, nb, 0.0, 0.07, ya + 0.035, yb + 0.035, centre_paint())
 				if not cut:
