@@ -34,6 +34,15 @@ func run() -> void:
 	var model := preload("res://scripts/electric_car.gd").build(Color.WHITE)
 	scene.add_child(model)
 	check(model.get_meta("wheels").size()==4,"Model wheels")
+	check(model.get_meta("wheel_spins").size()==4,"Independent wheel spin pivots")
+	var painted := 0
+	var headlamps := 0
+	for mi: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+		for i in mi.mesh.get_surface_count():
+			var material := mi.get_surface_override_material(i)
+			if material == model.get_meta("head"): headlamps += 1
+			if material is StandardMaterial3D and material.albedo_color == Color.WHITE: painted += 1
+	check(painted>0 and headlamps>0,"Imported coachwork and headlamp material overrides")
 	var interior := CarInterior.new()
 	scene.add_child(interior)
 	var camera := Camera3D.new()

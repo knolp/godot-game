@@ -904,7 +904,7 @@ func _bridges(A, col: CityCollision) -> void:
 			while i0 > 0 and river_q(pts[i0].x, pts[i0].y).x < RW * 0.5 + span_margin: i0 -= 1
 			var i1 := k + 1
 			while i1 < pts.size() - 1 and river_q(pts[i1].x, pts[i1].y).x < RW * 0.5 + span_margin: i1 += 1
-			_bridge_span(A, col, pts, rh, w, i0, i1, stone)
+			_bridge_span(A, col, r, pts, rh, w, i0, i1, stone)
 			var low := 1e9
 			for i in range(i0, i1 + 1): low = minf(low, rh[i])
 			bridge_spans.append([at_s, low + 0.12 - 1.4 - water_y(at_s)])
@@ -912,7 +912,7 @@ func _bridges(A, col: CityCollision) -> void:
 			k = i1
 	print("  %s: %d bridges over the river" % [area, n_br])
 
-func _bridge_span(A, col: CityCollision, pts: PackedVector2Array, rh: PackedFloat32Array, w: float, i0: int, i1: int, stone: Color) -> void:
+func _bridge_span(A, col: CityCollision, r: Dictionary, pts: PackedVector2Array, rh: PackedFloat32Array, w: float, i0: int, i1: int, stone: Color) -> void:
 	for k in range(i0, i1):
 		var a := pts[k]; var b := pts[k + 1]
 		var na := _normal_at(pts, k)
@@ -926,12 +926,16 @@ func _bridge_span(A, col: CityCollision, pts: PackedVector2Array, rh: PackedFloa
 			var ia: Vector2 = a + na * w * e
 			var ib: Vector2 = b + nb * w * e
 			var out := Vector3(na.x * e, 0, na.y * e)
-			A.P.face([_v(oa, ya - 1.4), _v(ob, yb - 1.4), _v(ob, yb + 0.9), _v(oa, ya + 0.9)], out, stone)
-			A.P.face([_v(ia, ya), _v(ib, yb), _v(ib, yb + 0.9), _v(ia, ya + 0.9)], -out, stone)
-			A.P.face([_v(oa, ya + 0.9), _v(ob, yb + 0.9), _v(ib, yb + 0.9), _v(ia, ya + 0.9)], Vector3.UP, stone.lightened(0.12))
-			if river_q((a.x + b.x) * 0.5, (a.y + b.y) * 0.5).x < RW * 0.5:
-				var pm: Vector2 = (oa + ob) * 0.5 - na * 0.2 * e
-				col.add_circle(pm.x, pm.y, 0.3, ya - 1.0, ya + 0.9)
+			A.P.face([_v(oa,ya-1.4),_v(ob,yb-1.4),_v(ob,yb),_v(oa,ya)],out,stone)
+			for span: Vector2 in S.barrier_spans(_v(oa,ya),_v(ob,yb),r,0.75):
+				var u := oa.lerp(ob,span.x); var v := oa.lerp(ob,span.y)
+				var ui := ia.lerp(ib,span.x); var vi := ia.lerp(ib,span.y)
+				var h0 := lerpf(ya,yb,span.x); var h1 := lerpf(ya,yb,span.y)
+				A.P.face([_v(u,h0),_v(v,h1),_v(v,h1+0.9),_v(u,h0+0.9)],out,stone)
+				A.P.face([_v(ui,h0),_v(vi,h1),_v(vi,h1+0.9),_v(ui,h0+0.9)],-out,stone)
+				A.P.face([_v(u,h0+0.9),_v(v,h1+0.9),_v(vi,h1+0.9),_v(ui,h0+0.9)],Vector3.UP,stone.lightened(0.12))
+				var pm := (u+v)*0.5-na*0.2*e
+				if river_q(pm.x,pm.y).x<RW*0.5: col.add_circle(pm.x,pm.y,0.3,h0-1.0,h0+0.9)
 		# the deck's underside
 		A.P.face([_v(a + na * (w + 0.45), ya - 1.4), _v(b + nb * (w + 0.45), yb - 1.4), _v(b - nb * (w + 0.45), yb - 1.4), _v(a - na * (w + 0.45), ya - 1.4)], Vector3.DOWN, stone.darkened(0.25))
 	# abutments: the parapets turn out a little onto the bank at both ends
@@ -944,7 +948,9 @@ func _bridge_span(A, col: CityCollision, pts: PackedVector2Array, rh: PackedFloa
 		for e: float in [-1.0, 1.0]:
 			var a2: Vector2 = p + n * (w + 0.45) * e
 			var b2: Vector2 = a2 + d * 2.5 + n * 1.2 * e
-			A.P.box(minf(a2.x, b2.x) - 0.2, y - 0.6, minf(a2.y, b2.y) - 0.2, maxf(a2.x, b2.x) + 0.2, y + 1.0, maxf(a2.y, b2.y) + 0.2, stone)
+			# The flared abutment is omitted entirely if it would block a side street.
+			if S.barrier_spans(_v(a2,y),_v(b2,y),r,0.85) == [Vector2(0,1)]:
+				A.P.box(minf(a2.x,b2.x)-0.2,y-0.6,minf(a2.y,b2.y)-0.2,maxf(a2.x,b2.x)+0.2,y+1.0,maxf(a2.y,b2.y)+0.2,stone)
 
 static func _normal_at(pts: PackedVector2Array, k: int) -> Vector2:
 	var t := (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized()

@@ -190,12 +190,12 @@ func add_roads() -> void:
 var decks := []          # [a, b, ya, yb, half width]: bridge decks, for the ground under a car or a walker
 var deck_box := Rect2()
 
-func _bridge_span(A, col: CityCollision, pts: PackedVector2Array, rh: PackedFloat32Array, w: float, i0: int, i1: int, stone: Color) -> void:
-	super(A, col, pts, rh, w, i0, i1, stone)
+func _bridge_span(A, col: CityCollision, r: Dictionary, pts: PackedVector2Array, rh: PackedFloat32Array, w: float, i0: int, i1: int, stone: Color) -> void:
+	super(A, col, r, pts, rh, w, i0, i1, stone)
 	for k in range(i0, i1):
 		decks.append([pts[k], pts[k + 1], rh[k] + 0.12, rh[k + 1] + 0.12, w + 0.3])
-		var r := Rect2(pts[k], Vector2.ZERO).expand(pts[k + 1]).grow(w + 1.0)
-		deck_box = r if deck_box.size == Vector2.ZERO else deck_box.merge(r)
+		var bounds := Rect2(pts[k], Vector2.ZERO).expand(pts[k + 1]).grow(w + 1.0)
+		deck_box = bounds if deck_box.size == Vector2.ZERO else deck_box.merge(bounds)
 
 ## The deck's surface at (x, z), or -INF off the bridges.
 func deck_y(x: float, z: float) -> float:
@@ -229,7 +229,7 @@ func _bridges(A, col: CityCollision) -> void:
 			var i1 := k
 			while i1 < pts.size() - 1 and shore_d(pts[i1].x, pts[i1].y) <= 10.0: i1 += 1
 			if i1 > i0:
-				_bridge_span(A, col, pts, r.h, r.w, i0, i1, stone)
+				_bridge_span(A, col, r, pts, r.h, r.w, i0, i1, stone)
 				# piers down to the sea bed every 16 m
 				var acc := 0.0
 				for q in range(i0, i1):

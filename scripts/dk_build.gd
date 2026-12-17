@@ -1510,18 +1510,25 @@ func _bridges() -> void:
 			for e: float in [-1.0, 1.0]:
 				var ea := a + n * (w + 0.5) * e
 				var eb := b + n * (w + 0.5) * e
-				A.P.face([_v(ea, ya - 1.3), _v(eb, yb - 1.3), _v(eb, yb + 0.25), _v(ea, ya + 0.25)], Vector3(n.x * e, 0, n.y * e), concrete)
-				A.P.face([_v(ea, ya + 0.25), _v(eb, yb + 0.25), _v(eb - n * 0.5 * e, yb + 0.25), _v(ea - n * 0.5 * e, ya + 0.25)], Vector3.UP, concrete)
-				# Keep the mouth of an Icelandic side road open through the parapet.
-				if L is IcelandLand and L._at_junction((ea + eb) * 0.5, r): continue
-				# the parapet rail
-				var ra := a + n * (w + 0.35) * e
-				var rb := b + n * (w + 0.35) * e
-				Props.bar(A.P, _v(ra, ya + 1.0), _v(rb, yb + 1.0), 0.05, _c(0x8a9096) if not city else _c(0x2a4a3a))
-				if int(acc / 2.5) != int((acc + a.distance_to(b)) / 2.5):
-					Props.bar(A.P, _v(ra, ya + 0.25), _v(ra, ya + 1.0), 0.04, _c(0x8a9096) if not city else _c(0x2a4a3a))
-					# (none across the ends, where a road joins at an angle)
-					if acc > 14.0 and span - acc > 14.0: col.add_circle(ra.x, ra.y, 0.25, ya - 0.5, ya + 1.1)
+				# Keep the structural side BELOW the asphalt continuously. Only
+				# build raised kerbs, rails and collision posts on safe spans.
+				A.P.face([_v(ea,ya-1.3),_v(eb,yb-1.3),_v(eb,yb),_v(ea,ya)],Vector3(n.x*e,0,n.y*e),concrete)
+				var ra := a+n*(w+0.35)*e
+				var rb := b+n*(w+0.35)*e
+				for interval: Vector2 in L.barrier_spans(_v(ra,ya),_v(rb,yb),r,0.65):
+					var p0 := ra.lerp(rb,interval.x)
+					var p1 := ra.lerp(rb,interval.y)
+					var e0 := ea.lerp(eb,interval.x)
+					var e1 := ea.lerp(eb,interval.y)
+					var h0 := lerpf(ya,yb,interval.x)
+					var h1 := lerpf(ya,yb,interval.y)
+					A.P.face([_v(e0,h0),_v(e1,h1),_v(e1,h1+0.25),_v(e0,h0+0.25)],Vector3(n.x*e,0,n.y*e),concrete)
+					A.P.face([_v(e0,h0+0.25),_v(e1,h1+0.25),_v(e1-n*0.5*e,h1+0.25),_v(e0-n*0.5*e,h0+0.25)],Vector3.UP,concrete)
+					var color := _c(0x8a9096) if not city else _c(0x2a4a3a)
+					Props.bar(A.P,_v(p0,h0+1.0),_v(p1,h1+1.0),0.05,color)
+					if interval.x>0.0 or int(acc/2.5)!=int((acc+a.distance_to(b))/2.5):
+						Props.bar(A.P,_v(p0,h0+0.25),_v(p0,h0+1.0),0.04,color)
+						if acc>14.0 and span-acc>14.0: col.add_circle(p0.x,p0.y,0.25,h0-0.5,h0+1.1)
 			A.P.face([_v(a + n * (w + 0.5), ya - 1.3), _v(b + n * (w + 0.5), yb - 1.3), _v(b - n * (w + 0.5), yb - 1.3), _v(a - n * (w + 0.5), ya - 1.3)], Vector3.DOWN, concrete.darkened(0.2))
 			acc += a.distance_to(b)
 			# piers down to the sea bed

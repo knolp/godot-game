@@ -80,7 +80,7 @@ func make_electric(car: Vehicle, root: Node3D) -> void:
 	car.grip_k = 1.05
 	car.drag_k = 0.00034
 	car.wade = 0.5
-	car.paint = Color("7c9caa")
+	car.paint = Color("477781")
 	car.model = preload("res://scripts/electric_car.gd").build(car.paint)
 	root.add_child(car.model)
 	electric_car = car
@@ -322,7 +322,7 @@ func place(car: Vehicle) -> void:
 	if car.model:
 		car.model.visible = not car.hidden
 		car.model.global_transform = xf
-		for wn in car.model.get_meta("wheels"):
+		for wn in car.model.get_meta("wheel_spins",car.model.get_meta("wheels")):
 			(wn as Node3D).rotation.x += car.v * 0.016 / 0.36
 		var front: Array = car.model.get_meta("wheels")
 		(front[0] as Node3D).rotation.y = car.steer

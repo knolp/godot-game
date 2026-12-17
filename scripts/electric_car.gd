@@ -1,58 +1,61 @@
 extends RefCounted
-## Fjell E4, an original Scandinavian electric fastback. Local forward +Z.
+## Fjell E4: authored original fastback in Blender, not a procedural box car.
+## tools/models/ev/fjell_e4.py exports the curved body and the separate wheel.
+const BODY := "res://assets/models/ev/e4_body.glb"
+const WHEEL := "res://assets/models/ev/e4_wheel.glb"
+
 static func build(paint: Color) -> Node3D:
 	var root := Node3D.new()
 	root.name = "FjellE4"
-	var rings := []
-	for s in [[2.3,.52,.73,.85],[2.12,.73,.94,.96],[1.5,.83,.94,.98],[.7,.84,.96,.98],[-.7,.87,.96,.98],[-1.65,.91,.94,.98],[-2.15,.85,.88,.95],[-2.3,.56,.78,.85]]:
-		var z: float = s[0]
-		var h: float = s[1]
-		var w: float = s[2]
-		var b: float = s[3]
-		rings.append([Vector3(-b*.9,.2,z),Vector3(-b,.42,z),Vector3(-w,h,z),Vector3(w,h,z),Vector3(b,.42,z),Vector3(b*.9,.2,z)])
-	_loft(root,rings,Supercar._mat(paint,.24,.25))
-	rings.clear()
-	for s in [[1.14,.83,.79],[.65,1.31,.68],[.14,1.48,.65],[-.65,1.46,.65],[-1.38,1.17,.73],[-1.95,.87,.83]]:
-		var z: float = s[0]
-		var h: float = s[1]
-		var w: float = s[2]
-		rings.append([Vector3(-.84,.81,z),Vector3(-w,h,z),Vector3(w,h,z),Vector3(.84,.81,z)])
-	_loft(root,rings,Supercar._mat(Color("283946"),.14,.62))
-	var dark := Supercar._mat(Color("1d2226"),.45)
-	var chrome := Supercar._mat(Color("b1bbc4"),.28,.65)
-	var head := Supercar._mat(Color("a2adb3"),.3,0,true)
-	var tail := Supercar._mat(Color("72242c"),.3,0,true)
-	Supercar._box(root,Vector3(1.48,.04,.055),Vector3(0,.64,2.25),head)
-	Supercar._box(root,Vector3(1.55,.055,.05),Vector3(0,.78,-2.25),tail)
-	Supercar._box(root,Vector3(1.2,.09,.07),Vector3(0,.3,2.27),dark)
-	Supercar._box(root,Vector3(.48,.12,.02),Vector3(0,.47,-2.31),chrome)
-	for side: float in [-1,1]:
-		for z in [-.58,.48]:
-			Supercar._box(root,Vector3(.018,.035,.15),Vector3(side*.957,.75,z),dark)
-		Supercar._box(root,Vector3(.18,.09,.22),Vector3(side*.94,.98,.69),dark)
+	var body: Node3D = (load(BODY) as PackedScene).instantiate()
+	body.name = "Coachwork"
+	root.add_child(body)
+	var skin := _material(Color(paint.r,paint.g,paint.b),0.29,0.42)
+	skin.clearcoat_enabled = true
+	skin.clearcoat = 0.32
+	skin.clearcoat_roughness = 0.25
+	var head := _material(Color("dce9fb"),0.22,0.05)
+	head.emission_enabled = true
+	head.emission = Color("dce9fb")
+	head.emission_energy_multiplier = 0.65
+	var tail := _material(Color("c72236"),0.28,0.05)
+	tail.emission_enabled = true
+	tail.emission = Color("df182d")
+	tail.emission_energy_multiplier = 0.5
+	# Keep the separate imported PBR materials for glass, rubber, dark trim,
+	# alloy and lenses. Replace only the named paint and active light surfaces.
+	for mi: MeshInstance3D in body.find_children("*","MeshInstance3D",true,false):
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i)
+			if not m: continue
+			match m.resource_name:
+				"Fjell_Paint": mi.set_surface_override_material(i,skin)
+				"Fjell_Head": mi.set_surface_override_material(i,head)
+				"Fjell_Tail": mi.set_surface_override_material(i,tail)
 	var wheels := []
-	for z: float in [1.41,-1.41]:
-		for side: float in [-1,1]:
-			var wheel := Node3D.new()
-			wheel.position = Vector3(side*.88,.36,z)
-			root.add_child(wheel)
-			wheels.append(wheel)
-			for spec in [[.36,.25,dark],[.245,.264,chrome],[.135,.27,dark]]:
-				var mesh := CylinderMesh.new()
-				mesh.top_radius=spec[0]; mesh.bottom_radius=spec[0]; mesh.height=spec[1]; mesh.radial_segments=24
-				var mi := MeshInstance3D.new()
-				mi.mesh=mesh; mi.material_override=spec[2]; mi.rotation.z=PI/2
-				wheel.add_child(mi)
+	var spins := []
+	var wheel_scene := load(WHEEL) as PackedScene
+	for z in [1.42,-1.42]:
+		for side in [-1.0,1.0]:
+			var steer := Node3D.new()
+			steer.position = Vector3(side*0.85,0.36,z)
+			root.add_child(steer)
+			wheels.append(steer)
+			var spin := Node3D.new()
+			steer.add_child(spin)
+			spins.append(spin)
+			var part: Node3D = wheel_scene.instantiate()
+			part.scale.x = side
+			spin.add_child(part)
 	root.set_meta("wheels",wheels)
+	root.set_meta("wheel_spins",spins)
 	root.set_meta("head",head)
 	root.set_meta("tail",tail)
 	return root
 
-static func _loft(root: Node3D,rings: Array,mat: Material) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	Supercar._loft(st,rings,Color.WHITE)
-	st.generate_normals()
-	var mi := MeshInstance3D.new()
-	mi.mesh=st.commit(); mi.material_override=mat
-	root.add_child(mi)
+static func _material(c: Color, roughness: float, metallic: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = roughness
+	m.metallic = metallic
+	return m

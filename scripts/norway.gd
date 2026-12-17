@@ -878,10 +878,15 @@ func _road_meshes() -> void:
 				var q := a + na * (w + 7.0) * sd
 				var drop := ya - terrain(q.x, q.y)
 				var q2 := a + na * (w + 0.6) * sd
-				if drop > 2.2 and winter < 0.5 and not _at_junction(q2, r):
+				if drop > 2.2 and winter < 0.5:
 					var q2b: Vector2 = b + nb * (w + 0.6) * sd
-					_rail_seg(B, Vector3(q2.x, ya, q2.y), Vector3(q2b.x, yb, q2b.y), rail, dist - last_rail[si] > 3.8)
-					if dist - last_rail[si] > 3.8: last_rail[si] = dist
+					var ra := Vector3(q2.x,ya,q2.y)
+					var rb := Vector3(q2b.x,yb,q2b.y)
+					for span: Vector2 in barrier_spans(ra,rb,r):
+						var at := dist+span.x*seglen
+						var post: bool = at-last_rail[si]>3.8 or span.x>0.0
+						_rail_seg(B,ra.lerp(rb,span.x),ra.lerp(rb,span.y),rail,post)
+						if post: last_rail[si]=at
 			# edge posts (kantstolpar) along the country roads in summer: white with a black band and
 			# a reflector, every 50 m, both sides
 			if winter <= 0.5 and not quiet and dist - last_pole > 50.0 and not _at_junction(a, r):
@@ -965,6 +970,48 @@ func _term_ends(r: Dictionary) -> Array:
 		"end": return [pts[pts.size() - 1]]
 		"both": return [pts[0], pts[pts.size() - 1]]
 	return []
+
+## A guardrail must not obstruct another carriageway at the same elevation.
+## Use the same spatial road index as height queries, not a 2D intersection
+## alone: a road below a bridge must never remove its protective parapet.
+func barrier_blocked(p: Vector3, r: Dictionary, clearance := 0.45) -> bool:
+	return barrier_blocked_indexed(p,r,roads,road_cells,clearance)
+
+static func barrier_blocked_indexed(p: Vector3, r: Dictionary, all_roads: Array, cells: Dictionary, clearance: float) -> bool:
+	var key := floori(p.x / 20.0) * 100000 + floori(p.z / 20.0)
+	var pos := Vector2(p.x,p.z)
+	for entry in cells.get(key, []):
+		var other: Dictionary = all_roads[entry[0]]
+		if is_same(other,r): continue
+		var k: int = entry[1]
+		if k >= other.pts.size()-1: continue
+		var a: Vector2 = other.pts[k]
+		var b: Vector2 = other.pts[k+1]
+		var q := Geometry2D.get_closest_point_to_segment(pos,a,b)
+		if pos.distance_to(q) > float(other.w)+clearance: continue
+		var t := a.distance_to(q)/maxf(a.distance_to(b),0.001)
+		var y := lerpf(other.h[k],other.h[k+1],t)+0.12
+		if absf(y-p.y) < 0.85: return true
+	return false
+
+## Return the safe intervals of a proposed rail in normalized segment coordinates.
+## Sampling at <=25 cm plus a clearance margin catches even a short diagonal
+## crossing; merge contiguous samples to retain long, inexpensive pieces.
+func barrier_spans(a: Vector3,b: Vector3,r: Dictionary,clearance := 0.45) -> Array:
+	return barrier_spans_indexed(a,b,r,roads,road_cells,clearance)
+
+static func barrier_spans_indexed(a: Vector3,b: Vector3,r: Dictionary,all_roads: Array,cells: Dictionary,clearance: float) -> Array:
+	var n := maxi(1,ceili(a.distance_to(b)/0.25))
+	var result := []
+	var start := -1
+	for i in range(n):
+		var open := not barrier_blocked_indexed(a.lerp(b,(i+0.5)/n),r,all_roads,cells,clearance)
+		if open and start < 0: start=i
+		if not open and start >= 0:
+			result.append(Vector2(float(start)/n,float(i)/n))
+			start=-1
+	if start >= 0: result.append(Vector2(float(start)/n,1.0))
+	return result
 
 ## A painted line from a to b, offset across the road, with the road's mitred normals and slope.
 func _strip2(B: GeoBuilder, a: Vector2, b: Vector2, na: Vector2, nb: Vector2, off: float, hw: float, ya: float, yb: float, colr: Color) -> void:

@@ -1712,3 +1712,20 @@ func map_image(k := 4.0) -> Image:
 		for j in range(int((RUNWAY_Z - 15 - City.WORLD_Z0) / k), int((RUNWAY_Z + 15 - City.WORLD_Z0) / k) + 1):
 			img.set_pixel(i, j, Color("2c2f33"))
 	return img
+
+
+# Åbo shares the southern town bridge builder. Build its road lookup lazily,
+# after the road profiles are complete.
+var barrier_cells := {}
+func barrier_spans(a: Vector3,b: Vector3,r: Dictionary,clearance := 0.45) -> Array:
+	if barrier_cells.is_empty():
+		for ri in roads.size():
+			var pts: PackedVector2Array = roads[ri].pts
+			for k in range(pts.size()-1):
+				var bounds := Rect2(pts[k],Vector2.ZERO).expand(pts[k+1]).grow(float(roads[ri].w)+2.0)
+				for x in range(floori(bounds.position.x/20.0),floori(bounds.end.x/20.0)+1):
+					for z in range(floori(bounds.position.y/20.0),floori(bounds.end.y/20.0)+1):
+						var key := x*100000+z
+						if not barrier_cells.has(key): barrier_cells[key]=[]
+						barrier_cells[key].append([ri,k])
+	return NorwayLand.barrier_spans_indexed(a,b,r,roads,barrier_cells,clearance)
