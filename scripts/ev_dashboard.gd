@@ -24,6 +24,7 @@ class Screen extends Control:
 	var drive_gear := "P"
 	var trip := 0.0
 	var ready_to_drive := false
+	var parkbrake := false
 	var powered := false
 	var temperature := 21.0
 	var rear: Texture2D
@@ -56,7 +57,7 @@ class Screen extends Control:
 			_line(Vector2(35,215),"Estimated range    %d km" % roundi(charge*360),27)
 			_line(Vector2(35,265),"Trip    %.1f km" % trip,27)
 			_line(Vector2(35,315),"Cabin    %.1f °C" % temperature,27)
-			_line(Vector2(35,367),"READY" if ready_to_drive else "Accessory mode",24,Color("63c7a2"))
+			_line(Vector2(35,367),("READY · PARK BRAKE" if parkbrake else "READY") if ready_to_drive else "Accessory mode",24,Color("e7bc49") if parkbrake else Color("63c7a2"))
 		for i in 6:
 			var r := Rect2(i*800.0/6,430,800.0/6-2,50)
 			draw_rect(r,Color("286080") if i==dash.page else Color("273d4c"))
@@ -150,7 +151,7 @@ func activate(index: int, dir: int, car: Vehicle) -> void:
 
 func update_dash(car: Vehicle, dt: float, active: bool) -> void:
 	var s := car.cab
-	cluster.text = "%3d  km/h    %s\n%d%%  %s" % [roundi(absf(car.v)*3.6),CarInterior.GEARS[s.gear],roundi(s.fuel*100),"READY" if s.ign==2 else ""] if s.ign>0 else ""
+	cluster.text = "%3d  km/h    %s\n%d%%  %s" % [roundi(absf(car.v)*3.6),CarInterior.GEARS[s.gear],roundi(s.fuel*100),("READY / PB" if s.parkbrake else "READY") if s.ign==2 else "ACC"] if s.ign>0 else ""
 	if not active:
 		rear_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
@@ -177,6 +178,7 @@ func update_dash(car: Vehicle, dt: float, active: bool) -> void:
 	panel.powered = s.ign>0
 	panel.temperature = s.temp
 	panel.ready_to_drive = s.ign==2
+	panel.parkbrake = s.parkbrake
 	panel.queue_redraw()
 	panel.map.queue_redraw()
 	screen_vp.render_target_update_mode = SubViewport.UPDATE_ONCE

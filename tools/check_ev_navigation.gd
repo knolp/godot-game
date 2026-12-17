@@ -53,6 +53,22 @@ func run() -> void:
 	interior.set_pedals(0,1)
 	interior.press("START",1)
 	check(interior.running(),"Instant READY without cranking")
+	interior.set_pedals(1,0)
+	check(interior.parked_brake(),"Throttle in P must not release parking brake")
+	interior.set_pedals(0,1)
+	interior.key(KEY_E,true)
+	check(interior.gear()=="R","Brake interlock permits reverse")
+	interior.set_pedals(1,0)
+	check(not interior.parked_brake(),"EV electronic parking brake releases in R")
+	interior.set_pedals(0,1)
+	interior.key(KEY_E,true)
+	interior.key(KEY_E,true)
+	interior.key(KEY_P,true)
+	interior.set_pedals(1,0)
+	check(interior.gear()=="D" and not interior.parked_brake(),"EV electronic parking brake releases in D")
+	interior.set_pedals(0,1)
+	car.cab.gear=0
+
 	interior.ev_display.selection = "Finish"
 	interior.press("EV_4",1)
 	check(interior.ev_display.navigation.destination=="Finish","Route control")

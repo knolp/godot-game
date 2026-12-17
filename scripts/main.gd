@@ -382,6 +382,8 @@ func _ready() -> void:
 	await _load_step("Drawing the map", 0.84)
 	var t1 := Time.get_ticks_msec()
 	var map_img := _world_map_image()
+	if OS.get_cmdline_user_args().has("--bake-world-map"):
+		return # the bake routine has already requested exit
 	# (on the GPU in 16-bit colour: half the memory of the RGBA8 it would become, and a map
 	# doesn't show the difference; the full image stays here for the grass and the ground colours)
 	var map_gpu := map_img.duplicate() as Image
@@ -516,10 +518,49 @@ func _ready() -> void:
 	print("Midtown built in %d ms: %d boxes, %d trees, %d cars" % [Time.get_ticks_msec() - t0, col.boxes.size() / 6, city.trees.size(), fleet.cars.size()])
 	_dev_args()
 
+## Full-world regression for the actual E4 parking bay, controls and drivetrain.
+func _ev_drive_test() -> void:
+	var car := fleet.electric_car
+	if car == null:
+		push_error("EV drive test: no vehicle")
+		get_tree().quit(1)
+		return
+	var initial := Vector3(car.x,car.y,car.z)
+	var initial_yaw := car.yaw
+	print("EV test spawn ", initial, " yaw ", initial_yaw, " ground ", City.ground_y(car.x,car.z), " blocked ", fleet._blocked(car,car.x,car.z,car.yaw), " water ", City.water_surface(car.x,car.z))
+	_enter_car(car)
+	var failures := 0
+	for target: String in ["D","R"]:
+		car.x=initial.x; car.y=initial.y; car.z=initial.z; car.yaw=initial_yaw
+		car.v=0.0; car.vs=0.0; car.w=0.0; car.steer=0.0; car.air=false; car.vy=0.0
+		col.update_car(car)
+		car.cab.ign=0; car.cab.gear=0; car.cab.parkbrake=true
+		interior.set_pedals(0.0,1.0)
+		interior.key(KEY_I,true)
+		var count := 3 if target=="D" else 1
+		for k in count: interior.key(KEY_E,true)
+		# Leave electronic parking brake engaged: throttle should release it in D/R.
+		var ready := interior.running()
+		var gear := interior.gear()
+		var bumps := 0.0
+		for k in 120:
+			interior.set_pedals(1.0,0.0)
+			bumps += fleet.drive(car,0.016,1.0,0.0,0.0,interior.parked_brake(),gear,ready)
+			interior.update(0.016,cam)
+		var delta := Vector3(car.x,car.y,car.z)-initial
+		print("EV test ",target," ready=",ready," gear=",gear," brake=",interior.parked_brake()," speed=",car.v," movement=",delta," bumps=",bumps)
+		var signed_distance := delta.dot(Vector3(sin(initial_yaw),0,cos(initial_yaw))) * (1.0 if target=="D" else -1.0)
+		if not ready or gear!=target or signed_distance<1.0 or car.drowned or absf(car.v)<0.5 or interior.parked_brake():
+			failures+=1
+	get_tree().quit(1 if failures>0 else 0)
+
 ## Developer helper: `godot --path . -- --shot out.png [--time Night] [--drive] [--high]`
 ## renders a few seconds, saves a screenshot and quits. Handy for checking changes without playing.
 func _dev_args() -> void:
 	var args := OS.get_cmdline_user_args()
+	if args.has("--ev-drive-test"):
+		_ev_drive_test()
+		return
 	var i := args.find("--shot")
 	if i < 0:
 		if args.has("--ev") and fleet.electric_car:
@@ -5032,11 +5073,27 @@ func _world_map_image() -> Image:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
-	for path in ["user://worldmap_%s.png" % key, "res://maps/worldmap_%s.mapcache" % key]:
+	var shipped := "res://maps/worldmap_%s.mapcache" % key
+	# Developer packaging mode: produces the same image as normal startup, directly in
+	# the repository, without depending on a user's Godot data directory.
+	if OS.get_cmdline_user_args().has("--bake-world-map"):
+		print("  baking world map ", key)
+		var baked := MapArt.draw()
+		var result := baked.save_png(shipped)
+		if result == OK:
+			print("  baked ", shipped)
+		else:
+			push_error("Cannot save map cache: " + error_string(result))
+		get_tree().quit(0 if result == OK else 1)
+		return baked
+	for path in ["user://worldmap_%s.png" % key, shipped]:
 		if FileAccess.file_exists(path):
 			var cached := Image.new()
-			if cached.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK and cached.get_width() == w: return cached
+			if cached.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK and cached.get_width() == w:
+				print("  world map cache hit: ", path)
+				return cached
 	if OS.get_cmdline_user_args().has("--nomap"): return Image.create(w, int((City.WORLD_Z1 - City.WORLD_Z0) / 4.0), false, Image.FORMAT_RGB8)
+	print("  world map cache miss: generating ", key)
 	var img := MapArt.draw()
 	img.save_png("user://worldmap_%s.png" % key)
 	print("  map key ", key)

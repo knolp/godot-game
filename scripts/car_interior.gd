@@ -987,10 +987,26 @@ func running() -> bool: return st.get("ign", 0) == 2
 func gear() -> String: return GEARS[st.gear]
 func parked_brake() -> bool: return st.parkbrake
 
+func _brake_pressed() -> float:
+	return maxf(_brake, Input.get_action_strength("back") if InputMap.has_action("back") else 0.0)
+
 ## Pedal and steering inputs for this frame, so the systems can react (brake lights, rpm, fuel).
 func set_pedals(accel: float, brake: float) -> void:
+	var pressed := accel > 0.1 and _accel <= 0.1
 	_accel = accel
 	_brake = brake
+	if not car or not car.electric or not pressed: return
+	if not running():
+		toast.emit("Not READY: hold S and press I")
+	elif gear() in ["P", "N"]:
+		toast.emit("Select D or R with E/Q while holding S")
+	elif brake > 0.1:
+		toast.emit("Release the brake (S) to move")
+	elif st.parkbrake and absf(car.v) < 0.5:
+		# Electric parking brake releases when driving away in a powered gear.
+		st.parkbrake = false
+		synth.play("click")
+		toast.emit("Parking brake released")
 
 # ---------- controls ----------
 func press(act: String, dir: int) -> void:
@@ -1008,12 +1024,12 @@ func press(act: String, dir: int) -> void:
 				if absf(car.v) > 2: toast.emit("Stop the car before switching off"); return
 				s.ign = 0
 				synth.play("click")
-			elif _brake > 0.3:
+			elif _brake_pressed() > 0.3:
 				if s.gear != 0 and s.gear != 2: toast.emit("Shift to P or N to start"); return
 				if s.fuel <= 0: toast.emit("Battery empty" if car.electric else "Out of fuel"); return
 				if car.electric:
 					s.ign = 2
-					toast.emit("Ready to drive · release parking brake (P), shift to D (E)")
+					toast.emit("READY · hold S, E three times for D; W to drive")
 					return
 				s.ign = 1
 				s.crank = 0.9
@@ -1121,7 +1137,7 @@ func _shift(d: int) -> void:
 	var s := st
 	var g: int = s.gear + d
 	if g < 0 or g > 3: return
-	if s.gear == 0 and _brake < 0.3:
+	if s.gear == 0 and _brake_pressed() < 0.3:
 		toast.emit("Press the brake (S) to shift out of P")
 		return
 	if (g == 0 or g == 1 or s.gear == 1) and absf(car.v) > 1.5:
@@ -1129,6 +1145,7 @@ func _shift(d: int) -> void:
 		return
 	s.gear = g
 	synth.play("click")
+	if car.electric: toast.emit("Selected " + GEARS[g] + (" · W to move" if running() and g in [1,3] else ""))
 
 func at_pump() -> bool:
 	if car.electric: return false
@@ -1507,7 +1524,9 @@ func hint() -> String:
 	if s.get("refuel", false): return "Refuelling: %d%%" % int(s.fuel * 100)
 	if at_pump() and not running() and s.fuel < 0.97: return "Fuel pump: press G to fill up."
 	if s.ign == 0: return "Hold S (brake) and press I for READY. Click screen tabs to navigate; V: outside view, F: get out." if car.electric else "Hold S (brake) and press I to start. Click any control, or use the keys in the README. V: outside view, F: get out."
-	if s.ign == 1 and s.crank <= 0: return "Ignition on. Hold S and press I to start the engine."
-	if s.parkbrake and gear() != "P": return "Parking brake is on: press P to release."
-	if gear() == "P": return "Hold S and press E to shift out of Park. E/Q change gear: P R N D."
+	if s.ign == 1 and s.crank <= 0: return "Accessory mode. Hold S and press I for READY." if car.electric else "Ignition on. Hold S and press I to start the engine."
+	if s.parkbrake and gear() != "P": return "Parking brake on: W releases it in D/R, or press P." if car.electric else "Parking brake is on: press P to release."
+	if gear() == "P": return "Hold S, press E three times for D or once for R." if car.electric else "Hold S and press E to shift out of Park. E/Q change gear: P R N D."
+	if car.electric and gear()=="N": return "Neutral: press E for D or Q for R."
+	if car.electric and gear()=="R": return "Reverse: W to reverse, S brake; E/Q change gear."
 	return "W gas, S brake, A/D steer. Z/C blinkers, L lights, X wipers, R radio, B horn, N seatbelt."

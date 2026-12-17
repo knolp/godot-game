@@ -1910,8 +1910,12 @@ streets cost about what Midtown's do.
 
 - **Map:** the whole world, hill-shaded, with shallow water round the coasts, the railway and its
   stations, the places, the train, the helicopter, the Cessna, the speedboat, the ferry, the gas
-  station and the taxis. It takes about 20 s to draw the first time and is cached after that. Mouse wheel zooms, drag pans, click sets a waypoint (shown on the minimap too),
+  station and the taxis. A matching pre-rendered world map ships in the repository; without it,
+  redrawing can take over a minute. Mouse wheel zooms, drag pans, click sets a waypoint (shown on the minimap too),
   right-click clears it. On foot you can fast travel to any named place or to the waypoint.
+  When changing world/road scripts, run `godot --headless --path . -- --bake-world-map` before
+  packaging, commit the resulting `maps/worldmap_<key>.mapcache`, and verify a clean startup logs
+  `world map cache hit: res://maps/...`. Do not ship the `.godot/` import cache or user data.
 - **Settings** (saved automatically): mouse sensitivity, invert Y, field of view, render scale,
   shadows, effects (ambient occlusion, bloom, reflections, grass), live rear-view mirror, fog, snowfall, minimap, FPS counter, VSync, volume.
 - **Controls:** every key for walking, the car, the helicopter, the Cessna and the boats.
@@ -2066,7 +2070,9 @@ and reports every call and any time the hull touches land. `--cam` fixes the cam
 
 A modern electric fastback is parked near central København (the position prints as
 `Fjell E4 at ...` at startup). Use the usual brake + I to power up, then S + E
-to shift out of Park, and P to release the parking brake. It starts silently,
+three times for D or once for R, then release S and press W to move in that gear.
+The electronic parking brake releases automatically when accelerating from rest in D/R,
+or can be toggled manually with P. It starts silently,
 has regenerative lift-off/braking and a simplified battery state. Charging
 stations and real vehicle-specific battery physics aren't implemented yet.
 
