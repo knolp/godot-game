@@ -23,8 +23,8 @@ const ZMAX := Z1 + M
 const WATER_Y := -1.6
 # the whole playable world: the island, the northern countryside and the archipelago to the east
 const WORLD_X0 := -9000.0      # (Iceland, far out in the north-west)
-const WORLD_X1 := 5100.0
-const WORLD_Z0 := -5250.0
+const WORLD_X1 := 8500.0
+const WORLD_Z0 := -7200.0
 const WORLD_Z1 := 6400.0
 const BRIDGE_AVE := 4      # 7th Ave runs north out of the city as Road 51 into Finland
 const BRIDGE_ST := 3       # W 49th St runs east onto the bridge to Stadsholmen
@@ -32,6 +32,7 @@ const SOUTH_AVE := 4       # 7th Ave runs south out of the city as the E4 into S
 const BRIDGE_WST := 7      # W 45th St runs west out of the city as the E16 into Norway
 
 static var aland
+static var finland
 static var north: NorthLand = null
 static var arch: Archipelago = null
 static var norway: NorwayLand = null
@@ -100,6 +101,7 @@ static func ground_y(x: float, z: float) -> float:
 	if Planet.far: return Planet.ground(x, z)
 	if moon and moon.contains(x, z): return moon.ground(x, z)
 	if aland and aland.contains(x,z): return aland.ground(x,z)
+	if finland and finland.contains(x,z): return finland.ground(x,z)
 	if rail:
 		var py: float = rail.platform_y(x, z)
 		if py > -90.0: return py
@@ -130,6 +132,7 @@ static func in_world(x: float, z: float, m: float) -> bool:
 	if Planet.far: return true            # out at sea, round the planet: swim where you like
 	if moon and moon.contains(x, z): return moon.contains(x, z, m)
 	if aland and aland.contains(x,z): return aland.terrain(x,z) > -0.6
+	if finland and finland.contains(x,z): return finland.terrain(x,z) > -0.6
 	# the north, west and south edges run straight on into land, so only the east side
 	# (the archipelago) keeps a margin
 	if x >= XMIN and x < XMAX - m and z >= ZMIN and z <= ZMAX: return true
@@ -159,6 +162,7 @@ static func land_y(x: float, z: float) -> float:
 	if Planet.far: return Planet.land(x, z)
 	if moon and moon.contains(x, z): return moon.ground(x, z)
 	if aland and aland.contains(x,z): return aland.terrain(x,z)
+	if finland and finland.contains(x,z): return finland.terrain(x,z)
 	if x >= XMIN and x <= XMAX and z >= ZMIN and z <= ZMAX: return 0.0
 	if north and north.contains(x, z): return north.terrain(x, z)
 	if arch and arch.contains(x, z): return arch.terrain(x, z)
@@ -197,6 +201,7 @@ static func grip(x: float, z: float) -> float:
 	if Planet.far: return Planet.grip(x, z)
 	if moon and moon.contains(x, z): return 0.7
 	if aland and aland.contains(x,z): return aland.grip(x,z)
+	if finland and finland.contains(x,z): return finland.grip(x,z)
 	if north and z < ZMIN - 2 and north.bridge_y(x, z) < -90: return north.grip(x, z)
 	if arch and x > XMAX + 1 and arch.contains(x, z): return arch.grip(x, z)
 	if norway and x < XMIN - 1 and norway.contains(x, z): return norway.grip(x, z)

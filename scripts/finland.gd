@@ -1,0 +1,151 @@
+extends "res://scripts/baltic_land.gd"
+## Compact mainland east of the Tornio river. The western bank is reserved
+## for the Norrland connection. Inland water is cut into the height grid.
+const HANKO := Vector2(4986,-960)
+
+func _grid() -> void:
+	X0 = 2100
+	Z0 = -7100
+	X1 = 8300
+	Z1 = 0
+	NXC = 620
+	NZC = 710
+	MNX = 3100
+	MNZ = 3550
+
+func _features() -> void:
+	region_name = "Suomi"
+	shop_region = "finland"
+	countryside = ["Suomi","Finland"]
+	forest_spacing = 13.5
+	power_lines = false
+
+func contains(x: float,z: float) -> bool:
+	return (x >= 4900 or z <= -2000) and super.contains(x,z)
+
+func _terrain_color(x: float,z: float,h: float,sl: float) -> Color:
+	var green := City.col(0x668746).lerp(City.col(0xa6ad63),smoothstep(-0.4,0.6,n_c.get_noise_2d(x,z)))
+	return green.lerp(City.col(0x928979),maxf(1.0-smoothstep(0.0,2.4,h),smoothstep(0.2,0.5,sl)))
+
+func _ports() -> void:
+	A._begin("Hangon satama",Rect2(4940,-1020,150,130))
+	_clear_rect(4960,-984,5050,-935)
+	A.P.box(4975,1.9,-971,5020,2.68,-948,City.col(0x858585))
+	A.P.box(4994,1.8,-952,5018,6.6,-942,City.col(0xe4c89e))
+	A.P.box(4993,6.6,-953,5019,7.1,-941,City.col(0x435768))
+	A.WIN.box(4996,3.5,-952.1,5016,5.2,-952,Color("d8e5ea"))
+	col.add_box(4994,-952,5018,-942,1.8,7.1)
+	A._label("HANKO   •   HANGÖ",Vector3(5006,5.9,-952.2),0.85,Color("143754"),PI)
+	_sign(Vector2(4998,-967),"MAARIANHAMINA   [Y]",Color("195392"),PI/2)
+	A._end()
+	_sign(Vector2(3707,-411),"HANKO   [U]",Color("195392"),PI/2)
+
+func _settlements() -> void:
+	for place in places:
+		var c := Vector2(place[1],place[2])
+		var radius := float(place[3])
+		A._begin(place[0],Rect2(c-Vector2.ONE*radius,Vector2.ONE*radius*2))
+		for r in roads:
+			if r.kind == "street" and r.w >= 3.5 and r.name.begins_with(place[0]+" "):
+				_street_lamps(r.name,19,1200,46)
+		A._end()
+	for r in roads:
+		if r.kind != "main": continue
+		var names: PackedStringArray = r.name.rsplit(" ",true,1)[0].split(" – ")
+		for end in [0,-1]:
+			var p: Vector2 = r.pts[end]
+			var length := 0.0
+			for i in range(1,r.pts.size()):
+				var q: Vector2 = r.pts[i if end == 0 else -1-i]
+				length += p.distance_to(q)
+				var dir := (q-p).normalized()
+				p = q
+				if length < 35: continue
+				var verge := q + dir.orthogonal()*6.5
+				if mask_at(verge.x,verge.y) & M_ROAD or col.hits(verge.x,verge.y,3.5,1.5): continue
+				_sign(verge,names[end].to_upper(),Color("165a96"),atan2(dir.x,dir.y))
+				break
+	A._begin("Suomi streets",Rect2(X0,Z0,X1-X0,Z1-Z0))
+	_furnish(A.P,A.WIN)
+	A._end()
+
+func build() -> void:
+	_survey("res://data/finland.json")
+	_ports()
+	_landmarks()
+	_settlements()
+	_terrain_mesh()
+	_road_meshes()
+	_forests()
+
+# Keep each landmark in a separate streaming cell. The hardstanding and
+# collision footprints use the same local origin as the surrounding lots.
+func _square(title: String,x: int,z: int,r: int) -> void:
+	A._begin(title,Rect2(x-40,z-40,80,80))
+	_stamp(x,z,r+6,M_CLEAR)
+	A.P.box(x-r,2.4,z-r,x+r,2.66,z+r,City.finish(City.col(0xb9b097),"slabs"))
+
+func _landmarks() -> void:
+	var stone := City.col(0xb2937c)
+	var copper := City.col(0x54897e)
+	var pale := City.col(0xeee9d9)
+	var brick := City.finish(City.col(0xa34b38),"brick")
+	var iron := City.col(0x343b40)
+	var glass := Color("bdcfdb")
+	# Helsinki's granite station frontage and its copper clock tower.
+	_square("Rautatieasema",6225,-729,12)
+	A.WALL.box(6212,2, -736,6238,14,-722,stone)
+	A.P.box(6211,14,-737,6239,14.7,-721,copper)
+	col.add_box(6212,-736,6238,-722,2,14.7)
+	for i in range(-4,5):
+		var x := 6225+i*2.6
+		A.WIN.box(x-1,4,-736.1,x+1,11-absf(i)*0.45,-736,glass)
+		A.P.box(x-1,4,-736.2,x+1,4.2,-736,iron)
+	A._label("HELSINKI  •  HELSINGFORS",Vector3(6225,12.5,-736.15),0.78,iron,PI)
+	A.WALL.box(6230,13,-734,6237,34,-727,stone)
+	for i in 4:
+		var angle := i*PI/2
+		var clock := Vector3(6233.5,30,-730.5)+Vector3(sin(angle),0,cos(angle))*3.54
+		A._label("XII\nIX    III\nVI",clock,0.65,iron,angle,0)
+	A.WALL.pyramid(6233.5,-730.5,3.8,34,6,copper)
+	A._end()
+	# The white portico and five domes above the harbour district.
+	_square("Tuomiokirkko",6357,-625,15)
+	A.WALL.box(6346,2.5,-635,6368,19,-615,pale)
+	col.add_box(6346,-635,6368,-615,2,19)
+	A.P.box(6345,18,-636,6369,20,-611,pale)
+	for i in 6:
+		Props.cyl(A.P,Vector3(6347+i*4,2.6,-612),0.74,16,pale)
+		col.add_circle(6347+i*4,-612,0.74,2,19)
+	for delta in [Vector2.ZERO,Vector2(-8,-7),Vector2(-8,7),Vector2(8,-7),Vector2(8,7)]:
+		var radius := 5.3 if delta == Vector2.ZERO else 2.0
+		var base := Vector3(6357+delta.x,20,-625+delta.y)
+		Props.cyl(A.P,base,radius,1.4*radius,pale,18)
+		for j in 10:
+			var width := radius*sqrt(1.0-pow(j/10.0,2))
+			Props.cyl(A.P,base+Vector3.UP*radius*(1.4+j*0.1),width,radius*0.105,copper,18)
+		Props.cyl(A.P,base+Vector3.UP*radius*2.4,0.12,radius*0.6,City.col(0xe4c273))
+	A._end()
+	_square("Tampereen tehdas",6158,-2091,12)
+	A.WALL.box(6145,2,-2099,6171,16,-2084,brick)
+	A.P.box(6144,16,-2100,6172,16.7,-2083,iron)
+	col.add_box(6145,-2099,6171,-2084,2,17)
+	for floor_i in 3:
+		for i in 8:
+			var x := 6147.0+i*3.1
+			var y := 4+floor_i*4
+			A.WIN.box(x-0.8,y,-2084,x+0.8,y+2.6,-2083.9,glass)
+			A.P.box(x-0.06,y,-2084,x+0.06,y+2.6,-2083.8,iron)
+	for x in [6150,6166]:
+		Props.cyl(A.P,Vector3(x,16,-2095),1.85,29,brick,14)
+		Props.cyl(A.P,Vector3(x,44,-2095),2.15,1.3,iron,14)
+	A._end()
+	_square("Savonlinna",7418,-2016,15)
+	var granite := City.finish(City.col(0x86817b),"stone")
+	A.WALL.box(7408,2,-2024,7428,13,-2008,granite)
+	col.add_box(7408,-2024,7428,-2008,2,13)
+	for q in [Vector2(7409,-2023),Vector2(7427,-2023),Vector2(7418,-2008)]:
+		Props.cyl(A.P,Vector3(q.x,2,q.y),5,18,granite,16)
+		Fyrisstad._spire(A.P,q,20,5.6,9,iron)
+		col.add_circle(q.x,q.y,5,2,20)
+	A._end()

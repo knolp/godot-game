@@ -118,6 +118,11 @@ func build(lines: Array, places: Array) -> void:
 				if not _owners.has(key): _owners[key] = i
 			ids.append(id)
 		chains[i] = ids
+	# Trimming a short overhang can leave an unused point in AStar.
+	# Exclude those from nearest-road queries once all junctions are connected.
+	for id in graph.get_point_ids():
+		if graph.get_point_connections(id).is_empty():
+			graph.set_point_disabled(id)
 	_points.clear()
 	for t in places:
 		var p := Vector2(t[1],t[2])

@@ -47,6 +47,10 @@ static func draw(k := 4.0) -> Image:
 				gh = City.aland.terrain(x,z)
 				c = City.aland.map_color(x,z)
 				if City.aland.mask_at(x,z) & NorwayLand.M_ROAD: kd = 2
+			elif City.finland and City.finland.contains(x,z):
+				gh = City.finland.terrain(x,z)
+				c = City.finland.map_color(x,z)
+				if City.finland.mask_at(x,z) & NorwayLand.M_ROAD: kd = 2
 			elif City.norway and City.norway.contains(x, z):
 				gh = City.norway.terrain(x, z)
 				c = City.norway.map_color(x, z)

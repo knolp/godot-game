@@ -1083,8 +1083,10 @@ func _sign(p: Vector2, text: String, bg: Color, yaw: float) -> void:
 		board.add_child(l)
 
 # ---------- forests ----------
+var forest_spacing := 9.5
+
 func _forests() -> void:
-	var step := 9.5
+	var step := forest_spacing
 	var summer := {}      # tile key -> list of [kind, pos, s] for the archipelago planter
 	var winter_s := {}
 	var winter_b := {}

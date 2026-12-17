@@ -27,6 +27,13 @@ func run() -> void:
 	check(nav.status=="No connected driving route" and nav.route_points.is_empty(),"No phantom path over water")
 	nav.update(Vector3(900,0,900),0,1,true)
 	check(nav.status=="No road coverage","No coverage handling")
+	var junction := preload("res://scripts/road_network.gd").new()
+	junction.build([
+		{"kind":"street","w":3.0,"pts":PackedVector2Array([Vector2(-1,0),Vector2(12,0)]),"h":[0,0]},
+		{"kind":"street","w":3.0,"pts":PackedVector2Array([Vector2(0,-8),Vector2(0,8)]),"h":[0,0]},
+	],[])
+	var nearest := junction.graph.get_closest_point(Vector3(-1,0,0))
+	check(junction.xy(nearest).is_equal_approx(Vector2.ZERO),"Ignore trimmed overhang when snapping to a junction")
 	var scene := Node3D.new()
 	root.add_child(scene)
 	var car := Vehicle.new()
