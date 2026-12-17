@@ -10,6 +10,7 @@ const SIG_CYCLE := 58.0
 var col := CityCollision.new()
 var city: CityBuilder
 var fleet: CarFleet
+const Aland = preload("res://scripts/aland.gd")
 var player: Player
 var tod: TimeOfDay
 var hud: Hud
@@ -185,6 +186,10 @@ func _ready() -> void:
 	await _load_step("Raising Iceland: lava, ice and Reykjavík's tin roofs", 0.74)
 	iceland.build()
 	City.iceland = iceland
+	await _load_step("Planting the birches of Mariehamn", 0.78)
+	City.aland = Aland.new(self,col,arch,"Aland")
+	City.aland.build()
+	city.parked.append_array(City.aland.parked)
 	city.parked.append_array(iceland.parked)
 	await _load_step("Laying the railway, parking the cars", 0.8)
 	rail.build(self, col)
@@ -235,6 +240,7 @@ func _ready() -> void:
 	var continental := preload("res://scripts/scandinavian_roads.gd").new()
 	continental.setup(south,denmark)
 	interior.ev_display.navigation.register_network("Scandinavia",continental)
+	interior.ev_display.navigation.register_network("Åland",City.aland.network)
 	interior.toast.connect(hud.show_toast)
 	interior.exit_requested.connect(_exit_car)
 	heli = Helicopter.new()
@@ -558,6 +564,33 @@ func _ev_drive_test() -> void:
 ## renders a few seconds, saves a screenshot and quits. Handy for checking changes without playing.
 func _dev_args() -> void:
 	var args := OS.get_cmdline_user_args()
+	if args.has("--aland-test"):
+		var ok := true
+		for place in City.aland.places:
+			var route: PackedInt64Array = City.aland.network.route("Västerhamn",place[0])
+			print("  Västerhamn to ",place[0],": ",route.size()," nodes")
+			ok = ok and not route.is_empty()
+		var blocked := 0
+		for road in City.aland.roads:
+			if road.kind == "walk": continue
+			for p in road.pts:
+				if not City.in_world(p.x,p.y,1) or col.hits(p.x,p.y,City.ground_y(p.x,p.y)+0.9,1):
+					blocked += 1
+		print("  Åland blocked samples: ",blocked)
+		for vehicle in [null,fleet.cars[0]]:
+			driving = vehicle
+			_fast_travel(Aland.ABO)
+			for destination in [Aland.QUAY,Aland.ABO]:
+				var port := _aland_destination()
+				print("  ferry from ",Vector2(player.x,player.z)," to ",port," car ",driving != null)
+				if port != destination:
+					ok = false
+					break
+				_fast_travel(port)
+				if Vector2(player.x,player.z).distance_to(port) > 22: ok = false
+		print("  Åland test: ",ok and blocked == 0)
+		get_tree().quit(0 if ok and blocked == 0 else 1)
+		return
 	if args.has("--ev-drive-test"):
 		_ev_drive_test()
 		return
@@ -3503,6 +3536,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				ui.close()
 				get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_Y:
+		var port := _aland_destination()
+		if port != Vector2.INF:
+			_fast_travel(port)
+			return
 	if walk.aboard and not walk.driving and walk.vehicle is Train and event.is_action_pressed("jump"):
 		walk.vehicle.cockpit.press("EMERG",1)
 		return
@@ -5069,7 +5107,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "summer_isles", "norway", "south", "denmark", "iceland", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
+	for f in ["scripts/aland.gd", "data/aland.json", "data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
@@ -5345,7 +5383,19 @@ func _process(delta: float) -> void:
 		_update_hint()
 	_tk("hud")
 
+func _aland_destination() -> Vector2:
+	if flying or on_ferry or skydiving or walk.aboard or interiors.inside != "" or Planet.far: return Vector2.INF
+	if driving and absf(driving.v) > 1.0: return Vector2.INF
+	var p := Vector2(driving.x,driving.z) if driving else Vector2(player.x,player.z)
+	if p.distance_to(Aland.ABO) < 23: return Aland.QUAY
+	if p.distance_to(Aland.QUAY) < 23: return Aland.ABO
+	return Vector2.INF
+
 func _update_hint() -> void:
+	var port := _aland_destination()
+	if port != Vector2.INF:
+		hud.set_hint("Y  •  Ferry to " + ("Mariehamn" if port == Aland.QUAY else "Åbo"))
+		return
 	var t: String
 	if walk.aboard and not walk.driving:
 		hud.set_hint(walk.hint())
@@ -5488,6 +5538,9 @@ func _update_snow() -> void:
 func _feed_menu() -> void:
 	hud.visible = false
 	var mk := []
+	for p in City.aland.places:
+		mk.append([Vector2(p[1],p[2]),Color("f4f0e6"),p[0],true])
+	mk.append([Aland.ABO, Color("98daf5"), "Åbo – Ålandsfärjan", true])
 	for p in north.places:
 		if p[0] != "Kuusijärvi church": mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
 	mk.append([Vector2(City.ave_x(4), City.st_z(5)), Color("f4f0e6"), "Midtown", true])

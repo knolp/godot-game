@@ -490,7 +490,9 @@ func _carve_roads() -> void:
 		# no triangle of the coarse grid can poke up through the asphalt
 		if bestd[n] < 24.0 and not _keep_ground(X0 + (n % (NXC + 1)) * CS, Z0 + (n / (NXC + 1)) * CS):
 			H[n] = lerpf(besth[n] - 0.3, H[n], smoothstep(9.5, 24.0, bestd[n]))
-	# mask and lookup cells
+	_index_roads()
+
+func _index_roads() -> void:
 	for ri in roads.size():
 		var r: Dictionary = roads[ri]
 		var pts: PackedVector2Array = r.pts

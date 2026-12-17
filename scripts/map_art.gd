@@ -43,6 +43,10 @@ static func draw(k := 4.0) -> Image:
 					c = Color("6c7076"); kd = 2
 				elif m & NorthLand.M_PAD: c = Color("c4c8cc")
 				else: c = World.map_color(x, z, gh)
+			elif City.aland and City.aland.contains(x,z):
+				gh = City.aland.terrain(x,z)
+				c = City.aland.map_color(x,z)
+				if City.aland.mask_at(x,z) & NorwayLand.M_ROAD: kd = 2
 			elif City.norway and City.norway.contains(x, z):
 				gh = City.norway.terrain(x, z)
 				c = City.norway.map_color(x, z)

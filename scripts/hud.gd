@@ -387,6 +387,14 @@ func update_signs(px: float, pz: float, yaw: float, extra: String) -> void:
 		map.px = px; map.pz = pz; map.yaw = yaw
 		map.queue_redraw()
 		return
+	if City.aland and City.aland.contains(px,pz):
+		var place: Array = City.aland.place_name(px,pz)
+		sign1.text = place[0]
+		sign2.text = place[1]
+		_heading(yaw, extra)
+		map.px = px; map.pz = pz; map.yaw = yaw
+		map.queue_redraw()
+		return
 	if City.iceland and City.iceland.contains(px, pz):
 		var isn: Array = City.iceland.place_name(px, pz)
 		sign1.text = isn[0]

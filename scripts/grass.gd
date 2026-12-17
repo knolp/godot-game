@@ -68,6 +68,7 @@ func _green(mc: Color) -> bool:
 	return mc.g >= mc.r * 1.04 and mc.g >= mc.b * 1.15 and mc.g >= 0.2
 
 func _on_road(x: float, z: float) -> bool:
+	if City.aland and City.aland.contains(x,z): return City.aland.mask_at(x,z) & NorwayLand.M_ROAD != 0
 	for cs in clear_spots:
 		if Vector2(x, z).distance_to(cs[0]) < cs[1]: return true
 	if City.north and City.north.contains(x, z): return City.north.mask_at(x, z) & (NorthLand.M_ROAD | NorthLand.M_PAD) != 0
