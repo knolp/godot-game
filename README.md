@@ -245,11 +245,18 @@ smaller and wilder further out:
   red, Stortorget, the palace, Storkyrkan's copper spire, and the speedboat jetty (BÅTPLATS).
 - **Lustgården**, over Lustbron: park island with the Gröna Ängen funfair (Ferris wheel and
   drop tower), a museum, villas and old oaks.
-- **Granö** and **Tallholmen**: pine forest islands.
+- **Granö** has a path from the ferry through the pines to the swimming jetty on its
+  western shore. **Tallholmen** has a picnic clearing and a woodland trail.
 - **Ytterholm**: fishing village with stone quays, a pilot tower, Värdshuset inn and Båtmacken,
   the fuel dock.
 - **Rödholmen**: falu-red cabins with white corners (röda hus med vita knutar), flagpoles,
   private jetties with rowboats, boathouses and a sauna.
+- **Rönnvik** is the last ferry stop. Walk south from the north landing past the bell
+  tower to the guest harbour. Press **F** by the green market stall to trade or at
+  the noticeboard to check jobs. If arriving by speedboat, use the open east side
+  of the guest pier. The small craft passing through the sounds are scenery.
+- **Björksund**, **Långskär**, **Ängsö**, **Lindholmen** and **Kummelö** have summer
+  houses with private docks. Look for their names on the map.
 - Gardens round the houses: white picket fences or gärdsgårdar (slanted pole fences), mown
   lawns, lilacs, apple trees, flower beds, garden tables, woodpiles, washing lines and the odd dass.
 - Spruce, pine, birch and juniper woods with blueberry and heather, wild flowers in the meadows,
@@ -270,7 +277,7 @@ or a jetty. The helm has clickable gauges, key, switches, horn, wheel and thrott
 ### Ferry M/S Tärnan
 
 A slow 34 m archipelago ferry on a timetable: Stadsholmen, Lustgården, Granö, Ytterholm,
-Rödholmen and back, 25 s at each jetty. The sign on each jetty shows how long until the next
+Rödholmen, Rönnvik and back, 25 s at each jetty. The sign on each jetty shows how long until the next
 call. Walk up to the gangway and press **F** to board, walk around the deck, and press **F** at
 the jetty side to go ashore. At the bow, **F** takes the helm (**W/S** engine, **A/D** rudder);
 **F** again hands back to the autopilot, which picks the route up again. The route is worked

@@ -28,6 +28,7 @@ var R := Rng.new(9182)
 var n_rock := FastNoiseLite.new()
 var n_low := FastNoiseLite.new()
 
+var summer := preload("res://scripts/summer_isles.gd").new()
 var islands: Array = []      # {name, c: Vector2, rx, rz, rot, h, plat, rough, kind, seed}
 var grid := {}               # cell key -> island indices
 var jetties: Array = []      # [x0, z0, x1, z1, y]
@@ -129,7 +130,8 @@ func _layout() -> void:
 		var kind := "rock" if x > 1900 or R.next() < 0.5 else "forest"
 		_isl("", p, r, r * (0.6 + R.next() * 0.4), 2.5 + r * 0.12 + R.next() * 3.0, kind, NAN, R.next() * 3.0, 0.5)
 		made += 1
-	_index()
+	summer.layout(self)
+	print("  ferry route: %d points, %d stops" % [route.size(), stops.size()])
 
 func _index() -> void:
 	grid.clear()
@@ -283,7 +285,6 @@ func _ferry_route() -> void:
 		var nx: Dictionary = seq[(i + 1) % seq.size()]
 		for m in _path_to(seq[i].p, nx.p):
 			route.append({"p": m, "stop": -1})
-	print("  ferry route: %d points, jetties %s" % [route.size(), str(stops.map(func(s): return int(s.len)))])
 
 func _route_dist(p: Vector2) -> float:
 	var best := INF
@@ -315,6 +316,7 @@ func _island_h(isl: Dictionary, x: float, z: float) -> float:
 	var d := sqrt(a * a + b * b) / wob
 	if d > 1.4: return -99.0
 	var t := 1.0 - d
+	if isl.kind=="harbour": return summer.relief(dx,dz,d,n_rock.get_noise_2d(x,z))
 	var rough: float = isl.rough
 	if not is_nan(isl.plat):
 		var base := lerpf(-5.0, isl.plat, smoothstep(-0.16, 0.08, t))
@@ -434,14 +436,18 @@ func build() -> void:
 			"oldtown": _old_town(isl)
 			"park": _park(isl)
 			"village": _village(isl)
+			"harbour", "summer": summer.build(self,isl)
 			"cabins": _cabins(isl)
-			"forest": _forest(isl, 2.0)
+			"forest":
+				if isl.name in ["Granö","Tallholmen"]: summer.grove(self,isl)
+				else: _forest(isl, 2.0)
 			"rock": _rock_isle(isl)
-		_nature(isl)
+		if isl.kind!="harbour": _nature(isl)
 		_end()
 	_wildflowers()
 	_begin("ferry jetties", Rect2(X0, Z0, X1 - X0, Z1 - Z0))
 	for s in stops: _ferry_jetty(s)
+	summer.traffic(self)
 	_sea_marks()
 	_end()
 	places.append(["Stadsholmen", 600.0, -95.0, 175.0, "Old town"])
@@ -510,6 +516,7 @@ func set_night(emis: float) -> void:
 	if lighthouse_light: lighthouse_light.visible = emis > 0.3
 
 func animate(dt: float) -> void:
+	summer.animate(dt)
 	for s in spinners:
 		s[0].rotate_object_local(s[1], s[2] * dt)
 		if s.size() > 3:
@@ -524,7 +531,7 @@ func animate(dt: float) -> void:
 # ---------- terrain mesh ----------
 func _island_mesh(isl: Dictionary) -> void:
 	var m: float = maxf(isl.rx, isl.rz) * 1.38
-	var cs := clampf(m / 38.0, 1.6, 6.0)
+	var cs := 2.0 if isl.kind=="harbour" else clampf(m / 38.0, 1.6, 6.0)
 	var n := int(ceil(m * 2.0 / cs))
 	var x0: float = isl.c.x - m
 	var z0: float = isl.c.y - m
@@ -533,7 +540,7 @@ func _island_mesh(isl: Dictionary) -> void:
 	H.resize(s * s)
 	for j in s:
 		for i in s:
-			H[j * s + i] = terrain(x0 + i * cs, z0 + j * cs)
+			H[j * s + i] = _island_h(isl,x0+i*cs,z0+j*cs) if isl.kind in ["summer","harbour"] else terrain(x0+i*cs,z0+j*cs)
 	var pos := PackedVector3Array()
 	var cols := PackedColorArray()
 	pos.resize(s * s); cols.resize(s * s)
@@ -560,7 +567,7 @@ func _island_mesh(isl: Dictionary) -> void:
 				"oldtown": veg = 0.35
 				"village": veg = 0.75
 				"park": veg = 0.9
-				"forest", "cabins": veg = 0.9
+				"forest", "cabins", "summer", "harbour": veg = 0.9
 				_: veg = 0.35
 			var v := smoothstep(0.2, 2.5, h + 1.6) * (1.0 - smoothstep(0.35, 0.8, sl)) * veg * smoothstep(-0.4, 0.2, n_low.get_noise_2d(x * 2, z * 2) + veg - 0.4)
 			var g := grass.lerp(grass2, 0.5 + 0.5 * nz) if isl.kind == "park" else forest.lerp(grass, 0.4 + 0.4 * nz)
@@ -902,7 +909,7 @@ func _nature(isl: Dictionary) -> void:
 				var q := p + tang * (R.next() * 2 - 1) * 5.0 + Vector2(cos(a), sin(a)) * (R.next() * 2 - 1) * 1.5
 				var qh := terrain(q.x, q.y)
 				if qh < -1.4 and qh > -3.3: _tree("reed", q.x, q.y, 0.8 + R.next() * 0.5)
-	if isl.kind in ["park", "cabins", "village", "forest"]:
+	if isl.kind in ["park", "cabins", "village", "forest","summer"]:
 		for k in int(area * 0.006):
 			var p: Vector2 = rand_pt.call(1.0)
 			var h := terrain(p.x, p.y)
@@ -1871,9 +1878,9 @@ func _park(isl: Dictionary) -> void:
 	parked.append([c.x - 120, c.y - 30, 0.0])
 	parked.append([c.x - 113, c.y - 30, 0.0])
 
-func _path(a: Vector2, b: Vector2, hw: float, colr: Color) -> void:
+func _path(a: Vector2, b: Vector2, hw: float, colr: Color, spacing := 4.0) -> void:
 	_paths.append([a, b, hw])
-	var n := maxi(1, int(a.distance_to(b) / 4.0))
+	var n := maxi(1, int(a.distance_to(b) / spacing))
 	var dir := (b - a).normalized()
 	var nrm := Vector2(-dir.y, dir.x)
 	for k in n:
@@ -2178,6 +2185,7 @@ func _ferry_jetty(s: Dictionary) -> void:
 	_jetty(minf(a.x, b.x), minf(a.y, b.y), maxf(a.x, b.x), maxf(a.y, b.y))
 	# yellow-and-blue timetable sign at the landward end
 	var sp := shore - dir * 2.0
+	if s.name == "Rönnvik": sp += s.axis * 1.65
 	var gy := maxf(terrain(sp.x, sp.y), DECK_Y)
 	P.box(sp.x - 0.06, gy, sp.y - 0.06, sp.x + 0.06, gy + 2.6, sp.y + 0.06, _c(0x2b2b2b))
 	var yaw := atan2(-dir.x, -dir.y) + PI

@@ -4554,6 +4554,8 @@ func _interaction(me: Vector3) -> String:
 	if hrafn and hrafn.nearby_doc(me) >= 0: return "hr_doc"
 	_carcass = wildlife.carcass_near(me)
 	if not _carcass.is_empty(): return "carcass"
+	if me.distance_to(arch.summer.market)<2.4: return "isle_shop"
+	if me.distance_to(arch.summer.board)<2.35: return "board"
 	if Jaktbod.counter != Vector3.INF and me.distance_to(Jaktbod.counter) < 2.6: return "counter"
 	if Jaktbod.board != Vector3.INF and me.distance_to(Jaktbod.board) < 2.2: return "board"
 	if stuga_sign and stuga_sign.visible and me.distance_to(Stuga.sign_p) < 2.6: return "sign"
@@ -4627,7 +4629,7 @@ func _interact(what: String, me: Vector3) -> void:
 			inv.save()
 			Stuga.refresh(inv)
 			hud.show_toast(msg)
-		"counter": shop_ui.open(0)
+		"counter", "isle_shop": shop_ui.open(0)
 		"board": shop_ui.open(2)
 		"sign":
 			if inv.money < Stuga.PRICE:
@@ -4991,7 +4993,7 @@ func _world_map_image() -> Image:
 	# keyed on the contents of the scripts that shape the land, so a copy drawn before shipping
 	# (maps/worldmap_<key>.mapcache) is used as long as none of them has changed
 	var key := ""
-	for f in ["city", "north", "archipelago", "norway", "south", "denmark", "iceland", "world", "map_art", "railway"]:
+	for f in ["city", "north", "archipelago", "summer_isles", "norway", "south", "denmark", "iceland", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
 	for f in ["data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
@@ -5319,6 +5321,7 @@ func _update_hint() -> void:
 			"hr_doc": t = "F: read it"
 			"carcass": t = "F: field-dress the %s" % Wildlife.SPECIES[_carcass.sp].name.split(" (")[0].to_lower()
 			"door": t = interiors.door_hint(_door)
+			"isle_shop": t = "F: Rönnviks handel (buy and sell)"
 			"counter": t = "F: Jakt & Fiske, the counter (buy, sell)"
 			"board": t = "F: the noticeboard (jobs)"
 			"sign": t = "F: buy the cabin, %s kr (you have %s)" % [ShopUI._kr(Stuga.PRICE), ShopUI._kr(inv.money)]
@@ -5418,7 +5421,7 @@ func _feed_menu() -> void:
 	for tw in wheels2: mk.append([Vector2(tw.global_position.x, tw.global_position.z), Color("e8e030") if tw.kind == TwoWheeler.BIKE else Color("e04a3a"), tw.label, false])
 	for st in arch.stops: mk.append([st.gang, Color("0062a3"), "", false])
 	for p in arch.places:
-		if p[4] in ["Old town", "Park island", "Harbour village", "Red cabins", "Lighthouse"]: mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
+		if p[4] in ["Old town", "Park island", "Harbour village", "Red cabins", "Lighthouse", "Handel & gästhamn", "Sommarstugor"]: mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
 	for p in norway.places:
 		if p[0] in ["Fjordbu", "Urnes stavkyrkje", "Utsikten", "Fjellstua", "Reinvik", "Sieiddevárri", "Systrene"]: mk.append([Vector2(p[1], p[2]), Color("f4f0e6"), p[0], true])
 	for p in south.places:
