@@ -277,7 +277,7 @@ var craters: Array = []      # [centre, radius, depth]: open pits
 
 func _natural(x: float, z: float) -> float:
 	var p := Vector2(x, z)
-	var h := World.height(x, z)
+	var h := World.nordland_join(x,z,World.height(x,z))
 	for cr in craters:
 		var d: float = p.distance_to(cr[0])
 		if d < cr[1] * 1.6:
@@ -376,6 +376,9 @@ func _layout_roads() -> void:
 	_road("E8", [Vector3(-1690, NAN, -1150), Vector3(-1610, NAN, -1250), Vector3(-1520, NAN, -1380), Vector3(-1400, NAN, -1520), Vector3(-1280, NAN, -1640),
 		Vector3(-1140, NAN, -1712), Vector3(-1040, NAN, -1728), Vector3(FIN_X + 1.0, fh, -1730)], 3.6, "tundra")
 	_road("Siidageaidnu", [Vector3(-1400, NAN, -1520), Vector3(-1450, NAN, -1600), Vector3(-1560, NAN, -1720), Vector3(-1680, NAN, -1840), Vector3(-1760, NAN, -1960)], 2.6, "track")
+	_road("E6", [Vector3(-1900,NAN,-1200),Vector3(-1930,NAN,-1290),Vector3(-2090,NAN,-1500),
+		Vector3(-2210,NAN,-1740),Vector3(-2180,NAN,-2000),Vector3(-2230,NAN,-2200),
+		Vector3(-2160,NAN,-2430),Vector3(-2180,2.6,-2620),Vector3(-2180,2.6,-2700)],4.5,"main")
 	_road("Fjordvegen", [Vector3(-1460, NAN, 335), Vector3(-1470, NAN, 395), Vector3(-1600, NAN, 440), Vector3(-1760, NAN, 455), Vector3(-1900, NAN, 478), Vector3(-1945, NAN, 486)], 3.0, "main")
 
 func _spline3(ctrl: Array, step := 3.0) -> Array:

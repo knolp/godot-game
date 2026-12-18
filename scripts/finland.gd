@@ -3,14 +3,29 @@ extends "res://scripts/baltic_land.gd"
 const HANKO := Vector2(4986,-960)
 
 func _grid() -> void:
-	X0 = -1000
+	X0 = -3400
 	Z0 = -7100
 	X1 = 8300
 	Z1 = 0
-	NXC = 930
+	NXC = 1170
 	NZC = 710
-	MNX = 4650
+	MNX = 5850
 	MNZ = 3550
+
+func _load_grid(plan: Dictionary) -> void:
+	# Both surveys use 10 m samples from the same northern edge.
+	var west: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/nordland.json"))
+	H.fill(-8.0)
+	for tile in [[plan,931,711,240],[west,541,441,0]]:
+		var width: int = tile[1]
+		var rows: int = tile[2]
+		var src := Marshalls.base64_to_raw(tile[0].heights).decompress(width*rows*4,FileAccess.COMPRESSION_GZIP).to_float32_array()
+		for j in rows:
+			var start: int = j*(NXC+1)+tile[3]
+			for i in width:
+				H[start+i] = src[j*width+i]
+	for key in ["roads","places","buildings"]:
+		plan[key].append_array(west[key])
 
 func _features() -> void:
 	region_name = "Suomi"
@@ -31,16 +46,28 @@ func on_deck(x: float,z: float,margin := 0.0) -> bool:
 	return x >= 2435 and x <= 2490 and absf(z-BORDER_Z) <= 4.65-margin
 
 func ground(x: float,z: float) -> float:
+	if x < 20 and z <= NorthLand.TZ0 and mask_at(x,z) & M_ROAD:
+		var y := road_y(x,z)
+		if not is_nan(y): return y+0.12
 	return LEVEL+0.12 if on_deck(x,z) else super.ground(x,z)
 
 func map_color(x: float,z: float) -> Variant:
 	if on_deck(x,z): return Color("625957")
 	var color: Variant = super.map_color(x,z)
 	if color == null or mask_at(x,z) & M_ROAD or town.built_at(x,z): return color
-	return color.lerp(Color("e5ebef"),winter_at(x,z))
+	return _mountain_color(color,x,z,terrain(x,z))
+
+func _mountain_color(color: Color,x: float,z: float,h: float) -> Color:
+	var snow := winter_at(x,z)
+	if x < 1600 and h > 18:
+		color = color.lerp(Color("827f79"),smoothstep(18,76,h))
+		snow = maxf(snow,smoothstep(58,116,h+30*n_f.get_noise_2d(x,z)))
+	return color.lerp(Color("e5ebef"),snow)
 
 func place_name(x: float,z: float) -> Array:
 	var result := super.place_name(x,z)
+	if result == countryside and x < -350+maxf(0,-z-4800)*0.27+maxf(0,-z-6280)*1.5:
+		return ["Troms" if z < -5400 else "Nordland","Norge"]
 	if result == countryside and x < 2450: return ["Norrland","Sverige"]
 	return result
 
@@ -73,7 +100,7 @@ func _build_network() -> void:
 			lines.append(r)
 		var west: Dictionary = lines[-1]
 		for road in City.norway.roads:
-			if road.name not in ["E8","Kystvegen","Trollvegen","E16","Fjordvegen"]: continue
+			if road.name not in ["E6","E8","Kystvegen","Trollvegen","E16","Fjordvegen"]: continue
 			if road.name == "E8":
 				# Same crossing, but the Norwegian end sampled the carved ground.
 				var heights: PackedFloat32Array = west.h.duplicate()
@@ -86,6 +113,7 @@ func _build_network() -> void:
 
 # Feather the existing snowy region into the new coast along the valleys.
 func winter_at(x: float,z: float) -> float:
+	if z < -6350 and x < 1800: return smoothstep(-6350,-6890,z)*smoothstep(1800,950,x)
 	if z < -3150 or x > 1500 or z > NorthLand.TZ0: return 0.0
 	var depth := NorthLand.TZ0-z
 	var edge := 220.0+110.0*n_d.get_noise_2d(x,z)+65.0*n_f.get_noise_2d(x,z)
@@ -94,7 +122,7 @@ func winter_at(x: float,z: float) -> float:
 func _terrain_color(x: float,z: float,h: float,sl: float) -> Color:
 	var green := City.col(0x668746).lerp(City.col(0xa6ad63),smoothstep(-0.4,0.6,n_c.get_noise_2d(x,z)))
 	var ground_color := green.lerp(City.col(0x928979),maxf(1.0-smoothstep(0.0,2.4,h),smoothstep(0.2,0.5,sl)))
-	return ground_color.lerp(City.col(0xe5ebef),winter_at(x,z))
+	return _mountain_color(ground_color,x,z,h)
 
 func _ports() -> void:
 	A._begin("Hangon satama",Rect2(4940,-1020,150,130))

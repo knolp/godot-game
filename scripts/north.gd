@@ -241,6 +241,7 @@ func _base() -> void:
 				# Keep the original headlands, filling only the low gap between them.
 				var union := maxf(h,shore)
 				h = lerpf(h,lerpf(union,shore,smoothstep(-2410,-2660,z)),smoothstep(-2200,-2380,z))
+			h = World.nordland_join(x,z,h)
 			if town: h = town.ground(x, z, h)
 			H[j * (NXC + 1) + i] = h
 

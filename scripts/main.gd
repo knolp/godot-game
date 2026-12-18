@@ -572,14 +572,15 @@ func _bothnia_test() -> bool:
 	var net = City.finland.network
 	var car := Vehicle.new()
 	var ok := true
-	for start in ["Midtown north","Reinvik","Fjordbu","Kiruna","Sundsvall"]:
+	for start in ["Tromsø","Midtown north","Reinvik","Fjordbu","Kiruna","Sundsvall"]:
 		var ids: PackedInt64Array = net.route(start,"Helsinki")
 		print("  ",start," to Helsinki: ",ids.size()," nodes")
 		if ids.is_empty(): ok = false
 	var seen := {}
 	var hits := 0
 	var samples := 0
-	for pair in [["Midtown north","Sundsvall"],["Reinvik","Kiruna"],["Sundsvall","Umeå"],
+	for pair in [["Reinvik","Bodø"],["Bodø","Narvik"],["Narvik","Tromsø"],["Narvik","Kiruna"],
+			["Bodø","Sundsvall"],["Midtown north","Sundsvall"],["Reinvik","Kiruna"],["Sundsvall","Umeå"],
 			["Umeå","Luleå"],["Kiruna","Luleå"],["Luleå","Tornio"],["Tornio","Helsinki"]]:
 		var ids: PackedInt64Array = net.route(pair[0],pair[1])
 		if ids.is_empty(): ok = false
@@ -598,6 +599,7 @@ func _bothnia_test() -> bool:
 						print("  car obstruction ",name," ",p)
 						seen[name] = true
 	var seam := absf(City.ground_y(0,-2700.01)-City.ground_y(0,-2699.99))
+	seam = maxf(seam,absf(City.ground_y(-2180,-2700.01)-City.ground_y(-2180,-2699.99)))
 	print("  Bothnia: ",samples," samples, ",hits," blocked, seam delta ",seam)
 	return ok and hits == 0 and seam < 0.05
 
@@ -5151,7 +5153,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "summer_isles", "norway", "south", "denmark", "iceland", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/baltic_land.gd", "scripts/finland.gd", "data/finland.json", "scripts/aland.gd", "data/aland.json", "data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
+	for f in ["scripts/baltic_land.gd", "scripts/finland.gd", "data/finland.json", "data/nordland.json", "scripts/aland.gd", "data/aland.json", "data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)

@@ -10,11 +10,14 @@ var shop_region := "sweden"
 func _survey(path: String) -> void:
 	var plan: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	# Little-endian float32 terrain, 10 m samples. Graded beneath roads and lots.
-	H = Marshalls.base64_to_raw(plan.heights).decompress(H.size()*4,FileAccess.COMPRESSION_GZIP).to_float32_array()
+	_load_grid(plan)
 	if plan.has("places"): places = plan.places
 	_streets(plan.roads)
 	_blocks(plan.buildings)
 	print("  ",region_name,": ",roads.size()," roads and paths, ",plan.buildings.size()," buildings")
+
+func _load_grid(plan: Dictionary) -> void:
+	H = Marshalls.base64_to_raw(plan.heights).decompress(H.size()*4,FileAccess.COMPRESSION_GZIP).to_float32_array()
 
 func contains(x: float,z: float) -> bool:
 	return x > X0 and x < X1 and z > Z0 and z < Z1
@@ -55,14 +58,14 @@ func _streets(lines: Array) -> void:
 	for line in lines:
 		var ctrl := Fyrisstad._poly(line[0])
 		var pts := PackedVector2Array()
+		var rh := PackedFloat32Array()
 		for i in range(1,ctrl.size()):
 			var n := ceili(ctrl[i-1].distance_to(ctrl[i])/2.5)
 			for j in n:
+				rh.append(lerpf(line[4][i-1],line[4][i],float(j)/n) if line.size()>4 else LEVEL)
 				pts.append(ctrl[i-1].lerp(ctrl[i],float(j)/n))
 		pts.append(ctrl[-1])
-		var rh := PackedFloat32Array()
-		rh.resize(pts.size())
-		rh.fill(LEVEL)
+		rh.append(line[4][-1] if line.size()>4 else LEVEL)
 		var kind: String = {"path":"walk","rural":"main"}.get(line[2],"street")
 		roads.append({"name":"%s %d" % [line[3] if line.size()>3 else region_name, roads.size()],"kind":kind,"pts":pts,"h":rh,
 			"w":line[1]*0.5,"open_junctions":true,"zoff":line[1]*0.002-0.02})

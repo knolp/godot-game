@@ -237,6 +237,15 @@ static func forest(x: float, z: float) -> float:
 	return smoothstep(-0.15, 0.3, n_w.get_noise_2d(x, z))
 
 # ---------- height ----------
+# Match the Nordland survey at the north edge of both older mainland grids.
+static func nordland_join(x: float,z: float,h: float) -> float:
+	if z >= -2260 or x >= -400: return h
+	var w := smoothstep(-2260,-2510,z)*smoothstep(-400,-530,x)
+	var rough := n_f.get_noise_2d(x,z)*110.0*smoothstep(-2700,-2520,z)
+	var shore := 2.6-10.6*clampf((-2720+rough-x)/100,0,1)
+	var target := lerpf(maxf(h,shore),shore,smoothstep(-2440,-2680,z))
+	return lerpf(h,target,w)
+
 static func height(x: float, z: float) -> float:
 	var hills := n_d.get_noise_2d(x, z) * 0.5 + 0.5
 	var dc := city_d(x, z)
