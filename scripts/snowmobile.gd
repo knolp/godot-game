@@ -233,7 +233,7 @@ func key(code: int, pressed: bool) -> bool:
 				toast.emit("Tank filled")
 				synth.play("chime")
 			else:
-				toast.emit("Find a fuel pump: Huoltoasema, or Fjordbu Bensin" if home_fuel == Vector3.INF else "Fuel's at the glacier tours' hut, where it was parked")
+				toast.emit("Find a fuel pump: Huoltoasema, or Fjordbu Bensin" if home_fuel == Vector3.INF else "Refuel where the snowmobile was parked")
 			return true
 	return false
 
@@ -241,8 +241,8 @@ func key(code: int, pressed: bool) -> bool:
 func snowy(x: float, z: float) -> bool:
 	# (Iceland's ice caps: Vatnajökull and the rest, snow over the ice all year)
 	if City.iceland and City.iceland.contains(x, z): return City.iceland.kind_at(x, z) == IcelandLand.I_ICE
-	if City.north and City.north.contains(x, z):
-		return World.snow_cover(x, z) > 0.35 or City.north.lake_q(x, z) < 1.1
+	if City.finland and City.finland.contains(x,z):
+		return NorthLand.on_ice(x,z) or World.snow_cover(x,z)>0.35
 	if City.norway and City.norway.contains(x, z):
 		if City.norway.winter_at(x, z) > 0.5: return true
 		var l := City.norway.lake_at(x, z)
@@ -252,7 +252,9 @@ func snowy(x: float, z: float) -> bool:
 
 func air_temp() -> int:
 	var z := global_position.z
-	return int(lerpf(-6.0, -22.0, clampf((-z - 400.0) / 1800.0, 0.0, 1.0)))
+	var x := global_position.x
+	if City.iceland and City.iceland.contains(x,z) and snowy(x,z): return -8
+	return roundi(lerpf(lerpf(17,4,smoothstep(0,5500,-z)),-16,World.winter(x,z)))
 
 # ---------- physics ----------
 func fly(dt: float) -> void:
@@ -304,11 +306,7 @@ func fly(dt: float) -> void:
 	var gy := City.ground_y(np.x, np.z)
 	var blocked := col.hits(np.x, np.z, maxf(p.y, gy) + 0.45, 0.6) or not City.in_world(np.x, np.z, 0.4)
 	if blocked: why = "hit" if col.hits(np.x, np.z, maxf(p.y, gy) + 0.45, 0.6) else "world"
-	var frozen := false
-	if City.norway:
-		var l := City.norway.lake_at(np.x, np.z)
-		frozen = not l.is_empty() and l.frozen
-	if gy < City.WATER_Y + 0.3 and not frozen and not (City.north and City.north.contains(np.x, np.z) and City.north.lake_q(np.x, np.z) < 1.1):
+	if gy < City.WATER_Y + 0.3 or City.water_depth(np.x,np.z)>0.25:
 		blocked = true
 		why = "water %.1f" % gy
 	if blocked:

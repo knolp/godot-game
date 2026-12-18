@@ -1,14 +1,14 @@
 class_name NorthLand
 extends RefCounted
-## Rural Finland in winter, north across the water from Midtown: snowy rolling hills with spruce and
-## birch forest, a frozen lake with an ice-fishing hut and a lakeside sauna, the village of Kuusijärvi
+## Rural Finland, north across the water from Midtown: rolling hills with spruce and
+## birch forest, a lake with a lakeside sauna, the village of Kuusijärvi
 ## (wooden houses, a church, the village shop), a roadside gas station, and an airfield with a runway,
 ## hangar, tower and helipad. The land runs right up to the city: Road 51 carries on from the north
 ## end of 7th Ave, and to the west it meets Norway.
 ##
 ## The land is a heightfield on an 8 m grid. Flat pads are pressed in for the village, airfield,
-## gas station; the lake is dug out under a sheet of ice; roads are smoothed
-## along their length and carved into the terrain. A 2 m mask remembers what is road, pad or ice.
+## gas station; the lake is dug out below the waterline; roads are smoothed
+## along their length and carved into the terrain. A 2 m mask remembers what is road, pad or lake.
 
 const LIT_SHADER := preload("res://shaders/lit_window.gdshader")
 const CITY_SHADER := preload("res://shaders/city.gdshader")
@@ -28,6 +28,7 @@ const BRIDGE_X := 52.0
 const BRIDGE_Z1 := -436.0
 const BRIDGE_END_Y := 3.0
 const BRIDGE_HW := 8.0
+const ICE_LAKE := Vector2(1120,-6040)
 const LAKE := Vector2(-380, -1150)
 const LA := 230.0
 const LB := 150.0
@@ -38,7 +39,7 @@ const RUNWAY_Z := -1450.0
 
 const M_ROAD := 1
 const M_PAD := 2
-const M_ICE := 4
+const M_LAKE := 4
 const M_CLEAR := 8
 
 var H := PackedFloat32Array()
@@ -113,15 +114,21 @@ func mask_at(x: float, z: float) -> int:
 	return 0 if m < 0 else mask[m]
 
 func lake_q(x: float, z: float) -> float:
-	var a := (x - LAKE.x) / LA
-	var b := (z - LAKE.y) / LB
+	return lake_radius(x-LAKE.x,z-LAKE.y)
+
+static func on_ice(x: float,z: float) -> bool:
+	if absf(x-ICE_LAKE.x)>LA*1.2 or absf(z-ICE_LAKE.y)>LB*1.2: return false
+	return lake_radius(x-ICE_LAKE.x,z-ICE_LAKE.y) <= 1.0
+
+static func lake_radius(dx: float,dz: float) -> float:
+	var a := dx/LA
+	var b := dz/LB
 	var ang := atan2(b, a)
 	return sqrt(a * a + b * b) / (1.0 + 0.1 * sin(3 * ang + 0.4) + 0.06 * sin(5 * ang + 1.7))
 
 ## Ground height including the ice sheet and road surfaces.
 func ground(x: float, z: float) -> float:
 	var h := terrain(x, z)
-	if lake_q(x, z) < 1.15: h = maxf(h, ICE_Y)
 	var m := mask_at(x, z)
 	if town:
 		if m & M_ROAD:
@@ -135,7 +142,7 @@ func ground(x: float, z: float) -> float:
 
 func grip(x: float, z: float) -> float:
 	var m := mask_at(x, z)
-	if m & M_ICE or (lake_q(x, z) < 1.0): return 0.22
+	if m & M_LAKE: return 0.4
 	if m & (M_ROAD | M_PAD): return 0.85
 	return 0.55
 
@@ -263,7 +270,7 @@ func _layout_pads() -> void:
 	]
 	places = [
 		["Kuusijärvi", TOWN.x + 60, TOWN.y, 240.0, "Village"],
-		["Kuusijärvi lake", LAKE.x, LAKE.y, 270.0, "Frozen lake"],
+		["Kuusijärvi lake", LAKE.x, LAKE.y, 270.0, "Kuusijärvi"],
 		["Huoltoasema", GAS.x, GAS.y, 70.0, "Gas station"],
 		["Kuusijärvi airfield", AIR.x, AIR.y, 420.0, "Airfield"],
 	]
@@ -376,7 +383,7 @@ func _carve_roads() -> void:
 			for k in mini(14, rp.size()):
 				var idx: int = k if e == 0 else rp.size() - 1 - k
 				rh[idx] = lerpf(bh, rh[idx], smoothstep(0, 14, k))
-		if ri == 2:  # the lake road ends on the ice: a ramp down to it
+		if ri == 2:  # the lake road ends at the boat ramp
 			for k in 10:
 				var idx := rp.size() - 1 - k
 				rh[idx] = lerpf(ICE_Y - 0.2, rh[idx], smoothstep(0, 10, k))
@@ -438,7 +445,7 @@ func _fill_mask() -> void:
 			var z := TZ0 + (j + 0.5) * MRES
 			var q := lake_q(x, z)
 			if q < 1.2: mask[j * MNX + i] |= M_CLEAR
-			if q < 1.15 and terrain(x, z) < ICE_Y: mask[j * MNX + i] |= M_ICE
+			if q < 1.15 and terrain(x, z) < ICE_Y: mask[j * MNX + i] |= M_LAKE
 
 # ---------- terrain and roads ----------
 const NEAR_RANGE := 950.0
@@ -450,7 +457,7 @@ func _terrain_color(x: float, z: float, h: float, sl: float) -> Color:
 		if tc != null: return tc
 	var c := World.color(x, z, h, sl)
 	var m := mask_at(x, z)
-	if m & M_CLEAR and not (m & M_ICE):
+	if m & M_CLEAR and not (m & M_LAKE):
 		c = c.lerp(_c(0xc6cbcf), 0.25) if World.winter(x, z) > 0.5 else c.lerp(_c(0x6a9a3e), 0.2)
 	if lake_q(x, z) < 1.3 and h < ICE_Y + 1.0: c = c.lerp(_c(0x9aa7ad), 0.6)
 	return c
@@ -545,7 +552,7 @@ func _tile_mesh(ti: int, tj: int, i1: int, j1: int, step: int) -> ArrayMesh:
 
 func _road_meshes() -> void:
 	var asphalt := _c(0x646668)
-	var bank := _c(0xdfe6ea)
+	var bank := _c(0x918976)
 	var yellow := _c(0xd8a92a)
 	var white := _c(0xd8dcdc)
 	for ri in roads.size():
@@ -570,7 +577,7 @@ func _road_meshes() -> void:
 			var A0 := a + na * w; var A1 := a - na * w
 			var B0 := b + nb * w; var B1 := b - nb * w
 			ROAD.face([Vector3(A0.x, ya, A0.y), Vector3(B0.x, yb, B0.y), Vector3(B1.x, yb, B1.y), Vector3(A1.x, ya, A1.y)], Vector3.UP, surf)
-			# snowbanks on both shoulders, sloping down into the terrain
+			# gravel on both shoulders, sloping down into the terrain
 			for sd in [1.0, -1.0]:
 				var ea: Vector2 = a + na * w * sd
 				var eb: Vector2 = b + nb * w * sd
@@ -653,10 +660,17 @@ func _bridge() -> void:
 			P.box(BRIDGE_X - 3, -6, z - 2, BRIDGE_X + 3, y1 - 1.2, z, conc)
 		z = z2
 
-# ---------- the frozen lake ----------
+# ---------- Kuusijärvi and Isjön ----------
 func _lake_props() -> void:
-	# ice: a fan over the wobbly ellipse, a little bigger than the shoreline so the banks clip it
-	var ice := GeoBuilder.new()
+	_lake_surface(LAKE,water_mat)
+	_lake_surface(ICE_LAKE,Flora.terrain_mat())
+	places.append(["Isjön", ICE_LAKE.x, ICE_LAKE.y, 240.0, "Kiruna"])
+	_ice_sports()
+	_sauna()
+
+func _lake_surface(center: Vector2,material: Material) -> void:
+	# A fan over the wobbly ellipse, a little bigger than the shoreline so the banks clip it
+	var surface := GeoBuilder.new()
 	var segs := 96
 	var cI := _c(0xe4ebf0)     # snow lying on the ice
 	for k in segs:
@@ -664,17 +678,19 @@ func _lake_props() -> void:
 		var a1 := TAU * (k + 1) / segs
 		var r0 := 1.17 * (1.0 + 0.1 * sin(3 * a0 + 0.4) + 0.06 * sin(5 * a0 + 1.7))
 		var r1 := 1.17 * (1.0 + 0.1 * sin(3 * a1 + 0.4) + 0.06 * sin(5 * a1 + 1.7))
-		var p0 := Vector3(LAKE.x + cos(a0) * LA * r0, ICE_Y, LAKE.y + sin(a0) * LB * r0)
-		var p1 := Vector3(LAKE.x + cos(a1) * LA * r1, ICE_Y, LAKE.y + sin(a1) * LB * r1)
-		ice.face([Vector3(LAKE.x, ICE_Y, LAKE.y), p0, p1], Vector3.UP, cI)
-	_add(ice.to_mesh(), Flora.terrain_mat(), false)
+		var p0 := Vector3(center.x + cos(a0) * LA * r0, ICE_Y, center.y + sin(a0) * LB * r0)
+		var p1 := Vector3(center.x + cos(a1) * LA * r1, ICE_Y, center.y + sin(a1) * LB * r1)
+		surface.face([Vector3(center.x, ICE_Y, center.y), p0, p1], Vector3.UP, cI)
+	_add(surface.to_mesh(), material, false)
+
+func _ice_sports() -> void:
 	# snow drifts and a ploughed ice road loop
 	var drift := _c(0xe9f0f4)
 	for k in 26:
 		var a := R.next() * TAU
 		var rr := sqrt(R.next()) * 0.85
-		var cx := LAKE.x + cos(a) * LA * rr
-		var cz := LAKE.y + sin(a) * LB * rr
+		var cx := ICE_LAKE.x + cos(a) * LA * rr
+		var cz := ICE_LAKE.y + sin(a) * LB * rr
 		var sx := 8 + R.next() * 26
 		var sz := 5 + R.next() * 14
 		P.face([Vector3(cx - sx, ICE_Y + 0.03, cz - sz), Vector3(cx + sx, ICE_Y + 0.03, cz - sz * 0.6), Vector3(cx + sx * 0.8, ICE_Y + 0.03, cz + sz), Vector3(cx - sx * 0.7, ICE_Y + 0.03, cz + sz * 0.8)], Vector3.UP, drift)
@@ -683,8 +699,8 @@ func _lake_props() -> void:
 		var a0 := TAU * k / 72
 		var a1 := TAU * (k + 1) / 72
 		var ra := 0.6
-		var p0 := Vector2(LAKE.x + cos(a0) * LA * ra, LAKE.y + sin(a0) * LB * ra)
-		var p1 := Vector2(LAKE.x + cos(a1) * LA * ra, LAKE.y + sin(a1) * LB * ra)
+		var p0 := Vector2(ICE_LAKE.x + cos(a0) * LA * ra, ICE_LAKE.y + sin(a0) * LB * ra)
+		var p1 := Vector2(ICE_LAKE.x + cos(a1) * LA * ra, ICE_LAKE.y + sin(a1) * LB * ra)
 		var nn := (p1 - p0).normalized()
 		_strip_to(P, p0, p1, Vector2(-nn.y, nn.x), 4.0, ICE_Y + 0.02, dark)
 	# a ski track (latu) further out: two pairs of grooves pressed into the snow, and a skating lane
@@ -695,8 +711,8 @@ func _lake_props() -> void:
 		var a1 := TAU * (k + 1) / 120
 		var ra := 0.8 + 0.04 * sin(a0 * 4.0)
 		var rb := 0.8 + 0.04 * sin(a1 * 4.0)
-		var p0 := Vector2(LAKE.x + cos(a0) * LA * ra, LAKE.y + sin(a0) * LB * ra)
-		var p1 := Vector2(LAKE.x + cos(a1) * LA * rb, LAKE.y + sin(a1) * LB * rb)
+		var p0 := Vector2(ICE_LAKE.x + cos(a0) * LA * ra, ICE_LAKE.y + sin(a0) * LB * ra)
+		var p1 := Vector2(ICE_LAKE.x + cos(a1) * LA * rb, ICE_LAKE.y + sin(a1) * LB * rb)
 		ski_loop.append(p0)
 		var nn := (p1 - p0).normalized()
 		var side := Vector2(-nn.y, nn.x)
@@ -705,14 +721,16 @@ func _lake_props() -> void:
 			_strip_to(P, p0 + side * e, p1 + side * e, side, 0.05, ICE_Y + 0.05, groove)
 	ski_loop.append(ski_loop[0])
 	# ice-fishing hut with holes around it
-	var hx := LAKE.x - 30
-	var hz := LAKE.y - 20
+	var hx := ICE_LAKE.x - 30
+	var hz := ICE_LAKE.y - 20
 	_cabin(hx, hz, 2.4, 2.0, 2.1, _c(0x8b2b22), ICE_Y, true)
 	for k in 5:
 		var a := R.next() * TAU
 		var dd := 4 + R.next() * 6
 		_hole(hx + cos(a) * dd, hz + sin(a) * dd, 0.35)
-	# the sauna on the shore, a jetty out onto the ice and a swimming hole (avanto)
+
+func _sauna() -> void:
+	# the sauna on the shore, a jetty and a swimming ladder
 	var ang := atan2((-1035.0 - LAKE.y) / LB, (-150.0 - LAKE.x) / LA) + 0.35
 	var f := 1.0 + 0.1 * sin(3 * ang + 0.4) + 0.06 * sin(5 * ang + 1.7)
 	var sp := Vector2(LAKE.x + cos(ang) * LA * f * 1.3, LAKE.y + sin(ang) * LB * f * 1.3)
@@ -725,7 +743,6 @@ func _lake_props() -> void:
 	var j1 := sp + into * 26.0
 	_strip_to(P, j0, j1, Vector2(-into.y, into.x), 0.9, maxf(sy, ICE_Y) - 0.2 + 0.4, _c(0x7a5c40))
 	var av := sp + into * 29.0
-	_hole(av.x, av.y, 1.6)
 	P.box(av.x - 0.5, ICE_Y, av.y - 1.6, av.x - 0.45, ICE_Y + 1.0, av.y - 1.5, _c(0xc0c4c8))
 	P.box(av.x + 0.45, ICE_Y, av.y - 1.6, av.x + 0.5, ICE_Y + 1.0, av.y - 1.5, _c(0xc0c4c8))
 	places.append(["Sauna", sp.x, sp.y, 40.0, "Kuusijärvi lake"])
@@ -741,10 +758,10 @@ func _hole(x: float, z: float, r: float) -> void:
 		var a1 := TAU * (k + 1) / 12
 		P.face([Vector3(x, ICE_Y + 0.04, z), Vector3(x + cos(a0) * r, ICE_Y + 0.04, z + sin(a0) * r), Vector3(x + cos(a1) * r, ICE_Y + 0.04, z + sin(a1) * r)], Vector3.UP, c)
 
-## A small log cabin with a snowy pitched roof, a door and one lit window.
+## A small log cabin with a pitched roof, a door and one lit window.
 func _cabin(x: float, z: float, hw: float, hd: float, wh: float, wall: Color, y: float, lit: bool) -> void:
 	WALL.box(x - hw, y - 0.5, z - hd, x + hw, y + wh, z + hd, wall)
-	WALL.gable(x - hw, z - hd, x + hw, z + hd, y + wh, hw * 0.55, 0.35, _c(0xe8eef2), wall, false)
+	WALL.gable(x - hw, z - hd, x + hw, z + hd, y + wh, hw * 0.55, 0.35, _c(0xe8eef2) if on_ice(x,z) else _c(0x683e33), wall, false)
 	WIN.box(x - 0.45, y + 0.0, z + hd, x + 0.45, y + 1.9, z + hd + 0.05, Color(_c(0x3a2a1c), 0.0))
 	WIN.box(x + hw * 0.45, y + 1.0, z + hd, x + hw * 0.45 + 0.7, y + 1.7, z + hd + 0.06, Color(_c(0x2c3a48), 1.0 if lit else 0.0))
 	col.add_box(x - hw, z - hd, x + hw, z + hd, y - 1, y + wh + hw * 0.55)
@@ -765,9 +782,9 @@ func _house(x: float, z: float, w: float, d: float, storeys: float, wall: Color,
 			var px: float = x + cx * hx
 			var pz: float = z + cz * hz
 			WALL.box(px - 0.12, y + 0.6, pz - 0.12, px + 0.12, y + wh, pz + 0.12, trim)
-	var roof := _c(0xe9eff3) if R.next() < 0.75 else _c(0x3b3d40)
+	var roof := _c(0x914936) if R.next() < 0.75 else _c(0x3b3d40)
 	WALL.gable(x - hx, z - hz, x + hx, z + hz, y + wh, minf(hx, hz) * 0.75, 0.5, roof, wall, hx > hz)
-	# fascia boards under the snow
+	# fascia boards
 	WALL.box(x - hx - 0.5, y + wh - 0.4, z - hz - 0.5, x + hx + 0.5, y + wh - 0.25, z + hz + 0.5, _c(0x2c2e30))
 	var chx: float = x + hx * 0.4 * (1 if R.next() < 0.5 else -1)
 	WALL.box(chx - 0.35, y + wh, z - 0.35, chx + 0.35, y + wh + minf(hx, hz) * 0.75 + 0.9, z + 0.35, _c(0x8a4a3a))
@@ -790,8 +807,8 @@ func _house(x: float, z: float, w: float, d: float, storeys: float, wall: Color,
 	col.add_box(x - hx - 0.2, z - hz - 0.2, x + hx + 0.2, z + hz + 0.2, y - 1, y + wh + minf(hx, hz) * 0.75)
 	_house_front(x, z, hx, hz, y, wh, trim, chx, face_x)
 
-## The lived-in bits of a Finnish village house in winter: the door with its steps and lamp, a
-## kicksled (potkukelkka) and a snow shovel by the door, logs under the eaves, a flag pole, a
+## The lived-in bits of a Finnish village house: the door with its steps and lamp, a
+## stack of logs under the eaves, a flag pole, a
 ## ploughed path to the street, smoke from the chimney. From a hash of the spot (the shared
 ## random stream is left alone, so nothing else moves).
 func _house_front(x: float, z: float, hx: float, hz: float, y: float, wh: float, trim: Color, chx: float, face_x: bool) -> void:
@@ -825,19 +842,6 @@ func _house_front(x: float, z: float, hx: float, hz: float, y: float, wh: float,
 	var lp := dc + along * 0.85 + out * 0.12
 	P.box(lp.x - 0.09, dc.y + 1.75, lp.z - 0.09, lp.x + 0.09, dc.y + 2.05, lp.z + 0.09, _c(0x2b2b2b))
 	WIN.box(lp.x - 0.06, dc.y + 1.79, lp.z - 0.06, lp.x + 0.06, dc.y + 1.98, lp.z + 0.06, Color(_c(0xffe2a8), 1.0))
-	# a kicksled parked by the steps
-	var ks := dc + out * 1.9 - along * 1.4
-	var gy := ground(ks.x, ks.z)
-	var sl := Vector3(ks.x, gy, ks.z)
-	for e in [-0.22, 0.22]:
-		Props.bar(P, sl + along * e - out * 0.7 + Vector3(0, 0.03, 0), sl + along * e + out * 0.5 + Vector3(0, 0.03, 0), 0.012, Props.STEEL)
-		Props.bar(P, sl + along * e + out * 0.15, sl + along * e + out * 0.25 + Vector3(0, 1.0, 0), 0.015, _c(0x2a2a2a))
-	Props.bar(P, sl - along * 0.25 + out * 0.25 + Vector3(0, 1.0, 0), sl + along * 0.25 + out * 0.25 + Vector3(0, 1.0, 0), 0.015, _c(0x2a2a2a))
-	P.box(sl.x - 0.2 + out.x * -0.1, gy + 0.45, sl.z - 0.2, sl.x + 0.2 + out.x * -0.1, gy + 0.5, sl.z + 0.2, _c(0x8a3a2a))
-	# the snow shovel leaning on the wall, logs stacked under the eaves on the gable
-	var sh := dc + along * 1.3 + out * 0.15
-	Props.bar(P, Vector3(sh.x, y, sh.z) + out * 0.3, Vector3(sh.x, y + 1.3, sh.z), 0.015, _c(0x6a4a30))
-	P.box(sh.x - 0.2 + out.x * 0.25, y, sh.z - 0.2, sh.x + 0.2 + out.x * 0.35, y + 0.35, sh.z + 0.2, _c(0x2a5aa8) if hs % 3 else _c(0xd8302a))
 	# (along the gable: a long stack half the house's depth)
 	var lg := Vector3(x, y, z) + along * (side_half + 0.5)
 	var lh := out * half * 0.6 + along * 0.4
@@ -865,16 +869,10 @@ func _house_front(x: float, z: float, hx: float, hz: float, y: float, wh: float,
 		P.face([fl, fl + along * 1.6, fl + along * 1.6 - Vector3(0, 1.0, 0), fl - Vector3(0, 1.0, 0)], out, _c(0xf4f4f4))
 		P.face([fl + along * 0.45 + out * 0.005, fl + along * 0.75 + out * 0.005, fl + along * 0.75 - Vector3(0, 1.0, 0) + out * 0.005, fl + along * 0.45 - Vector3(0, 1.0, 0) + out * 0.005], out, _c(0x1d3f8a))
 		P.face([fl - Vector3(0, 0.38, 0) + out * 0.006, fl + along * 1.6 - Vector3(0, 0.38, 0) + out * 0.006, fl + along * 1.6 - Vector3(0, 0.62, 0) + out * 0.006, fl - Vector3(0, 0.62, 0) + out * 0.006], out, _c(0x1d3f8a))
-	# a snowman in the front yard of every fourth house, a sled left beside him
-	if hs % 4 == 1:
-		var sm := Vector3(x, 0, z) + out * (half + 4.0) + along * (side_half * 0.5)
-		sm.y = ground(sm.x, sm.z)
-		Props.snowman(P, sm, atan2(out.x, out.z))
-		P.box(sm.x + 0.8, sm.y, sm.z - 0.3, sm.x + 1.6, sm.y + 0.12, sm.z + 0.3, _c(0xd8302a))
 	# wood smoke from one chimney in three
 	if hs % 3 != 1: _smoke(Vector3(chx, y + wh + minf(hx, hz) * 0.75 + 1.0, z))
 
-## Bins, benches, electricity cabinets, bollards, snow heaps and snowmen along the streets of Åbo
+## Bins, benches, electricity cabinets, and bollards along the streets of Åbo
 ## and through Kuusijärvi, and a bus stop and a recycling station in the village.
 func _furnish() -> void:
 	var blocked := func(q: Vector2) -> bool:
@@ -896,8 +894,8 @@ func _furnish() -> void:
 		for c in spots:
 			if Vector2(c[0], c[1]).distance_to(q) < 3.2: return true
 		return blocked0.call(q)
-	var n := Props.street_furniture(P, col, roads, func(r): return r.get("street", false) and not r.get("path", false), Callable(self, "ground"), blocked, true, WIN)
-	n += Props.street_furniture(P, col, roads, func(r): return take.call(r) and not r.get("street", false), Callable(self, "ground"), blocked, true)
+	var n := Props.street_furniture(P, col, roads, func(r): return r.get("street", false) and not r.get("path", false), Callable(self, "ground"), blocked, false, WIN)
+	n += Props.street_furniture(P, col, roads, func(r): return take.call(r) and not r.get("street", false), Callable(self, "ground"), blocked, false)
 	print("  north: %d bits of street furniture" % n)
 	# the village bus stop on the main road, the recycling containers by the shop corner
 	var bs := Vector3(TOWN.x + 9.0, 0, TOWN.y - 60.0)
@@ -1279,15 +1277,15 @@ func _birch_mesh() -> ArrayMesh:
 	return st.commit()
 
 # ---------- Lapland ----------
-## Is the ground round q (radius rad) free, snowy, dry land and fairly level?
+## Is the ground round q (radius rad) free, dry land and fairly level?
 func _free_at(q: Vector2, rad: float, max_rise := 1.5) -> bool:
-	if not contains(q.x, q.y) or World.winter(q.x, q.y) < 0.6: return false
+	if not contains(q.x, q.y): return false
 	if town and town.inside(q.x, q.y, rad + 10.0): return false
 	var gy := terrain(q.x, q.y)
 	if gy < 2.8: return false
 	for k in 13:
 		var o := q if k == 0 else q + Vector2.from_angle(TAU * k / 12.0) * rad * (1.0 if k % 2 else 0.55)
-		if mask_at(o.x, o.y) & (M_ROAD | M_PAD | M_ICE | M_CLEAR) or lake_q(o.x, o.y) < 1.25: return false
+		if mask_at(o.x, o.y) & (M_ROAD | M_PAD | M_LAKE | M_CLEAR) or lake_q(o.x, o.y) < 1.25: return false
 		if absf(terrain(o.x, o.y) - gy) > max_rise: return false
 		if col.hits(o.x, o.y, terrain(o.x, o.y) + 0.5, 2.0): return false
 	return true
@@ -1387,7 +1385,7 @@ func _lapland() -> void:
 	for k in 61:
 		var a := TAU * k / 60.0
 		var ra := 0.4 + 0.05 * sin(a * 3.0 + 1.0)
-		sled_loop.append(Vector2(LAKE.x + cos(a) * LA * ra, LAKE.y + sin(a) * LB * ra))
+		sled_loop.append(Vector2(ICE_LAKE.x + cos(a) * LA * ra, ICE_LAKE.y + sin(a) * LB * ra))
 	for k in 60:
 		var a := sled_loop[k]
 		var b := sled_loop[k + 1]
@@ -1725,12 +1723,11 @@ func map_image(k := 4.0) -> Image:
 			elif contains(x, z):
 				var gh := terrain(x, z)
 				var m := mask_at(x, z)
-				if lake_q(x, z) < 1.12 and gh < ICE_Y + 0.3: c = Color("a9cbe0")
+				if lake_q(x, z) < 1.12 and gh < ICE_Y + 0.3: c = Color("2f6688")
 				elif gh < -0.5: c = sea
 				elif m & M_ROAD: c = Color("4a4d52")
 				else:
-					var f := smoothstep(-0.15, 0.3, n2.get_noise_2d(x, z))
-					c = Color("e4eaee").lerp(Color("5f7a66"), f * 0.75).darkened(clampf((gh - 6.0) / 60.0, 0.0, 0.25))
+					c = World.map_color(x,z,gh)
 					if m & M_PAD: c = Color("c4c8cc")
 			data[o] = int(c.r8); data[o + 1] = int(c.g8); data[o + 2] = int(c.b8)
 			o += 3

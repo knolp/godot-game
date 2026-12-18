@@ -36,7 +36,7 @@ func setup(collision: CityCollision) -> void:
 	# herds of reindeer on the fells
 	n += _herds("sheep", Rect2(1800, 1550, 900, 1300), 3, 8, Callable(self, "_ok_sheep"))
 	n += _herds("cow", Rect2(-1350, 2080, 2550, 760), 4, 6, Callable(self, "_ok_cow"))
-	n += _herds("reindeer", Rect2(-850, -2550, 2200, 900), 3, 7, Callable(self, "_ok_reindeer"))
+	n += _herds("reindeer", Rect2(250,-6410,3400,780), 3, 7, Callable(self, "_ok_reindeer"))
 	# Denmark: cows on the pastures of Jylland, Fyn and Sjælland, sheep on the small islands, Møn
 	# and Bornholm
 	n += _herds("cow", Rect2(-7100, 700, 1700, 4800), 6, 7, Callable(self, "_ok_dk_cow"))
@@ -96,8 +96,7 @@ func _ok_dk_sheep(x: float, z: float) -> bool:
 	return k == DenmarkLand.K_PASTURE or k == DenmarkLand.K_HEATH or k == DenmarkLand.K_FIELD
 
 func _ok_reindeer(x: float, z: float) -> bool:
-	return City.north != null and City.north.contains(x, z) and World.winter(x, z) > 0.6 and City.north.lake_q(x, z) > 1.3 \
-		and not (City.north.mask_at(x, z) & (NorthLand.M_ROAD | NorthLand.M_PAD))
+	return City.finland != null and City.finland.contains(x,z) and World.winter(x,z)>0.6 and not NorthLand.on_ice(x,z) and not (City.finland.mask_at(x,z) & (NorwayLand.M_ROAD | NorwayLand.M_CLEAR))
 
 func _open(q: Vector2, rad: float) -> bool:
 	if not City.in_world(q.x, q.y, rad): return false

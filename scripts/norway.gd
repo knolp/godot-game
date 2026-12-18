@@ -223,10 +223,10 @@ func _features() -> void:
 	# lakes: level is filled in from the land around them
 	_lake("Vestdalsvatnet", Vector2(-1080, 290), 62, 24, false)
 	_lake("Fjellvatnet", Vector2(-1665, -440), 85, 48, false)
-	_lake("Čáhppesjávri", Vector2(-1460, -1960), 150, 75, true)
-	_lake("Gávpejávri", Vector2(-1950, -2250), 120, 70, true)
-	_lake("Ruoššajávri", Vector2(-2020, -1780), 95, 60, true)
-	_lake("Áhkkájávri", Vector2(-1150, -2210), 110, 55, true)
+	_lake("Čáhppesjávri", Vector2(-1460, -1960), 150, 75, false)
+	_lake("Gávpejávri", Vector2(-1950, -2250), 120, 70, false)
+	_lake("Ruoššajávri", Vector2(-2020, -1780), 95, 60, false)
+	_lake("Áhkkájávri", Vector2(-1150, -2210), 110, 55, false)
 	# Dalsland's long forest lakes, west of the city
 	_lake("Stora Le", Vector2(-900, 1000), 175, 48, false)
 	_lake("Lelången", Vector2(-1080, 770), 120, 38, false)
@@ -1133,7 +1133,7 @@ func _forests() -> void:
 				summer[key0].append([ck, Vector3(px, h - 0.2, pz), 0.55 + R.next() * 0.4])
 				count += 1
 				continue
-			if winter: dens *= 0.28 * (1.0 - smoothstep(-1600.0, -2200.0, pz) * 0.6)
+			if winter: dens *= 0.6 * (1.0 - World.tundra(px,pz)*0.82)
 			if R.next() > dens * 0.9: continue
 			# (thinner than it was: Norway's hillsides were the heaviest place in the game to draw)
 			if absi(hash(Vector2i(int(px * 3.0), int(pz * 3.0)))) % 100 < 30: continue

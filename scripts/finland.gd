@@ -46,25 +46,33 @@ func on_deck(x: float,z: float,margin := 0.0) -> bool:
 	return x >= 2435 and x <= 2490 and absf(z-BORDER_Z) <= 4.65-margin
 
 func ground(x: float,z: float) -> float:
+	if NorthLand.on_ice(x,z): return maxf(NorthLand.ICE_Y,terrain(x,z))
 	if x < 20 and z <= NorthLand.TZ0 and mask_at(x,z) & M_ROAD:
 		var y := road_y(x,z)
 		if not is_nan(y): return y+0.12
 	return LEVEL+0.12 if on_deck(x,z) else super.ground(x,z)
 
 func map_color(x: float,z: float) -> Variant:
-	if on_deck(x,z): return Color("625957")
+	if NorthLand.on_ice(x,z): return Color("b0cddc")
+	if on_deck(x,z) or mask_at(x,z) & M_ROAD:
+		return Color("625957").lerp(Color("90999f"),winter_at(x,z))
 	var color: Variant = super.map_color(x,z)
 	if color == null or mask_at(x,z) & M_ROAD or town.built_at(x,z): return color
-	return _mountain_color(color,x,z,terrain(x,z))
+	return _mountain_color(color.lerp(Color("446549"),0.26*smoothstep(-1600,-4300,z)),x,z,terrain(x,z))
 
 func _mountain_color(color: Color,x: float,z: float,h: float) -> Color:
-	var snow := winter_at(x,z)
+	var snow := World.northern_winter(x,z,h)
+	var heath := World.tundra(x,z)
+	color = color.lerp(Color("8e8a65"),heath*0.5)
 	if x < 1600 and h > 18:
 		color = color.lerp(Color("827f79"),smoothstep(18,76,h))
-		snow = maxf(snow,smoothstep(58,116,h+30*n_f.get_noise_2d(x,z)))
+	if snow > 0.0:
+		snow = clampf(snow+n_f.get_noise_2d(x,z)*snow*(1.0-snow),0,1)
+		snow *= 0.94+0.06*n_c.get_noise_2d(x,z)
 	return color.lerp(Color("e5ebef"),snow)
 
 func place_name(x: float,z: float) -> Array:
+	if NorthLand.on_ice(x,z): return ["Isjön","Sverige"]
 	var result := super.place_name(x,z)
 	if result == countryside and x < -350+maxf(0,-z-4800)*0.27+maxf(0,-z-6280)*1.5:
 		return ["Troms" if z < -5400 else "Nordland","Norge"]
@@ -111,18 +119,44 @@ func _build_network() -> void:
 			["Reinvik",-2200,-1270,100],["Fjordbu",-1460,335,60]])
 	network.build(lines,destinations)
 
-# Feather the existing snowy region into the new coast along the valleys.
 func winter_at(x: float,z: float) -> float:
-	if z < -6350 and x < 1800: return smoothstep(-6350,-6890,z)*smoothstep(1800,950,x)
-	if z < -3150 or x > 1500 or z > NorthLand.TZ0: return 0.0
-	var depth := NorthLand.TZ0-z
-	var edge := 220.0+110.0*n_d.get_noise_2d(x,z)+65.0*n_f.get_noise_2d(x,z)
-	return 1.0-smoothstep(0.0,maxf(60,edge),depth)
+	if z > -2900: return 0.0
+	return World.northern_winter(x,z,terrain(x,z))
+
+func _snowline(z: float) -> float:
+	return lerpf(165,104,smoothstep(-3500,-6600,z))
+
+func grip(x: float,z: float) -> float:
+	if NorthLand.on_ice(x,z): return 0.22
+	var road := (mask_at(x,z) & M_ROAD) != 0
+	return lerpf(super.grip(x,z),0.62 if road else 0.42,winter_at(x,z))
+
+# Set the lake bed just below the ice and feather the shore into the survey.
+func _winter_lake() -> void:
+	var hotel: Vector2 = Landmarks.SITES[5][1]
+	_stamp(hotel.x,hotel.y,49,M_CLEAR)
+	var c := NorthLand.ICE_LAKE
+	for j in range(int((c.y-Z0)/CS)-31,int((c.y-Z0)/CS)+28):
+		for i in range(int((c.x-X0)/CS)-40,int((c.x-X0)/CS)+41):
+			var x := X0+i*CS
+			var z := Z0+j*CS
+			var q := NorthLand.lake_radius(x-c.x,z-c.y)
+			var idx := j*(NXC+1)+i
+			var distance := Vector2(x,z).distance_to(hotel)
+			if distance < 66:
+				H[idx] = lerpf(3.0,H[idx],smoothstep(38,66,distance))
+				continue
+			if q >= 1.4: continue
+			var bank := lerpf(NorthLand.ICE_Y-0.18,3.0,smoothstep(1.0,1.15,q))
+			H[idx] = lerpf(bank,H[idx],smoothstep(1.15,1.4,q))
+			if q < 1.13: _stamp(x,z,9,M_CLEAR)
 
 func _terrain_color(x: float,z: float,h: float,sl: float) -> Color:
-	var green := City.col(0x668746).lerp(City.col(0xa6ad63),smoothstep(-0.4,0.6,n_c.get_noise_2d(x,z)))
+	var boreal := smoothstep(-1600,-4300,z)
+	var meadow := City.col(0xa6ad63).lerp(City.col(0x788352),boreal)
+	var green := City.col(0x668746).lerp(meadow,smoothstep(-0.4,0.6,n_c.get_noise_2d(x,z)))
 	var ground_color := green.lerp(City.col(0x928979),maxf(1.0-smoothstep(0.0,2.4,h),smoothstep(0.2,0.5,sl)))
-	return _mountain_color(ground_color,x,z,h)
+	return _mountain_color(ground_color.linear_to_srgb(),x,z,h).srgb_to_linear()
 
 func _ports() -> void:
 	A._begin("Hangon satama",Rect2(4940,-1020,150,130))
@@ -168,6 +202,7 @@ func _settlements() -> void:
 
 func build() -> void:
 	_survey("res://data/finland.json")
+	_winter_lake()
 	_border()
 	_ports()
 	_landmarks()

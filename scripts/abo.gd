@@ -24,7 +24,7 @@ func _init(north) -> void:
 	area = "Åbo"
 	river_top = 4.2
 	river_end = City.WATER_Y + 0.05
-	snow_roofs = true
+	snow_roofs = false
 	sign_set = "finland"
 	shore_w = int(D.shore_w)
 	for row in D.shore:

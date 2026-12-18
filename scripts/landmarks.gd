@@ -6,7 +6,7 @@ extends RefCounted
 ##  - Kopparbergs gruva: an abandoned copper mine, its open pit, a red headframe and mine houses.
 ##  - Ljungbymasten: a 220 m guyed TV mast in Småland, red lights blinking up its length at night.
 ##  - Hjortsberga borg: a castle ruin on a Småland hilltop.
-##  - Jiekŋahotellet: an ice hotel by the frozen lake Áhkkájávri on the vidda, glowing at night.
+##  - Jiekŋahotellet: an ice hotel by Isjön northeast of Kiruna, glowing at night.
 ##  - Lagaåsen (the esker) and the Dalsland lakes are part of the land itself.
 ##  - Northern lights in the night sky over the north.
 ## The regions keep these sites free of trees and houses (SITES), then this builds them.
@@ -18,7 +18,7 @@ const SITES := [
 	["Kopparbergs gruva", Vector2(-950, 560), 95.0, "Old copper mine"],
 	["Ljungbymasten", Vector2(650, 1500), 40.0, "TV mast"],
 	["Hjortsberga borg", Vector2(-1080, 1450), 45.0, "Castle ruin"],
-	["Jiekŋahotellet", Vector2(-1150, -2115), 45.0, "Ice hotel"],
+	["Jiekŋahotellet", NorthLand.ICE_LAKE + Vector2(0,-232), 45.0, "Ice hotel"],
 ]
 
 var root: Node3D
@@ -352,8 +352,8 @@ void fragment() {
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var n := 80
 		var x0 := -4200.0
-		var x1 := 3200.0
-		var z := -3900.0 - band * 500.0
+		var x1 := 5600.0
+		var z := -7360.0 - band * 500.0
 		var y0 := 500.0 + band * 120.0
 		var y1 := 1300.0 + band * 200.0
 		for k in n:

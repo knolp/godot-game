@@ -29,7 +29,7 @@ var sit_n := 0                  # instances at the start of mm / mm_w that are s
 var sit_nw := 0
 var dog_mm: MultiMesh
 var ski_mm: MultiMesh
-var sleds: Array = []           # husky teams on Kuusijärvi's ice: {node, r, s, v}
+var sleds: Array = []           # husky teams on Isjön: {node, r, s, v}
 var boats: Array = []           # [{node, r (route), s, v, off}] small boats going up and down Fyrisån
 var refresh := 0.0
 var cam_pos := Vector3.INF
@@ -97,7 +97,7 @@ func _mm(mesh: Mesh, count := MAX) -> MultiMesh:
 	m.visible_instance_count = 0
 	return m
 
-## Husky teams running round the track on Kuusijärvi's ice.
+## Husky teams running round the track on Isjön.
 func _husky_teams(m: Material) -> void:
 	if City.north == null or City.north.sled_loop.size() < 3: return
 	var pts := PackedVector3Array()
@@ -292,10 +292,10 @@ func _collect() -> void:
 			if not r.get("street", false): continue
 			var w: float = r.w
 			if r.get("path", false):
-				_add_route(r.pts, gy, false, true)
+				_add_route(r.pts, gy, false, false)
 				continue
-			_add_route(offset_line(r.pts, w + 1.3), gy, false, true)
-			_add_route(offset_line(r.pts, -(w + 1.3)), gy, false, true)
+			_add_route(offset_line(r.pts, w + 1.3), gy, false, false)
+			_add_route(offset_line(r.pts, -(w + 1.3)), gy, false, false)
 	# squares, parks and the beach in the towns: strolls across and round them
 	for tw in [City.south.town if City.south else null, City.north.town if City.north else null]:
 		if tw == null: continue
@@ -500,7 +500,6 @@ func _respawn(cp: Vector3) -> void:
 func _seat_people(c0: Vector2i) -> void:
 	sit_n = 0
 	sit_nw = 0
-	var north = City.north
 	for ring in 3:
 		for j in range(-ring, ring + 1):
 			for i in range(-ring, ring + 1):
@@ -511,7 +510,7 @@ func _seat_people(c0: Vector2i) -> void:
 					var q: Vector3 = st[0]
 					var kind: int = st[2]
 					var hs := absi(hash(Vector3i(int(q.x * 10.0), int(q.z * 10.0), 77)))
-					var cold: bool = north != null and north.contains(q.x, q.z)
+					var cold: bool = World.winter(q.x,q.z)>0.5
 					var share: int = [35, 55, 45][kind]
 					if cold: share = 55 if kind == 1 else 8
 					if hs % 100 >= share: continue

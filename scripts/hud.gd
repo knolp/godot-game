@@ -229,7 +229,7 @@ func _build_intro(rootc: Control) -> void:
 	title.text = "Midtown [color=#f6c21c]on Foot[/color]"
 	title.scroll_active = false
 	col.add_child(title)
-	var p := _label("Walk the grid, borrow a parked car and drive it, drive north into snowy Finland, west into the fjords of Norway, south through Småland to Skåne, or cross the bridge east into the summer archipelago. Dusk turns to night and back to day at the press of a key.", 16, INK)
+	var p := _label("Walk the grid, borrow a parked car and drive it, drive north through the forests to snowy Lapland, west into the fjords of Norway, south through Småland to Skåne, or cross the bridge east into the summer archipelago. Dusk turns to night and back to day at the press of a key.", 16, INK)
 	p.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	p.custom_minimum_size = Vector2(520, 0)
 	col.add_child(p)
@@ -244,7 +244,7 @@ func _build_intro(rootc: Control) -> void:
 			["Cessna", "Next to the hangar: I start, Space/Shift throttle, WASD yoke, Q/E rudder, ] flaps"],
 			["Speedboat", "BÅTPLATS jetty, Stadsholmen: F aboard, I start, W/S throttle, A/D steer"],
 			["Ferry", "M/S Tärnan calls at five islands: F at the gangway, F at the bow takes the helm"],
-			["Snowmobile", "Kuusijärvi lake or the Sámi camp: I start, W/S throttle and brake, A/D steer"],
+			["Snowmobile", "Isjön northeast of Kiruna · I start, W/S throttle and brake, A/D steer"],
 			["VX-1 jet", "VTOL pad at the airfield: I start, Space hover up, N nozzle aft to fly, G gear"],
 			["Vind RS", "The orange hypercar on 7th Ave: 340 km/h, mind the corners"],
 			["Train", "Midtown Central, west of the city: I pantograph, W/S power-brake lever, J points, R change ends"],

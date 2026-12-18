@@ -37,7 +37,7 @@ static func draw(k := 4.0) -> Image:
 					c = tc
 					if m & NorthLand.M_ROAD or north.town.on_river(x, z): kd = 2
 				elif north.lake_q(x, z) < 1.12 and gh < NorthLand.ICE_Y + 0.3:
-					c = Color("cfe0ea"); kd = 2
+					c = Color("2f6688"); kd = 2
 				elif gh < -0.5: c = null
 				elif m & NorthLand.M_ROAD:
 					c = Color("6c7076"); kd = 2

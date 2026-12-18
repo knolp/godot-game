@@ -95,5 +95,7 @@ func _blocks(buildings: Array) -> void:
 		A._begin("%s %s" % [region_name,key],Rect2(key*250,Vector2(250,250)).grow(40))
 		for i in blocks[key]:
 			var b: Dictionary = buildings[i]
-			town._house(A,A.WALL,col,b.k,int(b.e),Fyrisstad._poly(b.p),i)
+			var poly := Fyrisstad._poly(b.p)
+			town.snow_roofs = winter_at(poly[0].x,poly[0].y) > 0.5
+			town._house(A,A.WALL,col,b.k,int(b.e),poly,i)
 		A._end()

@@ -176,6 +176,8 @@ static func land_y(x: float, z: float) -> float:
 ## none (dry land, a bridge, ice). What a car wades through, a horse fords, a boat floats on.
 static func water_surface(x: float, z: float) -> float:
 	if Planet.far: return Planet.SEA if Planet.land(x, z) < Planet.SEA else NAN
+	if north and north.contains(x,z) and north.lake_q(x,z)<1.17 and north.terrain(x,z)<NorthLand.ICE_Y:
+		return NorthLand.ICE_Y
 	if finland and finland.on_deck(x,z): return NAN
 	if x >= XMIN and x <= XMAX and z >= ZMIN and z <= ZMAX: return NAN
 	for L in [iceland, denmark, south, norway]:
@@ -203,7 +205,7 @@ static func grip(x: float, z: float) -> float:
 	if moon and moon.contains(x, z): return 0.7
 	if aland and aland.contains(x,z): return aland.grip(x,z)
 	if finland and finland.contains(x,z): return finland.grip(x,z)
-	if north and z < ZMIN - 2 and north.bridge_y(x, z) < -90: return north.grip(x, z)
+	if north and north.contains(x,z) and z < ZMIN - 2 and north.bridge_y(x, z) < -90: return north.grip(x, z)
 	if arch and x > XMAX + 1 and arch.contains(x, z): return arch.grip(x, z)
 	if norway and x < XMIN - 1 and norway.contains(x, z): return norway.grip(x, z)
 	if denmark and denmark.bridge_y(x, z) > -90: return 0.9

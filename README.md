@@ -84,15 +84,15 @@ blinker relay, chimes, wind, fan and six radio stations are all synthesised in c
 
 ## Up north: Pohjola
 
-Drive or walk north up 7th Ave and straight out of the city. Road 51 runs through snowy spruce and birch
+Drive or walk north up 7th Ave and straight out of the city. Road 51 runs through spruce and birch
 forest to:
 
 - **Huoltoasema**, the gas station: stop at a pump, switch the engine off, press **G** to fill up.
 - **Kuusijärvi**, the village: wooden houses in falu red and ochre, the white church, Kyläkauppa
   (the village shop), street lamps that light up at night.
-- **Kuusijärvi lake**, frozen: a ploughed ice road, an ice-fishing hut, a lakeside sauna with a
-  jetty and a swimming hole. The lake road ramps down onto the ice; it is slippery (snow is too,
-  less so).
+- **Kuusijärvi lake** has open water, a fishing spot, a lakeside sauna and a jetty.
+- **Isjön** lies about 640 m northeast of Kiruna. Look for the frozen lake, the ski track,
+  the husky teams, the ploughed ice road and the ice-fishing hut.
 - **Kuusijärvi airfield**: runway 09/27 with edge lights, taxiway, apron, hangar, control tower,
   windsock, a helipad with the helicopter on it, and a marked spot waiting for a Cessna
   (`NorthLand.cessna_spot`).
@@ -304,9 +304,8 @@ on into Finland.
 - **The north**: sharper peaks straight out of the sea. **Reinvik** has red rorbuer on stilts
   over the water, drying racks with stockfish, fishing boats at the quay and white houses up the
   slope.
-- **Sápmi**: north of Nordfjorden the summer ends. The E8 crosses the snowy vidda (orange-tipped
-  snow poles, frozen lakes, dwarf birch) to the Finnish border, where it joins a new road to
-  the main road north of Kuusijärvi. A track leads to **Sieiddevárri**, a Sámi camp with lavvus, a
+- **Sápmi**. The E8 crosses the lake district and meets Road 51 north of Kuusijärvi.
+  A track leads to **Sieiddevárri**, a Sámi camp with lavvus, a
   turf hut, a reindeer corral and herd, snowmobiles, a fire and the Sámi flag.
 
 Roads have Norwegian paint (yellow centre dashes, white edges), guard rails wherever the
@@ -316,8 +315,8 @@ thins while you are in Norway, so you can see the mountains. The land is one hei
 
 ### Snowmobiles
 
-Two of them: a blue one at the edge of the frozen Kuusijärvi lake in Finland, and a red one at
-the Sámi camp. **F** to get on, **I** to start, **W** throttle, **S** brake (and slow reverse
+The blue and red snowmobiles start on opposite sides of Isjön. Refuel where you parked.
+**F** to get on, **I** to start, **W** throttle, **S** brake (and slow reverse
 when stopped), **A/D** steer, **L** headlight, **B** horn, **H** heated grips, **V** rider's view
 or chase camera. Close to 100 km/h on snow and ice, and barely moves on bare ground. The rider's
 view has the handlebars (they turn), thumb throttle, brake lever, switch blocks, kill switch,
@@ -333,8 +332,10 @@ description (`scripts/world.gd`), so the regions meet without seams:
 - **Biomes fade into each other** over a few hundred metres along ragged edges: Norway's
   mountains rise out of the lowland forest west of the city, the fells of the vidda roll on east
   across northern Finland, and Småland's forest opens into Skåne's fields.
-- **Seasons stay put:** Finland and the vidda are winter, everything else is summer. Near the
-  city Finland is thawing: patchy snow, green trees among the snowy ones.
+- **Climate** varies with latitude, height and distance from the Atlantic coast.
+  The lowlands around Midtown and Åbo stay green. The forests thin toward the fells.
+  Snow settles earlier inland around Kiruna and Rovaniemi and on the Norwegian peaks.
+  The map, precipitation, trees, roofs and tyre grip follow the same regional snow cover.
 - **Skåne's fields** are irregular, each its own crop (rapeseed, wheat, barley, beet, pasture,
   ploughed, hay), with hedgerows and oaks along their edges.
 - West of the city, between Norway and Småland, is **Dalsland**: low forest country.
@@ -366,7 +367,7 @@ Purple on the map, each with a name board and a fast-travel entry:
   blinking up its length.
 - **Hjortsberga borg**: a castle ruin on a Småland hill west of Fyrisstad: broken curtain walls, corner towers
   (one still standing tall), the keep's stump and fallen blocks.
-- **Jiekŋahotellet**: an ice hotel of vaulted halls by the frozen Áhkkájávri on the vidda, with
+- **Jiekŋahotellet**: an ice hotel of vaulted halls on the north shore of Isjön, with
   ice sculptures out front; it glows blue at night.
 - **Northern lights** over the north at night.
 - New landscape: **Stora Le** and **Lelången**, two long Dalsland forest lakes west of the city,
@@ -1119,7 +1120,7 @@ tree); the rävjakt story stops at Fyrskär until the Moon comes back.
 from the promenade, or fast travel to it). An SJ-style train waits at the platform: an orange
 Rc locomotive, two InterCity coaches and a driving trailer, so you can drive it from either end.
 
-- **North** to **Kuusijärvi** in Finland, through the thaw and into the snow.
+- **North** to **Kuusijärvi** in Finland, through the forest.
 - **South**, the points at **Vestdal** junction send you either west up Vestdalen beside the
   E16 to **Fjordbu** in Norway, or across the E16 and south through Småland and Skåne to
   **Österby** on the south coast. The line crosses the E16, Riksväg 23 and Väg 9 on level
@@ -1757,13 +1758,13 @@ as a network by tools/road_net.py, and given their heights in the game (denmark.
   café and garden tables and picnic tables, or stand waiting at bus stops and behind the market
   stalls: every seat registers itself (`Props.SEATS`) and a share of those near the camera is
   taken, chosen by a hash of the seat, so the same people are there when you come back (far fewer
-  in the Finnish cold). Skiers kick and glide round the ski track on Kuusijärvi's ice.
+  in the cold). Skiers kick and glide round the ski track on Isjön.
 - **Cafés:** one in three small shops in the towns, and the awninged shops in Midtown, put little
   round tables and chairs out on the pavement.
 - **Christmas in Åbo:** strings of coloured and warm-white lights over the market stalls and from
   lamp post to lamp post across Kauppatori, and a tall lit Christmas tree with a star in the
   middle. The bulbs glow their own colour (lit_window shader, vertex alpha 0.5).
-- **Kuusijärvi ski track:** a latu round the frozen lake: two pairs of grooves and a skating lane.
+- **Isjön ski track:** a latu round the frozen lake: two pairs of grooves and a skating lane.
 - **Boats out on Fyrisån:** a few small boats go up and down the river in summer, keeping right.
 - **Windows and balconies:** the town buildings of Fyrisstad and Åbo get sills and curtains, and in
   Åbo candle bridges glowing in the lit windows. Finnish village windows get candle bridges or a
@@ -1787,15 +1788,13 @@ as a network by tools/road_net.py, and given their heights in the game (denmark.
     and barge boards, the big braced double door; **hässjor** of hay drying in Småland meadows;
     and big glacial **flyttblock** with lichen and moss lying in the pastures.
 - **Finnish Lapland** (after the iconic pictures: crown snow, glass igloos, huskies, reindeer):
-  - **Tykky:** up on the hilltops and towards the fells most spruces are buried in crown snow —
-    one continuous lumpy surface turned round a bending spine (three variants), fat low down,
-    tapering to a hood bowed over to one side, the creases between the heaps shaded blue-grey.
+  - **Winter woods** of snowy spruce and bare birch give way to open tundra above the treeline.
   - **The camp on the far shore of Kuusijärvi:** a kota (a cone of split logs, smoke from the top),
     a laavu (an open lean-to) facing the lake with a log bench and a crackling fire in a ring of
     stones, firewood and a chopping block, and a reindeer pen with the herd in and around it.
   - **Glass igloos** (lasi-iglut) on a slope out of the village, two staggered rows facing
     downhill with a reception cabin: dark glass by day, glowing warm under the northern lights.
-  - **Husky teams** run round a track out on the ice: six dogs in pairs on the gangline, the sled
+  - **Husky teams** run round a track on Isjön: six dogs in pairs on the gangline, the sled
     with its red bag, the musher on the runners.
 - **Norway's postcards** (after the iconic pictures: Preikestolen, Trolltunga, turf roofs):
   - **Prekestolen:** a square-cut block of rock standing out from the wall of Aurlandsfjorden, a

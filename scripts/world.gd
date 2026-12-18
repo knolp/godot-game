@@ -202,7 +202,7 @@ static func alpine(x: float, z: float) -> float:
 	return smoothstep(-650.0, -1250.0, x + e * 0.6) * (1.0 - smoothstep(780.0, 1220.0, z + e * 0.6))
 
 ## The vidda and the Lapland fells across the far north.
-static func tundra(x: float, z: float) -> float:
+static func _fell_relief(x: float, z: float) -> float:
 	if z > -1270.0 or x < -3000.0: return 0.0
 	var e := _edge(x + 900.0, z)
 	return smoothstep(-1380.0, -1680.0, z + e * 0.35) * smoothstep(-3000.0, -2350.0, x)
@@ -212,19 +212,27 @@ static func farm(x: float, z: float) -> float:
 	if z < 1540.0: return 0.0
 	return smoothstep(1780.0, 2180.0, z + _edge(x, z + 4000.0) * 0.8)
 
-## How wintry it is, 0..1: Finland (thawing towards the city) and the vidda. Norway, the south and
-## the islands are summer.
+# Keep the original hills and road grades independent of the vegetation boundary.
+static func tundra(x: float,z: float) -> float:
+	if z > -4800: return 0.0
+	return smoothstep(5050,6500,-z+_edge(x,z))
+
+# The Atlantic moderates the western valleys. Cold reaches farther south
+# inland, with a warmer pocket around the head of the Gulf of Bothnia.
+static func northern_winter(x: float,z: float,h: float) -> float:
+	if z > -2900: return 0.0
+	var ocean := smoothstep(420,-650,x)
+	var gulf := 1.0-smoothstep(200,1450,absf(x-2410))
+	var limit := 5230.0 + ocean*1260.0 + gulf*420.0
+	var variation := _edge(x,z)*1.6 + n_c.get_noise_2d(x,z)*165.0
+	var cold := -z + variation + maxf(h-8.0,0.0)*9.0
+	var snow := smoothstep(limit-660,limit+530,cold)
+	var alpine_snow := smoothstep(64,127,h+variation*0.055+smoothstep(-3800,-6200,z)*24.0)
+	return maxf(snow,alpine_snow)
+
 static func winter(x: float, z: float) -> float:
-	if City.aland and City.aland.contains(x,z): return 0.0
 	if City.finland and City.finland.contains(x,z): return City.finland.winter_at(x,z)
-	if z > City.ZMIN + 40.0: return 0.0
-	var nz := n_c.get_noise_2d(x * 1.3, z * 1.3) * 70.0
-	var w := smoothstep(-1550.0, -1720.0, z + nz + n_b.get_noise_2d(x * 1.2, 7000.0) * 160.0)
-	# Finland: east of a ragged border well west of its roads, north of a thaw band by the city
-	var xb := -1150.0 + n_b.get_noise_2d(z * 0.9, 300.0) * 230.0 + nz
-	var thaw := City.ZMIN - 300.0 + n_b.get_noise_2d(x * 1.4, 900.0) * 200.0 + n_c.get_noise_2d(x * 0.5, 40.0) * 60.0 + nz
-	var fin := smoothstep(xb - 200.0, xb + 200.0, x) * smoothstep(thaw + 200.0, thaw - 200.0, z)
-	return maxf(w, fin)
+	return 0.0
 
 ## Snow on the ground: winter, broken into patches where it is thawing.
 static func snow_cover(x: float, z: float) -> float:
@@ -262,7 +270,7 @@ static func height(x: float, z: float) -> float:
 		var ha := 22.0 * (0.4 + 0.6 * tame) + hills * 40.0 + amp * pow(rid, lerpf(1.8, 2.05, north_k)) * tame
 		h = lerpf(h, ha, alp)
 	# the fells: low, rolling, the odd rounded top
-	var tund := tundra(x, z)
+	var tund := _fell_relief(x, z)
 	if tund > 0.0:
 		var tv := (n_t.get_noise_2d(x, z) + 1.0) * 0.5
 		var th := 8.0 + tv * 16.0 + 46.0 * pow(maxf(0.0, n_t.get_noise_2d(x * 0.6 + 700.0, z * 0.6)), 2.0) + 2.0 * n_d.get_noise_2d(x * 4, z * 4)

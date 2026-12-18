@@ -367,11 +367,14 @@ func _ready() -> void:
 	add_child(ferry)
 	ferry.setup_ferry(col, arch)
 	ferry.toast.connect(hud.show_toast)
-	# snowmobiles: one at the edge of the frozen lake in Finland, one at the Sámi camp
-	for spec in [[Transform3D(Basis(Vector3.UP, -2.3), Vector3(-196, 0, -1046)), 0x16409a], [norway.sled_spawn, 0xc8202a]]:
+	# Park on opposite banks of the winter lake.
+	var lake := NorthLand.ICE_LAKE
+	for spec in [[Transform3D(Basis(Vector3.UP,-PI/2),Vector3(lake.x+175,0,lake.y+42)),0x16409a],
+			[Transform3D(Basis(Vector3.UP,PI/2),Vector3(lake.x-166,0,lake.y-52)),0xc8202a]]:
 		var sled := Snowmobile.new()
 		add_child(sled)
 		sled.setup(col, spec[0], spec[1])
+		sled.home_fuel = sled.global_position
 		sled.toast.connect(hud.show_toast)
 		sleds.append(sled)
 	train = Train.new()
@@ -568,10 +571,40 @@ func _ev_drive_test() -> void:
 
 ## Sample the actual car footprint along the two approaches, the coastal
 ## and inland branches and the international span, including the grid seam.
+func _climate_test() -> bool:
+	var lake := NorthLand.LAKE
+	var ice := NorthLand.ICE_LAKE
+	var ok := City.water_depth(lake.x,lake.y)>1.0 and is_nan(City.water_surface(ice.x,ice.y))
+	ok = ok and is_equal_approx(City.grip(ice.x,ice.y),0.22)
+	ok = ok and World.winter(lake.x,lake.y)<0.1 and World.winter(ice.x,ice.y)>0.8
+	for place in City.finland.places:
+		var cover := World.winter(place[1],place[2])
+		if place[0] in ["Helsinki","Sundsvall","Bodø","Umeå"] and cover>0.15: ok = false
+		if place[0] in ["Kiruna","Rovaniemi"] and cover<0.7: ok = false
+	for loop in [north.ski_loop,north.sled_loop]:
+		if loop.is_empty(): ok = false
+		for point in loop:
+			if not NorthLand.on_ice(point.x,point.y) or absf(City.ground_y(point.x,point.y)-NorthLand.ICE_Y)>0.01:
+				ok = false
+	for sled in sleds:
+		var p: Vector3 = sled.global_position
+		if not sled.snowy(p.x,p.z): ok = false
+		if NorthLand.on_ice(p.x,p.z):
+			sled.engine = true
+			sled.bot = Vector2(1.0,0.0)
+			for frame in 240: sled.fly(1.0/60)
+			var travel: float = sled.global_position.distance_to(p)
+			print("  Isjön snowmobile travel ",travel," m, bumps ",sled.bumps)
+			if travel < 10 or sled.bumps: ok = false
+			sled.bot = Vector2.INF
+			sled.reset()
+	print("  Climate test: ",ok," (Kuusijärvi depth ",City.water_depth(lake.x,lake.y),", Isjön grip ",City.grip(ice.x,ice.y),")")
+	return ok
+
 func _bothnia_test() -> bool:
 	var net = City.finland.network
 	var car := Vehicle.new()
-	var ok := true
+	var ok := _climate_test()
 	for start in ["Tromsø","Midtown north","Reinvik","Fjordbu","Kiruna","Sundsvall"]:
 		var ids: PackedInt64Array = net.route(start,"Helsinki")
 		print("  ",start," to Helsinki: ",ids.size()," nodes")
@@ -786,11 +819,11 @@ func _dev_args() -> void:
 		if not inv.has("rod"): inv.add("rod")
 		inv.hold("rod")
 		fishing.set_holding(true)
-		# from the end of Österby's pier out to sea, from a lake shore, on Kuusijärvi's ice, at a fjord
+		# from the end of Österby's pier out to sea, from a lake shore, on Isjön, at a fjord
 		var spots := [[south.rod_spot + Vector3(0, 0, 9), 0.0]]
 		var ls: Dictionary = south.lakes[0]
 		spots.append([Vector3(ls.c.x, 0, ls.c.y + ls.rz * 1.18), PI])
-		spots.append([Vector3(NorthLand.LAKE.x, NorthLand.ICE_Y, NorthLand.LAKE.y), 0.0])
+		spots.append([Vector3(NorthLand.ICE_LAKE.x, NorthLand.ICE_Y, NorthLand.ICE_LAKE.y), 0.0])
 		if args.has("--fishshot"): spots = [spots[0]]
 		for spt in spots:
 			var pp: Vector3 = spt[0]
@@ -4823,7 +4856,7 @@ func _where(p: Vector3) -> String:
 		if R and R.contains(p.x, p.z) and R.has_method("place_name"):
 			n = R.place_name(p.x, p.z)
 			break
-	if n.is_empty() and north.contains(p.x, p.z): n = ["Lappland"]
+	if n.is_empty() and north.contains(p.x, p.z): n = ["Kuusijärvi"]
 	return n[0] if not n.is_empty() else "the wilds"
 
 ## A sale sign by the cabin's path.
@@ -4925,7 +4958,8 @@ func _on_delivered(c: Dictionary) -> void:
 ## decide what bites (Fishing.FISH): sea, fjord, lake, ice (a frozen lake) or harbour.
 func _water_at(x: float, z: float) -> Array:
 	# lakes first (frozen ones you can stand on)
-	if north.contains(x, z) and north.lake_q(x, z) < 0.98: return [NorthLand.ICE_Y, "ice", "Kuusijärvi"]
+	if north.contains(x, z) and north.lake_q(x, z) < 0.98: return [NorthLand.ICE_Y, "lake", "Kuusijärvi"]
+	if NorthLand.on_ice(x,z): return [NorthLand.ICE_Y,"ice","Isjön"]
 	for R in [norway, south, denmark, iceland]:
 		if R.contains(x, z):
 			var l: Dictionary = R.lake_at(x, z)
@@ -5153,7 +5187,7 @@ func _world_map_image() -> Image:
 	for f in ["city", "north", "archipelago", "summer_isles", "norway", "south", "denmark", "iceland", "world", "map_art", "railway"]:
 		key += FileAccess.get_md5("res://scripts/%s.gd" % f)
 	# the planned towns: their builders and their plans
-	for f in ["scripts/baltic_land.gd", "scripts/finland.gd", "data/finland.json", "data/nordland.json", "scripts/aland.gd", "data/aland.json", "data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
+	for f in ["scripts/landmarks.gd", "scripts/baltic_land.gd", "scripts/finland.gd", "data/finland.json", "data/nordland.json", "scripts/aland.gd", "data/aland.json", "data/denmark.json", "data/denmark.bin", "data/iceland.json", "data/iceland.bin", "scripts/area_femtioett.gd", "scripts/space_center.gd", "scripts/racetrack.gd", "scripts/airport.gd", "scripts/fyrisstad.gd", "scripts/abo.gd", "data/fyrisstad.json", "data/abo.json", "scripts/jaktbod.gd", "scripts/stuga.gd", "scripts/jakttorn.gd"]:
 		key += FileAccess.get_md5("res://" + f)
 	key = key.md5_text().substr(0, 12)
 	var w := int((City.WORLD_X1 - City.WORLD_X0) / 4.0)
