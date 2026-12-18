@@ -216,7 +216,7 @@ static func farm(x: float, z: float) -> float:
 ## the islands are summer.
 static func winter(x: float, z: float) -> float:
 	if City.aland and City.aland.contains(x,z): return 0.0
-	if City.finland and City.finland.contains(x,z): return 0.0
+	if City.finland and City.finland.contains(x,z): return City.finland.winter_at(x,z)
 	if z > City.ZMIN + 40.0: return 0.0
 	var nz := n_c.get_noise_2d(x * 1.3, z * 1.3) * 70.0
 	var w := smoothstep(-1550.0, -1720.0, z + nz + n_b.get_noise_2d(x * 1.2, 7000.0) * 160.0)

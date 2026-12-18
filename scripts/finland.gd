@@ -1,16 +1,15 @@
 extends "res://scripts/baltic_land.gd"
-## Compact mainland east of the Tornio river. The western bank is reserved
-## for the Norrland connection. Inland water is cut into the height grid.
+## Shared Bothnia grid. The Torne river separates the Swedish and Finnish banks.
 const HANKO := Vector2(4986,-960)
 
 func _grid() -> void:
-	X0 = 2100
+	X0 = -1000
 	Z0 = -7100
 	X1 = 8300
 	Z1 = 0
-	NXC = 620
+	NXC = 930
 	NZC = 710
-	MNX = 3100
+	MNX = 4650
 	MNZ = 3550
 
 func _features() -> void:
@@ -21,11 +20,81 @@ func _features() -> void:
 	power_lines = false
 
 func contains(x: float,z: float) -> bool:
-	return (x >= 4900 or z <= -2000) and super.contains(x,z)
+	return (z <= NorthLand.TZ0 or x >= 4900 or (x >= 2100 and z <= -2000)) and super.contains(x,z)
+
+const BORDER_Z := -5537.14
+
+func _keep_ground(x: float,z: float) -> bool:
+	return x >= 2405 and x <= 2495 and absf(z-BORDER_Z) < 12
+
+func on_deck(x: float,z: float,margin := 0.0) -> bool:
+	return x >= 2435 and x <= 2490 and absf(z-BORDER_Z) <= 4.65-margin
+
+func ground(x: float,z: float) -> float:
+	return LEVEL+0.12 if on_deck(x,z) else super.ground(x,z)
+
+func map_color(x: float,z: float) -> Variant:
+	if on_deck(x,z): return Color("625957")
+	var color: Variant = super.map_color(x,z)
+	if color == null or mask_at(x,z) & M_ROAD or town.built_at(x,z): return color
+	return color.lerp(Color("e5ebef"),winter_at(x,z))
+
+func place_name(x: float,z: float) -> Array:
+	var result := super.place_name(x,z)
+	if result == countryside and x < 2450: return ["Norrland","Sverige"]
+	return result
+
+func _border() -> void:
+	A._begin("Torne älv",Rect2(2370,BORDER_Z-40,160,80))
+	var steel := City.col(0x456479)
+	var concrete := City.col(0xa6a59d)
+	A.P.box(2435,2.1,BORDER_Z-5,2490,2.69,BORDER_Z+5,concrete)
+	for side in [-1,1]:
+		var z: float = BORDER_Z+side*4.85
+		A.P.box(2435,1.3,z-0.16,2490,2.3,z+0.16,steel)
+		col.add_box(2435,z-0.12,2490,z+0.12,2.6,3.55)
+		for x in [2452,2478]:
+			Props.cyl(A.P,Vector3(x,-8,z-side*1.6),0.9,10.2,concrete)
+	_sign(Vector2(2494,BORDER_Z+7),"SUOMI   •   FINLAND",Color("184987"),-PI/2)
+	_sign(Vector2(2428,BORDER_Z-7),"SVERIGE",Color("146344"),PI/2)
+	_sign(Vector2(10,-2805),"E4   SUNDSVALL   →",Color("146344"),0)
+	_sign(Vector2(-12,-2786),"←   KIRUNA",Color("185795"),0)
+	A._end()
+
+func _build_network() -> void:
+	# Use copies for navigation so each region still renders its own roads.
+	var lines := roads.duplicate()
+	var destinations := places.duplicate()
+	if City.north and City.norway:
+		for i in [0,4]:
+			var r: Dictionary = City.north.roads[i].duplicate()
+			r.name = "Road 51" if i == 0 else "E8"
+			r.kind = "main"
+			lines.append(r)
+		var west: Dictionary = lines[-1]
+		for road in City.norway.roads:
+			if road.name not in ["E8","Kystvegen","Trollvegen","E16","Fjordvegen"]: continue
+			if road.name == "E8":
+				# Same crossing, but the Norwegian end sampled the carved ground.
+				var heights: PackedFloat32Array = west.h.duplicate()
+				heights[-1] = road.h[-1]
+				west.h = heights
+			lines.append(road)
+		destinations.append_array([["Midtown north",52,-334,15],["Kuusijärvi",60,-1000,30],
+			["Reinvik",-2200,-1270,100],["Fjordbu",-1460,335,60]])
+	network.build(lines,destinations)
+
+# Feather the existing snowy region into the new coast along the valleys.
+func winter_at(x: float,z: float) -> float:
+	if z < -3150 or x > 1500 or z > NorthLand.TZ0: return 0.0
+	var depth := NorthLand.TZ0-z
+	var edge := 220.0+110.0*n_d.get_noise_2d(x,z)+65.0*n_f.get_noise_2d(x,z)
+	return 1.0-smoothstep(0.0,maxf(60,edge),depth)
 
 func _terrain_color(x: float,z: float,h: float,sl: float) -> Color:
 	var green := City.col(0x668746).lerp(City.col(0xa6ad63),smoothstep(-0.4,0.6,n_c.get_noise_2d(x,z)))
-	return green.lerp(City.col(0x928979),maxf(1.0-smoothstep(0.0,2.4,h),smoothstep(0.2,0.5,sl)))
+	var ground_color := green.lerp(City.col(0x928979),maxf(1.0-smoothstep(0.0,2.4,h),smoothstep(0.2,0.5,sl)))
+	return ground_color.lerp(City.col(0xe5ebef),winter_at(x,z))
 
 func _ports() -> void:
 	A._begin("Hangon satama",Rect2(4940,-1020,150,130))
@@ -62,7 +131,7 @@ func _settlements() -> void:
 				p = q
 				if length < 35: continue
 				var verge := q + dir.orthogonal()*6.5
-				if mask_at(verge.x,verge.y) & M_ROAD or col.hits(verge.x,verge.y,3.5,1.5): continue
+				if _keep_ground(verge.x,verge.y) or mask_at(verge.x,verge.y) & M_ROAD or col.hits(verge.x,verge.y,3.5,1.5): continue
 				_sign(verge,names[end].to_upper(),Color("165a96"),atan2(dir.x,dir.y))
 				break
 	A._begin("Suomi streets",Rect2(X0,Z0,X1-X0,Z1-Z0))
@@ -71,6 +140,7 @@ func _settlements() -> void:
 
 func build() -> void:
 	_survey("res://data/finland.json")
+	_border()
 	_ports()
 	_landmarks()
 	_settlements()

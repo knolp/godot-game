@@ -229,6 +229,18 @@ func _base() -> void:
 			var x := TX0 + i * CS
 			var z := TZ0 + j * CS
 			var h := World.height(x, z)
+			# Retain the old hills and blend the former coast into the E4.
+			# The north edge matches the 10 m Bothnia grid at z = -2700.
+			if z < -2200 and x > -960 and x < 1480:
+				var along := z-TZ0
+				var rough := World.n_f.get_noise_2d(x,z)*75.0+World.n_b.get_noise_2d(x,z)*85.0
+				var west := -560.0+smoothstep(0,130,along)*(rough-0.38*along)
+				var east := 1040.0+smoothstep(0,140,along)*(rough+0.12*along)
+				var outside := clampf(maxf((west-x)/80.0,(x-east)/120.0),0,1)
+				var shore := lerpf(2.6,-8.0,outside)
+				# Keep the original headlands, filling only the low gap between them.
+				var union := maxf(h,shore)
+				h = lerpf(h,lerpf(union,shore,smoothstep(-2410,-2660,z)),smoothstep(-2200,-2380,z))
 			if town: h = town.ground(x, z, h)
 			H[j * (NXC + 1) + i] = h
 
@@ -294,7 +306,7 @@ static func _spline(ctrl: Array, step := 4.0) -> PackedVector2Array:
 
 func _layout_roads() -> void:
 	var main := [Vector2(BRIDGE_X, -334), Vector2(BRIDGE_X, -400), Vector2(54, -500), Vector2(58, -600), Vector2(60, -700), Vector2(48, -820), Vector2(55, -920),
-		Vector2(60, -1000), Vector2(66, -1100), Vector2(88, -1250), Vector2(72, -1380), Vector2(35, -1600), Vector2(12, -1850), Vector2(0, -2040)]
+		Vector2(60, -1000), Vector2(66, -1100), Vector2(88, -1250), Vector2(72, -1380), Vector2(35, -1600), Vector2(12, -1850), Vector2(0, -2040), Vector2(6,-2190), Vector2(55,-2360), Vector2(30,-2510), Vector2(0,-2640), Vector2(0,TZ0)]
 	var air := [Vector2(66, -1100), Vector2(150, -1170), Vector2(300, -1280), Vector2(430, -1330), Vector2(505, -1348)]
 	var cross := [Vector2(235, -1000), Vector2(140, -1000), Vector2(60, -1000), Vector2(-40, -1000), Vector2(-110, -1006), Vector2(-160, -1018), Vector2(-195, -1032), Vector2(-212, -1042)]
 	var loop := [Vector2(140, -1000), Vector2(150, -940), Vector2(110, -905), Vector2(60, -900)]
@@ -337,6 +349,11 @@ func _carve_roads() -> void:
 	var mh: PackedFloat32Array = roads[0].h
 	for k in mini(20, mh.size()):
 		mh[k] = lerpf(City.CURB - 0.12, mh[k], smoothstep(0, 20, k))
+	# Ease the last 100 m onto the flat junction without a lip.
+	for k in range(mh.size()-1, -1, -1):
+		var dist: float = roads[0].pts[k].y - TZ0
+		if dist > 100: break
+		mh[k] = lerpf(2.6,mh[k],smoothstep(20,100,dist))
 	roads[0].h = mh
 	for ri in range(1, roads.size()):
 		var r: Dictionary = roads[ri]
@@ -385,7 +402,8 @@ func _carve_roads() -> void:
 	for n in H.size():
 		if bestd[n] < 21.0:
 			if town and town.keep_ground(TX0 + (n % (NXC + 1)) * CS, TZ0 + (n / (NXC + 1)) * CS): continue
-			H[n] = lerpf(besth[n] - 0.2, H[n], smoothstep(8.5, 21.0, bestd[n]))
+			var cut := 0.2 * smoothstep(0,40,floori(float(n)/(NXC+1))*CS)
+			H[n] = lerpf(besth[n] - cut, H[n], smoothstep(8.5, 21.0, bestd[n]))
 
 func _stamp(x: float, z: float, r: float, bit: int) -> void:
 	var i0 := int((x - r - TX0) / MRES)
@@ -568,6 +586,7 @@ func _road_meshes() -> void:
 			_strip(a, b, nrm, w - 0.35, 0.08, ya + 0.02, white)
 			_strip(a, b, nrm, -(w - 0.35), 0.08, ya + 0.02, white)
 	# road signs
+	_sign(Vector2(10, -2650), "KIRUNA  ←    E4  SUNDSVALL  →", Color("146344"), 0.0)
 	_sign(Vector2(70, -560), "KUUSIJÄRVI  5", Color("1d4f9c"), 0.0)
 	_sign(Vector2(46, -880), "KUUSIJÄRVI", Color("1d4f9c"), 0.0)
 	_sign(Vector2(82, -1125), "LENTOKENTTÄ  →", Color("1d4f9c"), 0.0)
@@ -948,7 +967,15 @@ func _town() -> void:
 		_house(s[0], s[1], w, d, st, _c(R.pick(palette)), s[2])
 		if R.next() < 0.6:  # a parked car in the yard, between the house and the street
 			if s[2]:
-				parked.append([s[0] + (9.5 if s[0] < TOWN.x else -9.5), s[1] + 1.0, 0.0 if R.next() < 0.5 else PI])
+				# At the south bend a front driveway can land on Road 51.
+				# Use the back yard instead when the car would occupy the road.
+				var offset := 9.5 if s[0] < TOWN.x else -9.5
+				var z: float = s[1] + 1.0
+				for dz in [-2,0,2]:
+					if mask_at(s[0]+offset,z+dz) & M_ROAD:
+						offset = -offset
+						break
+				parked.append([s[0]+offset, z, 0.0 if R.next() < 0.5 else PI])
 			else:
 				parked.append([s[0] + 1.0, s[1] + (9.5 if s[1] < TOWN.y else -9.5), PI / 2])
 	# the white wooden church with its steeple

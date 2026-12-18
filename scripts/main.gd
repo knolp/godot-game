@@ -191,7 +191,7 @@ func _ready() -> void:
 	City.aland = Aland.new(self,col,arch,"Aland")
 	City.aland.build()
 	city.parked.append_array(City.aland.parked)
-	await _load_step("Linking the Finnish lakes and coastal towns", 0.79)
+	await _load_step("Connecting Norrland to Finland across the Torne river", 0.79)
 	City.finland = Finland.new(self,col,arch,"Finland")
 	City.finland.build()
 	city.parked.append_array(City.finland.parked)
@@ -246,7 +246,7 @@ func _ready() -> void:
 	continental.setup(south,denmark)
 	interior.ev_display.navigation.register_network("Scandinavia",continental)
 	interior.ev_display.navigation.register_network("Åland",City.aland.network)
-	interior.ev_display.navigation.register_network("Suomi",City.finland.network)
+	interior.ev_display.navigation.register_network("Bothnia",City.finland.network)
 	interior.toast.connect(hud.show_toast)
 	interior.exit_requested.connect(_exit_car)
 	heli = Helicopter.new()
@@ -566,12 +566,47 @@ func _ev_drive_test() -> void:
 			failures+=1
 	get_tree().quit(1 if failures>0 else 0)
 
+## Sample the actual car footprint along the two approaches, the coastal
+## and inland branches and the international span, including the grid seam.
+func _bothnia_test() -> bool:
+	var net = City.finland.network
+	var car := Vehicle.new()
+	var ok := true
+	for start in ["Midtown north","Reinvik","Fjordbu","Kiruna","Sundsvall"]:
+		var ids: PackedInt64Array = net.route(start,"Helsinki")
+		print("  ",start," to Helsinki: ",ids.size()," nodes")
+		if ids.is_empty(): ok = false
+	var seen := {}
+	var hits := 0
+	var samples := 0
+	for pair in [["Midtown north","Sundsvall"],["Reinvik","Kiruna"],["Sundsvall","Umeå"],
+			["Umeå","Luleå"],["Kiruna","Luleå"],["Luleå","Tornio"],["Tornio","Helsinki"]]:
+		var ids: PackedInt64Array = net.route(pair[0],pair[1])
+		if ids.is_empty(): ok = false
+		for i in range(1,ids.size()):
+			var a: Vector2 = net.xy(ids[i-1])
+			var b: Vector2 = net.xy(ids[i])
+			var steps := ceili(a.distance_to(b))
+			for j in steps:
+				var p := a.lerp(b,float(j)/steps)
+				car.y = City.ground_y(p.x,p.y)
+				samples += 1
+				if fleet._blocked(car,p.x,p.y,atan2(b.x-a.x,b.y-a.y)):
+					hits += 1
+					var name: String = net.roads[net.road_id(ids[i-1],ids[i])].name
+					if not seen.has(name):
+						print("  car obstruction ",name," ",p)
+						seen[name] = true
+	var seam := absf(City.ground_y(0,-2700.01)-City.ground_y(0,-2699.99))
+	print("  Bothnia: ",samples," samples, ",hits," blocked, seam delta ",seam)
+	return ok and hits == 0 and seam < 0.05
+
 ## Developer helper: `godot --path . -- --shot out.png [--time Night] [--drive] [--high]`
 ## renders a few seconds, saves a screenshot and quits. Handy for checking changes without playing.
 func _dev_args() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.has("--aland-test") or args.has("--finland-test"):
-		var ok := true
+	if args.has("--aland-test") or args.has("--finland-test") or args.has("--bothnia-test"):
+		var ok := _bothnia_test() if args.has("--bothnia-test") else true
 		for region in [City.aland,City.finland]:
 			var start := "Hangon satama" if region == City.finland else "Västerhamn"
 			for place in region.places:

@@ -67,6 +67,9 @@ func _streets(lines: Array) -> void:
 		roads.append({"name":"%s %d" % [line[3] if line.size()>3 else region_name, roads.size()],"kind":kind,"pts":pts,"h":rh,
 			"w":line[1]*0.5,"open_junctions":true,"zoff":line[1]*0.002-0.02})
 	_index_roads()
+	_build_network()
+
+func _build_network() -> void:
 	network.build(roads,places)
 
 func _blocks(buildings: Array) -> void:

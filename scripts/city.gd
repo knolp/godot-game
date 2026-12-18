@@ -132,7 +132,7 @@ static func in_world(x: float, z: float, m: float) -> bool:
 	if Planet.far: return true            # out at sea, round the planet: swim where you like
 	if moon and moon.contains(x, z): return moon.contains(x, z, m)
 	if aland and aland.contains(x,z): return aland.terrain(x,z) > -0.6
-	if finland and finland.contains(x,z): return finland.terrain(x,z) > -0.6
+	if finland and finland.contains(x,z): return finland.on_deck(x,z,m) or finland.terrain(x,z) > -0.6
 	# the north, west and south edges run straight on into land, so only the east side
 	# (the archipelago) keeps a margin
 	if x >= XMIN and x < XMAX - m and z >= ZMIN and z <= ZMAX: return true
@@ -176,6 +176,7 @@ static func land_y(x: float, z: float) -> float:
 ## none (dry land, a bridge, ice). What a car wades through, a horse fords, a boat floats on.
 static func water_surface(x: float, z: float) -> float:
 	if Planet.far: return Planet.SEA if Planet.land(x, z) < Planet.SEA else NAN
+	if finland and finland.on_deck(x,z): return NAN
 	if x >= XMIN and x <= XMAX and z >= ZMIN and z <= ZMAX: return NAN
 	for L in [iceland, denmark, south, norway]:
 		if L == null or not L.contains(x, z): continue
